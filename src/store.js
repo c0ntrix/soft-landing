@@ -69,11 +69,17 @@ export class RunStore {
     if (!/^[a-zA-Z0-9-]+$/.test(id)) throw new Error('Invalid run ID');
     this.dir = join(cwd, '.soft-landing', 'runs', id);
     this.id = id;
-    mkdirSync(this.dir, { recursive: true });
   }
-  load() { return JSON.parse(readFileSync(join(this.dir, 'state.json'), 'utf8')); }
+  load() {
+    try { return JSON.parse(readFileSync(join(this.dir, 'state.json'), 'utf8')); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      throw new Error(`No saved state for run ${this.id}. Use status without --run in this workspace to list saved tasks.`);
+    }
+  }
   save(state) { atomicJson(join(this.dir, 'state.json'), state); }
   event(type, data) {
+    mkdirSync(this.dir, { recursive: true });
     const file = join(this.dir, 'events.jsonl');
     const fd = openSync(file, 'a');
     try { appendFileSync(fd, JSON.stringify({ at: new Date().toISOString(), type, data }) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }

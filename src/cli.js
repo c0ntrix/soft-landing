@@ -53,8 +53,11 @@ export async function main(args = process.argv.slice(2)) {
     }
     return;
   }
-  const savedConfig = command === 'resume' && values.run && !values.config ? new RunStore(cwd, values.run).load().config : null;
-  const config = savedConfig ? loadSavedConfig(savedConfig) : loadConfig(values.config);
+  const resume = command === 'resume';
+  if (resume && !values.run) throw new Error('resume requires --run');
+  const savedRun = resume ? new RunStore(cwd, values.run) : null;
+  const savedConfig = savedRun?.load().config;
+  const config = !values.config && savedConfig ? loadSavedConfig(savedConfig) : loadConfig(values.config);
   if (command === 'limits') {
     const rpc = new AppServer();
     try { await rpc.initialize(); const result = new LimitMonitor(config).ingest(await rpc.request('account/rateLimits/read'), Date.now(), true); displayLimits(result); if (!result.canStart) process.exitCode = 2; }
@@ -62,7 +65,6 @@ export async function main(args = process.argv.slice(2)) {
     return;
   }
   if (command === 'start' && !values['prompt-file'] && values.prompt === undefined) throw new Error('start requires --prompt or --prompt-file');
-  if (command === 'resume' && !values.run) throw new Error('resume requires --run');
   const prompt = values['prompt-file'] ? readFileSync(values['prompt-file'], 'utf8').replace(/^\uFEFF/, '').trim() : (values.prompt || '').trim();
   if (command === 'start' && !prompt) throw new Error('Prompt file is empty');
   const lock = acquireLock(cwd);
@@ -70,15 +72,15 @@ export async function main(args = process.argv.slice(2)) {
   let signals = 0;
   const onSignal = () => { signals++; (signals === 1 ? controller?.pause() : controller?.interrupt()).catch(e => controller.fail(e)); };
   try {
-    controller = new Controller({ cwd, config, store: new RunStore(cwd, values.run) });
+    controller = new Controller({ cwd, config, store: savedRun ?? new RunStore(cwd, values.run) });
     lock.update(controller.rpc.child.pid);
     controller.on('message', text => console.log(text));
     controller.on('notice', text => console.error(`[Soft Landing] ${text}`));
     controller.on('checkpoint', name => console.log(`[Checkpoint saved] ${name}`));
     console.log(`Run: ${controller.store.id}\nState: ${controller.store.dir}`);
-    await controller.prepare({ goal: prompt, resume: command === 'resume' });
+    await controller.prepare({ goal: prompt, resume });
     process.on('SIGINT', onSignal);
-    const state = await controller.run(command === 'resume' ? { resumePrompt: prompt } : {});
+    const state = await controller.run(resume ? { resumePrompt: prompt } : {});
     console.log(`Run ${state.id}: ${state.status}. Resume manually with --run ${state.id}.`);
     if (!['turn-completed', 'paused'].includes(state.status)) process.exitCode = 2;
   } finally { process.off('SIGINT', onSignal); await controller?.close(); lock.release(); }

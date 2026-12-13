@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -54,6 +54,26 @@ test('saved-task listing handles empty projects and keeps damaged entries visibl
     assert.equal(runs.length, 2);
     assert.equal(runs.find(r => r.id === 'first').goal, 'resume this');
     assert.equal(runs.find(r => r.id === 'broken').status, 'unreadable');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('CLI reports unknown run IDs without creating saved tasks or starting Codex', () => {
+  const root = mkdtempSync(join(tmpdir(), 'landing-missing-run-'));
+  try {
+    const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+    const config = join(root, 'config.json');
+    writeFileSync(config, '{}');
+    for (const [command, ...options] of [['status'], ['resume'], ['resume', '--config', config]]) {
+      const result = spawnSync(process.execPath, [cli, command, '--cwd', root, '--run', 'missing', ...options], {
+        encoding: 'utf8',
+        env: { ...process.env, CODEX_BIN: join(root, 'missing-codex') },
+        windowsHide: true,
+        timeout: 10000,
+      });
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /No saved state for run missing.*status without --run/);
+      assert.equal(existsSync(join(root, '.soft-landing')), false);
+    }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
