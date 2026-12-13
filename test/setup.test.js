@@ -77,6 +77,25 @@ test('CLI reports unknown run IDs without creating saved tasks or starting Codex
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('start rejects --run before opening Codex or replacing a saved task', () => {
+  const root = mkdtempSync(join(tmpdir(), 'landing-start-'));
+  try {
+    const store = new RunStore(root, 'existing');
+    const saved = { id: store.id, goal: 'original task', status: 'paused', threadId: 'original' };
+    store.save(saved);
+    const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+    const result = spawnSync(process.execPath, [cli, 'start', '--cwd', root, '--run', store.id, '--prompt', 'new task'], {
+      encoding: 'utf8',
+      env: { ...process.env, CODEX_BIN: join(root, 'missing-codex') },
+      windowsHide: true,
+      timeout: 10000,
+    });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /start.*--run.*resume --run/);
+    assert.deepEqual(store.load(), saved);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('CLI executes when invoked through a directory alias', () => {
   const root = mkdtempSync(join(tmpdir(), 'landing-cli-alias-'));
   try {

@@ -36,6 +36,7 @@ export async function main(args = process.argv.slice(2)) {
   const command = positionals[0];
   if (values.help || !command) { console.log(help); return; }
   if (positionals.length !== 1 || !['doctor', 'limits', 'start', 'status', 'resume', 'unlock'].includes(command)) throw new Error(help);
+  if (command === 'start' && values.run !== undefined) throw new Error('start creates a new task. Omit --run or use resume --run ID to continue a saved task.');
   if (values.prompt !== undefined && values['prompt-file']) throw new Error('Use either --prompt or --prompt-file, not both.');
   if (command === 'doctor') {
     const result = await doctor();
@@ -72,7 +73,7 @@ export async function main(args = process.argv.slice(2)) {
   let signals = 0;
   const onSignal = () => { signals++; (signals === 1 ? controller?.pause() : controller?.interrupt()).catch(e => controller.fail(e)); };
   try {
-    controller = new Controller({ cwd, config, store: savedRun ?? new RunStore(cwd, values.run) });
+    controller = new Controller({ cwd, config, store: savedRun ?? new RunStore(cwd) });
     lock.update(controller.rpc.child.pid);
     controller.on('message', text => console.log(text));
     controller.on('notice', text => console.error(`[Soft Landing] ${text}`));
