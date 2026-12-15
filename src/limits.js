@@ -61,5 +61,11 @@ export class LimitMonitor {
     this.health = health;
     return { health, windows, issues, actions, canStart: health === 'fresh' && windows.length > 0 && windows.every(w => w.remaining > this.config.handoffRemaining) };
   }
+  rearmHandoffs(windows) {
+    // Resume has confirmed recovery above the handoff threshold. Keep warning suppression for the same window.
+    for (const { key } of windows) {
+      if (this.sent[key]?.severity === 'handoff') this.sent[key].severity = 'warning';
+    }
+  }
   saved() { return { sent: this.sent, expected: this.expected }; }
 }

@@ -4,14 +4,14 @@ import { EventEmitter } from 'node:events';
 import { Controller } from '../src/controller.js';
 import { validateConfig } from '../src/config.js';
 
-const quota = used => ({ rateLimits: { limitId: 'codex', primary: { usedPercent: used, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 10000 } } });
+const quota = (used, resetsAt = Math.floor(Date.now() / 1000) + 10000) => ({ rateLimits: { limitId: 'codex', primary: { usedPercent: used, windowDurationMins: 300, resetsAt } } });
 class FakeRpc extends EventEmitter {
   calls = []; auth = 'chatgpt'; used = 0;
   async initialize() { return { userAgent: 'fake' }; }
   async request(method, params) {
     this.calls.push({ method, params });
     if (method === 'account/read') return { account: { type: this.auth } };
-    if (method === 'account/rateLimits/read') { if (this.outage) throw new Error('offline'); return quota(this.used); }
+    if (method === 'account/rateLimits/read') { if (this.outage) throw new Error('offline'); return quota(this.used, this.resetsAt); }
     if (method === 'thread/start') return { thread: { id: 'thread' }, model: 'fake' };
     if (method === 'thread/resume') return { thread: { id: 'thread', status: { type: this.resumeStatus || 'idle' }, turns: [] } };
     if (method === 'turn/steer') { if (this.steerError) throw this.steerError; return { turnId: params.expectedTurnId }; }
@@ -119,4 +119,46 @@ test('a run blocked before thread creation can be resumed after quota recovery',
   const { c, rpc, store } = create(); rpc.used = 99; await assert.rejects(c.prepare({ goal: 'test' })); await c.close();
   const nextRpc = new FakeRpc(), resumed = new Controller({ cwd: process.cwd(), config: validateConfig(), rpc: nextRpc, store });
   await resumed.prepare({ resume: true }); assert.equal(resumed.state.threadId, 'thread'); assert.equal(resumed.state.goal, 'test'); await resumed.close();
+});
+
+test('resume rearms a critical handoff in the same quota window without repeating warnings', async t => {
+  const resetsAt = 5000;
+  const now = () => 1000000;
+  const { c, rpc, store } = create();
+  c.now = now;
+  rpc.resetsAt = resetsAt;
+  rpc.used = 90;
+  await assert.rejects(c.prepare({ goal: 'test' }), /No safe start/);
+  assert.equal(store.state.status, 'waiting-for-budget');
+  assert.equal(rpc.calls.some(x => ['thread/start', 'turn/start'].includes(x.method)), false);
+  await c.close();
+
+  const nextRpc = new FakeRpc();
+  nextRpc.resetsAt = resetsAt;
+  nextRpc.used = 85;
+  const resumed = new Controller({ cwd: process.cwd(), config: validateConfig(), rpc: nextRpc, store, now });
+  t.after(() => resumed.close());
+  await resumed.prepare({ resume: true });
+  const running = resumed.run({ resumePrompt: '' });
+  await new Promise(resolve => setImmediate(resolve));
+  await resumed.queue;
+
+  const steerCalls = () => nextRpc.calls.filter(x => x.method === 'turn/steer');
+  const reportQuota = async used => {
+    nextRpc.emit('notification', { method: 'account/rateLimits/updated', params: quota(used, resetsAt) });
+    await resumed.queue;
+  };
+  assert.equal(resumed.state.status, 'running');
+  assert.equal(resumed.state.limits.windows[0].remaining, 15);
+  await reportQuota(85);
+  assert.equal(steerCalls().length, 0, 'same-window warnings remain suppressed at 15%');
+
+  await reportQuota(90);
+  assert.equal(steerCalls().length, 1, 'first critical reading after resume requests one handoff');
+  assert.equal(steerCalls()[0].params.expectedTurnId, resumed.state.turnId);
+  assert.match(steerCalls()[0].params.input[0].text, /^SOFT LANDING HANDOFF:/);
+  await reportQuota(90);
+  assert.equal(steerCalls().length, 1, 'repeated critical reading does not request another handoff');
+  nextRpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } });
+  assert.equal((await running).status, 'paused');
 });

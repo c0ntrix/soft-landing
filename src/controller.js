@@ -87,6 +87,7 @@ export class Controller extends EventEmitter {
       this.state.status = 'waiting-for-budget'; this.persist();
       throw new Error('No safe start: quota is critical, missing, expired or stale. Recheck with limits and resume manually later.');
     }
+    if (resume) this.monitor.rearmHandoffs(this.state.limits.windows);
     const options = { cwd: this.cwd, sandbox: this.config.sandbox, approvalPolicy: 'never', modelProvider: 'openai', developerInstructions: checkpointInstructions, config: { 'forced_login_method': 'chatgpt', 'features.multi_agent': false } };
     if (this.config.model) options.model = this.config.model;
     if (resume && this.state.threadId) {
