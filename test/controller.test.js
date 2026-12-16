@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Controller } from '../src/controller.js';
 import { validateConfig } from '../src/config.js';
+import { RunStore } from '../src/store.js';
 
 const quota = (used, resetsAt = Math.floor(Date.now() / 1000) + 10000) => ({ rateLimits: { limitId: 'codex', primary: { usedPercent: used, windowDurationMins: 300, resetsAt } } });
 class FakeRpc extends EventEmitter {
@@ -90,6 +96,77 @@ test('checkpoint disk failure stops execution, rather than classifying it as bad
   rpc.emit('notification', { method: 'item/completed', params: { threadId: 'thread', item: { type: 'agentMessage', id: 'msg', text: '<soft-landing-checkpoint>{"goal":"test","completed":[],"files":[],"tests":[],"open":[],"uncertain":[],"nextStep":"verify"}</soft-landing-checkpoint>' } } });
   assert.equal(c.state.status, 'needs-attention'); assert.equal(rpc.closed, true);
 });
+
+function statusWorkspace(t) {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'soft-landing-status-')));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const store = new RunStore(cwd);
+  const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+  const status = (...args) => JSON.parse(execFileSync(process.execPath,
+    [cli, 'status', '--cwd', cwd, ...args], { encoding: 'utf8' }));
+  return { cwd, store, status };
+}
+
+function statusAfterTurns(t) {
+  const { cwd, store, status } = statusWorkspace(t);
+  const completeTurn = async (resume, text) => {
+    const rpc = new FakeRpc();
+    const c = new Controller({ cwd, config: validateConfig(), rpc, store });
+    try {
+      await c.prepare({ goal: 'test', resume });
+      const running = c.run();
+      await new Promise(resolve => setImmediate(resolve));
+      rpc.emit('notification', { method: 'item/completed', params: { threadId: 'thread', turnId: 'turn', item: { type: 'agentMessage', id: 'msg', text } } });
+      rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } });
+      await running;
+    } finally { await c.close(); }
+    return status('--run', store.id);
+  };
+  return { store, status, completeTurn };
+}
+
+test('status reports a missing first agent checkpoint after turn completion', async t => {
+  const { completeTurn } = statusAfterTurns(t);
+  const initial = await completeTurn(false, 'Ordinary final response.');
+  assert.equal(initial.status, 'turn-completed');
+  assert.match(initial.checkpointWarning, /No valid agent checkpoint has been saved yet/);
+  assert.equal(initial.nextStep, 'Inspect workspace and begin the task.');
+});
+
+test('status reports missing turn checkpoints and keeps the last valid checkpoint', async t => {
+  const { store, status, completeTurn } = statusAfterTurns(t);
+  const checkpoint = nextStep => '<soft-landing-checkpoint>' + JSON.stringify({
+    goal: 'test', completed: [], files: [], tests: [], open: [], uncertain: [], nextStep,
+  }) + '</soft-landing-checkpoint>';
+  const saved = await completeTurn(false, checkpoint('previous next step'));
+  assert.equal(saved.checkpointWarning, undefined);
+  assert.equal(saved.nextStep, 'previous next step');
+
+  const missing = await completeTurn(true, '<soft-landing-checkpoint>{}</soft-landing-checkpoint>');
+  assert.equal(missing.status, 'turn-completed');
+  assert.match(missing.checkpointWarning, /No new valid checkpoint was saved/);
+  assert.equal(missing.checkpoint, saved.checkpoint);
+  assert.equal(missing.nextStep, saved.nextStep);
+  assert.ok(existsSync(join(store.dir, saved.checkpoint)));
+  assert.deepEqual(status(), missing);
+
+  const updated = await completeTurn(true, checkpoint('updated next step'));
+  assert.equal(updated.checkpointWarning, undefined);
+  assert.notEqual(updated.checkpoint, saved.checkpoint);
+  assert.equal(updated.nextStep, 'updated next step');
+});
+
+test('status preserves a legacy checkpoint without inferring a missing checkpoint', t => {
+  const { cwd, store, status } = statusWorkspace(t);
+  const state = { version: 1, id: store.id, cwd, status: 'turn-completed', lastTurnId: 'old-turn' };
+  store.checkpoint({ goal: 'legacy', files: [], nextStep: 'legacy next step' }, state);
+  const saved = status();
+  assert.equal(saved.status, 'turn-completed');
+  assert.equal(saved.checkpoint, state.checkpointFile);
+  assert.equal(saved.nextStep, 'legacy next step');
+  assert.equal(saved.checkpointWarning, undefined);
+});
+
 test('grace deadline interrupts a still-running turn without another model call', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { c, rpc } = create({ graceSeconds: 10 }); await c.prepare({ goal: 'test' }); c.state.turnId = 'turn';

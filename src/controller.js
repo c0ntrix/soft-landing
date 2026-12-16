@@ -118,6 +118,7 @@ export class Controller extends EventEmitter {
       throw new Error('Quota became critical or unavailable before turn start. Resume manually later.');
     }
     this.finished = false;
+    this.checkpointSavedThisTurn = false;
     const completion = new Promise(resolve => { this.resolveCompletion = resolve; });
     const uncertainTools = Object.fromEntries(Object.entries(this.state.tools).filter(([, tool]) => tool.status === 'outcome-unknown'));
     const prompt = resumePrompt !== undefined
@@ -173,6 +174,7 @@ export class Controller extends EventEmitter {
         } catch (error) { this.store.event('invalid-checkpoint', { message: error.message }); this.emit('notice', `Invalid checkpoint: ${error.message}`); }
         for (const checkpoint of checkpoints) {
           this.store.checkpoint({ ...checkpoint, source: 'agent' }, this.state);
+          this.checkpointSavedThisTurn = true;
           this.emit('checkpoint', this.state.checkpointFile);
         }
       }
@@ -181,6 +183,7 @@ export class Controller extends EventEmitter {
     if (method === 'turn/completed') {
       this.store.event(method, p.turn);
       this.state.lastTurnId = p.turn.id; this.state.turnId = null;
+      this.state.lastTurnCheckpointSaved = this.checkpointSavedThisTurn === true;
       this.state.status = p.turn.status === 'completed' ? (this.pauseRequested ? 'paused' : 'turn-completed') : p.turn.status;
       if (p.turn.error) this.state.error = p.turn.error.message || JSON.stringify(p.turn.error);
       if (this.state.needsAttention) this.state.status = 'needs-attention';

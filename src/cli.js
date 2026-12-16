@@ -50,7 +50,14 @@ export async function main(args = process.argv.slice(2)) {
     const states = values.run ? [new RunStore(cwd, values.run).load()] : listRuns(cwd);
     if (!states.length) console.log('No Soft Landing tasks in this project yet.');
     for (const state of states) {
-      console.log(JSON.stringify({ id: state.id, status: state.status, threadId: state.threadId, goal: state.goal, checkpoint: state.checkpointFile, nextStep: state.checkpoint?.nextStep, tools: state.tools, warnings: state.warnings, error: state.error, needsAttention: state.needsAttention }, null, 2));
+      let checkpointWarning;
+      if (state.lastTurnCheckpointSaved === false) {
+        const fallback = state.checkpoint && state.checkpoint.source !== 'controller-initial'
+          ? 'Showing the previous checkpoint.'
+          : 'No valid agent checkpoint has been saved yet.';
+        checkpointWarning = `No new valid checkpoint was saved for the last turn. ${fallback}`;
+      }
+      console.log(JSON.stringify({ id: state.id, status: state.status, threadId: state.threadId, goal: state.goal, checkpoint: state.checkpointFile, nextStep: state.checkpoint?.nextStep, checkpointWarning, tools: state.tools, warnings: state.warnings, error: state.error, needsAttention: state.needsAttention }, null, 2));
     }
     return;
   }
