@@ -7,7 +7,7 @@ import { loadConfig } from './config.js';
 import { Controller } from './controller.js';
 import { AppServer } from './rpc.js';
 import { LimitMonitor } from './limits.js';
-import { RunStore, acquireLock, unlock } from './store.js';
+import { RunStore, acquireLock, compareCheckpointFiles, unlock } from './store.js';
 import { doctor } from './doctor.js';
 import { formatRunSummary, listRuns } from './runs.js';
 
@@ -19,6 +19,7 @@ Usage:
   node src/cli.js start --cwd DIRECTORY --prompt-file task.md [--config file]
   node src/cli.js status --cwd DIRECTORY [--run ID]
   node src/cli.js status --cwd DIRECTORY --run ID --summary
+  node src/cli.js status --cwd DIRECTORY --run ID --files
   node src/cli.js resume --cwd DIRECTORY --run ID [--prompt-file continuation.md] [--config file]
   node src/cli.js unlock --cwd DIRECTORY
 
@@ -33,12 +34,14 @@ export function displayLimits(result) {
   for (const issue of result.issues) console.log(issue);
 }
 export async function main(args = process.argv.slice(2)) {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { cwd: { type: 'string' }, config: { type: 'string' }, run: { type: 'string' }, summary: { type: 'boolean' }, prompt: { type: 'string' }, json: { type: 'boolean' }, 'prompt-file': { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { cwd: { type: 'string' }, config: { type: 'string' }, run: { type: 'string' }, summary: { type: 'boolean' }, files: { type: 'boolean' }, prompt: { type: 'string' }, json: { type: 'boolean' }, 'prompt-file': { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
   const command = positionals[0];
   if (values.help || !command) { console.log(help); return; }
   if (positionals.length !== 1 || !['doctor', 'limits', 'start', 'status', 'resume', 'unlock'].includes(command)) throw new Error(help);
-  if (values.summary && command !== 'status') throw new Error('--summary is only available with status --run ID');
-  if (values.summary && !values.run) throw new Error('status --summary requires --run ID');
+  if (values.summary && values.files) throw new Error('Use either --summary or --files');
+  const statusView = values.summary ? '--summary' : values.files ? '--files' : null;
+  if (statusView && command !== 'status') throw new Error(`${statusView} is only available with status --run ID`);
+  if (statusView && !values.run) throw new Error(`status ${statusView} requires --run ID`);
   if (command === 'start' && values.run !== undefined) throw new Error('start creates a new task. Omit --run or use resume --run ID to continue a saved task.');
   if (values.prompt !== undefined && values['prompt-file']) throw new Error('Use either --prompt or --prompt-file, not both.');
   if (command === 'doctor') {
@@ -50,6 +53,14 @@ export async function main(args = process.argv.slice(2)) {
   const cwd = realpathSync(resolve(values.cwd || process.cwd()));
   if (command === 'unlock') { unlock(cwd); console.log('Stale controller lock removed. Inspect the saved run before resume.'); return; }
   if (command === 'status') {
+    if (values.files) {
+      const state = new RunStore(cwd, values.run).load();
+      const files = compareCheckpointFiles(cwd, state.checkpoint);
+      const checkpoint = state.checkpointFile ? ` (${JSON.stringify(state.checkpointFile)})` : '';
+      console.log(`Checkpoint files${checkpoint}`);
+      console.log(files?.length ? files.join('\n') : files ? 'No files listed.' : 'File list not recorded.');
+      return;
+    }
     const states = values.run ? [new RunStore(cwd, values.run).load()] : listRuns(cwd);
     if (!states.length) console.log('No Soft Landing tasks in this project yet.');
     for (const state of states) {

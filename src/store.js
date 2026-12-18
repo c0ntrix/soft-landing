@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, writeFileSync, readFileSync, renameSync, openSync, closeSync, fsyncSync, appendFileSync, unlinkSync, statSync, realpathSync } from 'node:fs';
-import { resolve, relative, isAbsolute, join } from 'node:path';
+import { existsSync, mkdirSync, writeFileSync, readFileSync, renameSync, openSync, closeSync, fsyncSync, appendFileSync, unlinkSync, statSync, lstatSync, realpathSync, constants } from 'node:fs';
+import { resolve, relative, isAbsolute, join, dirname } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
@@ -33,6 +33,65 @@ export function unlock(cwd) {
   if (alive(lock.pid) || alive(lock.childPid)) throw new Error('Controller or app-server PID is still alive; unlock refused.');
   unlinkSync(file);
 }
+const maxCheckpointFiles = 200;
+const maxCheckpointFileBytes = 5 * 1024 * 1024;
+
+function outsideWorkspace(cwd, path) {
+  const rel = relative(cwd, path);
+  return rel.startsWith('..') || isAbsolute(rel);
+}
+
+function fileFingerprint(cwd, path) {
+  if (outsideWorkspace(cwd, path)) return 'outside workspace; inspect manually';
+  try {
+    const actualPath = realpathSync(path);
+    if (outsideWorkspace(cwd, actualPath)) return 'symlink outside workspace; inspect manually';
+    const stat = statSync(actualPath);
+    if (!stat.isFile() || stat.size > maxCheckpointFileBytes) return 'directory or >5 MB; inspect manually';
+    const file = readFileSync(actualPath, { flag: constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK });
+    if (file.length > maxCheckpointFileBytes) return 'directory or >5 MB; inspect manually';
+    return { sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length };
+  } catch (error) {
+    return error.code === 'ENOENT' ? 'missing' : 'unreadable';
+  }
+}
+
+// An absent target can also be reached through a dangling or external symlink.
+function missingInsideWorkspace(cwd, path) {
+  for (let ancestor = path; ancestor !== cwd; ancestor = dirname(ancestor)) {
+    try {
+      lstatSync(ancestor);
+    } catch (error) {
+      if (error.code === 'ENOENT') continue;
+      return false;
+    }
+    try { return !outsideWorkspace(cwd, realpathSync(ancestor)); }
+    catch { return false; }
+  }
+  return true;
+}
+
+export function compareCheckpointFiles(cwd, checkpoint) {
+  if (!Array.isArray(checkpoint?.files)) return null;
+  const saved = checkpoint.actualState?.files;
+  return checkpoint.files.map((file, index) => {
+    const label = JSON.stringify(file);
+    if (index >= maxCheckpointFiles) return `unchecked ${label} (200-file limit)`;
+    const previous = saved && Object.hasOwn(saved, file) ? saved[file] : null;
+    if (typeof previous?.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(previous.sha256)) {
+      return `unchecked ${label} (no saved fingerprint)`;
+    }
+    const path = resolve(cwd, file);
+    const current = fileFingerprint(cwd, path);
+    if (current === 'missing' && missingInsideWorkspace(cwd, path)) return `missing ${label}`;
+    if (typeof current === 'string') {
+      const reason = current === 'missing' ? 'unresolved path' : current;
+      return `unchecked ${label} (${reason})`;
+    }
+    return `${current.sha256 === previous.sha256 ? 'unchanged' : 'changed'} ${label}`;
+  });
+}
+
 export function snapshot(cwd, files = []) {
   // macOS /var and user-selected symlink paths may alias the real workspace.
   // Compare canonical roots so an in-project file is not rejected as outside.
@@ -42,15 +101,8 @@ export function snapshot(cwd, files = []) {
   result.git = git.status === 0 ? git.stdout : 'unavailable (not a Git worktree or git failed)';
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8', windowsHide: true, timeout: 10000 });
   result.head = head.status === 0 ? head.stdout.trim() : null;
-  for (const file of files.slice(0, 200)) {
-    const path = resolve(cwd, file), rel = relative(cwd, path);
-    if (rel.startsWith('..') || isAbsolute(rel)) { result.files[file] = 'outside workspace; inspect manually'; continue; }
-    try {
-      const actualRel = relative(cwd, realpathSync(path));
-      if (actualRel.startsWith('..') || isAbsolute(actualRel)) { result.files[file] = 'symlink outside workspace; inspect manually'; continue; }
-      const stat = statSync(path);
-      result.files[file] = stat.isFile() && stat.size <= 5 * 1024 * 1024 ? { sha256: createHash('sha256').update(readFileSync(path)).digest('hex'), bytes: stat.size } : 'directory or >5 MB; inspect manually';
-    } catch (e) { result.files[file] = e.code === 'ENOENT' ? 'missing' : 'unreadable'; }
+  for (const file of files.slice(0, maxCheckpointFiles)) {
+    result.files[file] = fileFingerprint(cwd, resolve(cwd, file));
   }
   return result;
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +20,19 @@ function workspace(t) {
       require('node:fs').writeFileSync('unexpected-child-process', 'launch attempted');
       throw new Error('Status must run offline');
     };
+    const fs = require('node:fs');
+    const { basename } = require('node:path');
+    const readFileSync = fs.readFileSync;
+    fs.readFileSync = (path, ...options) => {
+      if (typeof path === 'string' && basename(path) === 'private') {
+        fs.writeFileSync('unexpected-external-read', 'read attempted');
+        throw new Error('Status must leave external files unread');
+      }
+      if (typeof path === 'string' && basename(path) === 'unreadable') {
+        throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+      }
+      return readFileSync(path, ...options);
+    };
     require('node:module').syncBuiltinESMExports();
   `);
   const status = (...args) => spawnSync(process.execPath,
@@ -29,6 +42,7 @@ function workspace(t) {
     });
   const contents = () => Object.fromEntries(readdirSync(cwd, { recursive: true, withFileTypes: true }).map(entry => {
     const path = join(entry.parentPath, entry.name);
+    if (entry.isSymbolicLink()) return [relative(cwd, path), readlinkSync(path)];
     return [relative(cwd, path), entry.isDirectory() ? null : readFileSync(path)];
   }));
   return { cwd, status, contents };
@@ -127,4 +141,78 @@ test('CLI summary requires a valid saved run without creating state', t => {
     assert.match(result.stderr, error);
   }
   assert.deepEqual(contents(), before);
+});
+
+test('CLI previews only checkpoint files without changing the workspace or spawning a process', t => {
+  const { cwd, status, contents } = workspace(t);
+  const outside = mkdtempSync(join(tmpdir(), 'landing-preview-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  mkdirSync(join(cwd, 'linked'));
+  mkdirSync(join(cwd, '.git'));
+  writeFileSync(join(cwd, '.git/index'), 'index bytes');
+  for (const file of ['same', 'changed', 'removed', 'legacy', 'large', 'unreadable', 'linked/private', 'linked/dangling']) {
+    writeFileSync(join(cwd, file), 'original contents');
+  }
+  const store = new RunStore(cwd, 'preview');
+  const state = { id: store.id, cwd, status: 'paused' };
+  store.checkpoint({ files: ['same', 'changed', 'removed', 'legacy', 'large', 'unreadable', 'linked/private', 'linked/dangling'] }, state);
+  delete state.checkpoint.actualState.files.legacy;
+  store.save(state);
+  writeFileSync(join(cwd, 'changed'), 'modified content'); // Same byte count, different hash.
+  rmSync(join(cwd, 'removed'));
+  truncateSync(join(cwd, 'large'), 5 * 1024 * 1024 + 1);
+  rmSync(join(cwd, 'linked'), { recursive: true });
+  symlinkSync(outside, join(cwd, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+  writeFileSync(join(outside, 'private'), 'original contents');
+  writeFileSync(join(cwd, 'unlisted'), 'unlisted contents');
+  const before = contents();
+
+  const preview = status('--run', store.id, '--files');
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.ok(preview.stdout.includes(state.checkpointFile));
+  for (const expected of [
+    'unchanged "same"', 'changed "changed"', 'missing "removed"',
+    'unchecked "legacy"', 'unchecked "large"', 'unchecked "unreadable" (unreadable)',
+    'unchecked "linked/private"', 'unchecked "linked/dangling"',
+  ]) {
+    assert.ok(preview.stdout.split('\n').some(line =>
+      line === expected || line.startsWith(expected + ' (')), preview.stdout);
+  }
+  assert.doesNotMatch(preview.stdout, /original contents|modified content|unlisted/);
+  assert.deepEqual(contents(), before);
+});
+
+test('CLI file preview handles legacy checkpoints, the file limit and invalid requests', t => {
+  const { cwd, status, contents } = workspace(t);
+  const before = contents();
+  for (const [args, error] of [
+    [[], /status --files requires --run ID/],
+    [['--run', '../invalid'], /Invalid run ID/],
+    [['--run', 'missing'], /No saved state for run missing/],
+    [['--run', 'missing', '--summary'], /either --summary or --files/],
+  ]) {
+    const result = status('--files', ...args);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, error);
+  }
+  assert.deepEqual(contents(), before);
+
+  const store = new RunStore(cwd, 'legacy-preview');
+  store.save({ id: store.id, cwd, checkpoint: { files: ['legacy'] } });
+  const legacy = status('--run', store.id, '--files');
+  assert.equal(legacy.status, 0, legacy.stderr);
+  assert.match(legacy.stdout, /unchecked "legacy".*no saved fingerprint/);
+
+  writeFileSync(join(cwd, 'past-limit'), 'saved value');
+  const files = [...Array.from({ length: 200 }, (_, index) => `entry-${index}`), 'past-limit'];
+  const state = { id: store.id, cwd };
+  store.checkpoint({ files }, state);
+  // A saved hash beyond the bound must not cause an extra file to be read.
+  state.checkpoint.actualState.files['past-limit'] = { sha256: '0'.repeat(64), bytes: 11 };
+  store.save(state);
+  const saved = contents();
+  const limited = status('--run', store.id, '--files');
+  assert.equal(limited.status, 0, limited.stderr);
+  assert.match(limited.stdout, /unchecked "past-limit".*200-file limit/);
+  assert.deepEqual(contents(), saved);
 });

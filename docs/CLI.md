@@ -8,6 +8,7 @@ node src/cli.js limits
 node src/cli.js start --cwd "/path/to/project" --prompt "Your complete task"
 node src/cli.js status --cwd "/path/to/project"
 node src/cli.js status --cwd "/path/to/project" --run RUN_ID --summary
+node src/cli.js status --cwd "/path/to/project" --run RUN_ID --files
 node src/cli.js resume --cwd "/path/to/project" --run RUN_ID
 ```
 
@@ -19,6 +20,12 @@ Use `status --run RUN_ID --summary` after a pause to read the saved run status,
 checkpoint progress, recorded tests, and unresolved actions. The summary runs
 offline and leaves the saved run untouched. Verify the workspace and any
 uncertain outcomes before following the checkpoint's next step.
+
+Use `status --run RUN_ID --files` before resuming to compare files listed in the
+saved checkpoint with their stored fingerprints. The preview works offline and
+reports each listed file as unchanged, changed, missing, or unchecked. The check
+covers up to 200 listed paths and regular files up to 5 MB. It displays paths
+and results only.
 
 The installed skill includes its runtime. Windows: run `<skill>/app/runtime/node.exe`
 with `<skill>/app/src/cli.js` and the command arguments. Mac:
