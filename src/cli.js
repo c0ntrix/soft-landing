@@ -9,7 +9,7 @@ import { AppServer } from './rpc.js';
 import { LimitMonitor } from './limits.js';
 import { RunStore, acquireLock, unlock } from './store.js';
 import { doctor } from './doctor.js';
-import { listRuns } from './runs.js';
+import { formatRunSummary, listRuns } from './runs.js';
 
 const help = `Codex Soft Landing 0.2.0-beta.1
 Usage:
@@ -18,6 +18,7 @@ Usage:
   node src/cli.js start --cwd DIRECTORY --prompt "TASK" [--config file]
   node src/cli.js start --cwd DIRECTORY --prompt-file task.md [--config file]
   node src/cli.js status --cwd DIRECTORY [--run ID]
+  node src/cli.js status --cwd DIRECTORY --run ID --summary
   node src/cli.js resume --cwd DIRECTORY --run ID [--prompt-file continuation.md] [--config file]
   node src/cli.js unlock --cwd DIRECTORY
 
@@ -32,10 +33,12 @@ export function displayLimits(result) {
   for (const issue of result.issues) console.log(issue);
 }
 export async function main(args = process.argv.slice(2)) {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { cwd: { type: 'string' }, config: { type: 'string' }, run: { type: 'string' }, prompt: { type: 'string' }, json: { type: 'boolean' }, 'prompt-file': { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { cwd: { type: 'string' }, config: { type: 'string' }, run: { type: 'string' }, summary: { type: 'boolean' }, prompt: { type: 'string' }, json: { type: 'boolean' }, 'prompt-file': { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
   const command = positionals[0];
   if (values.help || !command) { console.log(help); return; }
   if (positionals.length !== 1 || !['doctor', 'limits', 'start', 'status', 'resume', 'unlock'].includes(command)) throw new Error(help);
+  if (values.summary && command !== 'status') throw new Error('--summary is only available with status --run ID');
+  if (values.summary && !values.run) throw new Error('status --summary requires --run ID');
   if (command === 'start' && values.run !== undefined) throw new Error('start creates a new task. Omit --run or use resume --run ID to continue a saved task.');
   if (values.prompt !== undefined && values['prompt-file']) throw new Error('Use either --prompt or --prompt-file, not both.');
   if (command === 'doctor') {
@@ -56,6 +59,10 @@ export async function main(args = process.argv.slice(2)) {
           ? 'Showing the previous checkpoint.'
           : 'No valid agent checkpoint has been saved yet.';
         checkpointWarning = `No new valid checkpoint was saved for the last turn. ${fallback}`;
+      }
+      if (values.summary) {
+        console.log(formatRunSummary(state, checkpointWarning));
+        return;
       }
       console.log(JSON.stringify({ id: state.id, status: state.status, threadId: state.threadId, goal: state.goal, checkpoint: state.checkpointFile, nextStep: state.checkpoint?.nextStep, checkpointWarning, tools: state.tools, warnings: state.warnings, error: state.error, needsAttention: state.needsAttention }, null, 2));
     }

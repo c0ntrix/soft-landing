@@ -7,12 +7,18 @@ node src/cli.js doctor
 node src/cli.js limits
 node src/cli.js start --cwd "/path/to/project" --prompt "Your complete task"
 node src/cli.js status --cwd "/path/to/project"
+node src/cli.js status --cwd "/path/to/project" --run RUN_ID --summary
 node src/cli.js resume --cwd "/path/to/project" --run RUN_ID
 ```
 
 Use `--prompt-file task.md` for multiline instructions. Resume accepts new guidance
 with `--prompt` or `--prompt-file`. The project must exist. Git is optional.
 The menu is `node src/menu.js`.
+
+Use `status --run RUN_ID --summary` after a pause to read the saved run status,
+checkpoint progress, recorded tests, and unresolved actions. The summary runs
+offline and leaves the saved run untouched. Verify the workspace and any
+uncertain outcomes before following the checkpoint's next step.
 
 The installed skill includes its runtime. Windows: run `<skill>/app/runtime/node.exe`
 with `<skill>/app/src/cli.js` and the command arguments. Mac:
