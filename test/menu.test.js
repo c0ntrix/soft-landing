@@ -14,7 +14,7 @@ const resumePrompt = 'Resume this task now? (y/N): ';
 async function selectRun(t, prepare, canResume) {
   const root = mkdtempSync(join(tmpdir(), 'soft-landing-menu-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const cwd = join(realpathSync(root), "Editor's \$ draft");
+  const cwd = join(realpathSync(root), "Editor's $ draft");
   mkdirSync(cwd);
   prepare(cwd);
   const contents = () => readdirSync(cwd, { recursive: true, withFileTypes: true }).map(entry => {
@@ -34,9 +34,9 @@ async function selectRun(t, prepare, canResume) {
   `);
   const env = {
     CODEX_BIN: join(root, 'no-codex'), CODEX_HOME: root, HOME: root, USERPROFILE: root,
-    SystemRoot: process.env.SystemRoot || '',
+    SystemRoot: process.env.SystemRoot || '', NODE_OPTIONS: '--require=../guard.cjs',
   };
-  const child = spawn(process.execPath, ['--require', guard, menu], { cwd, env, timeout: 10000, windowsHide: true });
+  const child = spawn(process.execPath, [menu], { cwd, env, timeout: 10000, windowsHide: true });
   const steps = [
     ['Choose: ', '4'],
     ['Project folder (paste its full path): ', cwd],
@@ -63,6 +63,17 @@ async function selectRun(t, prepare, canResume) {
   return { stdout, stderr, env, cwd, before, contents };
 }
 
+function assertOutput(result, expected, invocation) {
+  const details = JSON.stringify({
+    invocation, status: result.status, signal: result.signal,
+    error: result.error?.message, stdout: result.stdout, stderr: result.stderr,
+  });
+  assert.equal(result.error, undefined, details);
+  assert.equal(result.signal, null, details);
+  assert.equal(result.status, 0, details);
+  assert.match(result.stdout, expected, details);
+}
+
 test('Desktop menu shows working summary and file preview commands before asking to resume', async t => {
   const { stdout, stderr, env, cwd, before, contents } = await selectRun(t, cwd => {
     const store = new RunStore(cwd, 'paused-draft');
@@ -82,13 +93,18 @@ test('Desktop menu shows working summary and file preview commands before asking
   for (const [view, expected] of [['summary', /Heading check passed/], ['files', /changed "draft.md"/]]) {
     const command = guidance.split('\n').find(line => line.endsWith(' --' + view));
     assert.ok(command, guidance);
+    const options = { cwd, env, encoding: 'utf8', timeout: 10000, windowsHide: true };
+    const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+    const argv = [cli, 'status', '--cwd', cwd, '--run', 'paused-draft', '--' + view];
+    assertOutput(spawnSync(process.execPath, argv, options), expected, [process.execPath, ...argv]);
+
     const windows = process.platform === 'win32';
-    const result = spawnSync(windows ? join(env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : '/bin/sh',
-      windows ? ['-NoProfile', '-NonInteractive', '-Command', command.trim()] : ['-c', command.trim()],
-      { cwd, env, encoding: 'utf8', timeout: 10000, windowsHide: true });
-    assert.ifError(result.error);
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, expected);
+    const shell = windows ? join(env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : '/bin/sh';
+    // Pass the printed command intact through the Windows process command line.
+    const args = windows
+      ? ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')]
+      : ['-c', command];
+    assertOutput(spawnSync(shell, args, options), expected, [shell, command]);
   }
   assert.deepEqual(contents(), before, 'The printed commands must leave saved state unchanged');
 });
