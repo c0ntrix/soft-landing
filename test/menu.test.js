@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,9 +34,9 @@ async function selectRun(t, prepare, canResume) {
   `);
   const env = {
     CODEX_BIN: join(root, 'no-codex'), CODEX_HOME: root, HOME: root, USERPROFILE: root,
-    SystemRoot: process.env.SystemRoot || '', NODE_OPTIONS: '--require=../guard.cjs',
+    SystemRoot: process.env.SystemRoot || '',
   };
-  const child = spawn(process.execPath, [menu], { cwd, env, timeout: 10000, windowsHide: true });
+  const child = spawn(process.execPath, ['--require', guard, menu], { cwd, env, timeout: 10000, windowsHide: true });
   const steps = [
     ['Choose: ', '4'],
     ['Project folder (paste its full path): ', cwd],
@@ -60,70 +60,77 @@ async function selectRun(t, prepare, canResume) {
   assert.equal(code, 0, `${signal || stderr}\n${stdout}`);
   assert.deepEqual(steps, []);
   assert.deepEqual(contents(), before, 'Viewing a run must leave the workspace and saved state unchanged');
-  return { stdout, stderr, env, cwd, before, contents };
+  return { stdout, stderr };
 }
 
-function assertOutput(result, expected, invocation) {
-  const details = JSON.stringify({
-    invocation, status: result.status, signal: result.signal,
-    error: result.error?.message, stdout: result.stdout, stderr: result.stderr,
-  });
-  assert.equal(result.error, undefined, details);
-  assert.equal(result.signal, null, details);
-  assert.equal(result.status, 0, details);
-  assert.match(result.stdout, expected, details);
-}
-
-test('Desktop menu shows working summary and file preview commands before asking to resume', async t => {
-  const { stdout, stderr, env, cwd, before, contents } = await selectRun(t, cwd => {
+test('Desktop menu displays the checkpoint summary and file preview before asking to resume', async t => {
+  const { stdout, stderr } = await selectRun(t, cwd => {
     const store = new RunStore(cwd, 'paused-draft');
-    const state = { id: store.id, cwd, status: 'paused', goal: 'Review the draft', lastTurnCheckpointSaved: true };
+    const state = {
+      id: store.id, cwd, status: 'paused', goal: 'Review the draft', lastTurnCheckpointSaved: true,
+      tools: { review: { type: 'commandExecution', status: 'outcome-unknown', command: 'record review receipt' } },
+    };
     writeFileSync(join(cwd, 'draft.md'), 'original draft');
+    writeFileSync(join(cwd, 'outline.md'), 'outline');
+    mkdirSync(join(cwd, 'attachments'));
     store.checkpoint({
-      source: 'agent', completed: ['Saved the draft'], files: ['draft.md'], tests: ['Heading check passed'],
+      source: 'agent',
+      completed: ['Saved the draft'],
+      files: ['draft.md', 'outline.md', 'attachments'],
+      tests: ['Heading check passed'],
+      nextStep: 'Check the review receipt before repeating the action.',
     }, state);
     writeFileSync(join(cwd, 'draft.md'), 'edited draft');
+    rmSync(join(cwd, 'outline.md'));
   }, true);
 
   assert.equal(stderr, '');
-  assert.match(stdout, /1  Paused \| Review the draft/);
-  assert.match(stdout, /"id": "paused-draft"/);
-  const [guidance] = stdout.split(resumePrompt);
-  assert.match(guidance, /answer N and copy these read-only commands/);
-  for (const [view, expected] of [['summary', /Heading check passed/], ['files', /changed "draft.md"/]]) {
-    const command = guidance.split('\n').find(line => line.endsWith(' --' + view));
-    assert.ok(command, guidance);
-    const options = { cwd, env, encoding: 'utf8', timeout: 10000, windowsHide: true };
-    const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
-    const argv = [cli, 'status', '--cwd', cwd, '--run', 'paused-draft', '--' + view];
-    assertOutput(spawnSync(process.execPath, argv, options), expected, [process.execPath, ...argv]);
-
-    const windows = process.platform === 'win32';
-    const shell = windows ? join(env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : '/bin/sh';
-    // Pass the printed command intact through the Windows process command line.
-    const args = windows
-      ? ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')]
-      : ['-c', command];
-    assertOutput(spawnSync(shell, args, options), expected, [shell, command]);
+  const [beforeResume] = stdout.split(resumePrompt);
+  let remaining = beforeResume;
+  for (const expected of [
+    '1  Paused | Review the draft',
+    'Run: paused-draft',
+    'Status: paused',
+    'Completed in checkpoint:\n  - Saved the draft',
+    'Tests recorded in checkpoint:\n  - Heading check passed',
+    'Unknown actions:\n  - review (commandExecution, outcome-unknown): record review receipt',
+    'Safe next step: Verify the workspace and check any uncertain outcomes before continuing.',
+    'Checkpoint next step: Check the review receipt before repeating the action.',
+    'Checkpoint files',
+    'changed "draft.md"',
+    'missing "outline.md"',
+    'unchecked "attachments" (no saved fingerprint)',
+  ]) {
+    const index = remaining.indexOf(expected);
+    assert.ok(index >= 0, `Missing or out of order: ${expected}\n${beforeResume}`);
+    remaining = remaining.slice(index + expected.length);
   }
-  assert.deepEqual(contents(), before, 'The printed commands must leave saved state unchanged');
+  assert.doesNotMatch(beforeResume, /"id": "paused-draft"/);
 });
 
-test('Desktop menu still offers the views when no checkpoint was saved', async t => {
+test('Desktop menu explains when no checkpoint was saved', async t => {
   const { stdout, stderr } = await selectRun(t, cwd => {
     const store = new RunStore(cwd, 'no-checkpoint');
     store.save({ id: store.id, cwd, status: 'paused', lastTurnCheckpointSaved: false });
   }, true);
   assert.equal(stderr, '');
-  assert.match(stdout, /No valid agent checkpoint has been saved yet/);
-  assert.match(stdout, /--summary[\s\S]*--files[\s\S]*Resume this task now/);
+  const [beforeResume] = stdout.split(resumePrompt);
+  assert.match(beforeResume, /No valid agent checkpoint has been saved yet/);
+  assert.match(beforeResume, /Checkpoint files\nFile list not recorded\./);
 });
 
-test('Desktop menu reports a missing state file and returns to the menu', async t => {
-  const { stdout, stderr } = await selectRun(t, cwd => {
-    mkdirSync(new RunStore(cwd, 'missing').dir, { recursive: true });
-  }, false);
-  assert.match(stdout, /Cannot read saved state/);
-  assert.match(stderr, /Notice: No saved state for run missing/);
-  assert.ok(!stdout.includes('--summary') && !stdout.includes(resumePrompt));
-});
+for (const [scenario, error] of [
+  ['missing', /Notice: No saved state for run missing/],
+  ['malformed', /Notice: .*JSON/],
+]) {
+  test(`Desktop menu reports a ${scenario} state file and returns to the menu`, async t => {
+    const { stdout, stderr } = await selectRun(t, cwd => {
+      const store = new RunStore(cwd, scenario);
+      mkdirSync(store.dir, { recursive: true });
+      if (scenario === 'malformed') writeFileSync(join(store.dir, 'state.json'), 'invalid JSON');
+    }, false);
+    assert.match(stdout, /Cannot read saved state/);
+    assert.match(stderr, error);
+    assert.ok(!stdout.includes('Checkpoint files') && !stdout.includes(resumePrompt));
+  });
+}

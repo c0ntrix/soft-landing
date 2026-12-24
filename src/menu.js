@@ -6,7 +6,6 @@ import { main } from './cli.js';
 import { listRuns } from './runs.js';
 import { findCodex } from './environment.js';
 import { dirname, delimiter } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 async function ask(text) {
   const rl = createInterface({ input: stdin, output: stdout });
@@ -18,18 +17,6 @@ async function project() {
   const cwd = realpathSync(raw);
   if (!statSync(cwd).isDirectory()) throw new Error('Please select a folder.');
   return cwd;
-}
-function showCheckpointCommands(cwd, runId) {
-  const windows = process.platform === 'win32';
-  function quote(value) {
-    const escaped = windows ? value.replace(/['‘’]/g, '$&$&') : value.replaceAll("'", "'\\''");
-    return "'" + escaped + "'";
-  }
-  const cli = fileURLToPath(new URL('./cli.js', import.meta.url));
-  const status = `${windows ? '& ' : ''}${quote(process.execPath)} ${quote(cli)} status --cwd ${quote(cwd)} --run ${quote(runId)}`;
-  console.log(`\nTo inspect this run first, answer N and copy these read-only commands into ${windows ? 'PowerShell' : 'a terminal'}.`);
-  console.log(`Checkpoint summary (progress, tests, next step):\n  ${status} --summary`);
-  console.log(`Checkpoint files (changed, missing, or unchecked):\n  ${status} --files\n`);
 }
 const labels = { paused: 'Paused', 'turn-completed': 'Turn completed', 'needs-attention': 'Needs attention', created: 'Prepared', blocked: 'Start blocked', unreadable: 'Cannot read saved state' };
 console.log('\nSOFT LANDING - Graceful checkpoints for Codex tasks\nOnly tasks started through Soft Landing are managed.');
@@ -56,8 +43,12 @@ while (true) {
       if (selected === 0) continue;
       if (!Number.isInteger(selected) || !runs[selected - 1]) throw new Error('That number is not in the list.');
       const run = runs[selected - 1];
-      await main(['status', '--cwd', cwd, '--run', run.id]);
-      showCheckpointCommands(cwd, run.id);
+      const status = ['status', '--cwd', cwd, '--run', run.id];
+      console.log();
+      await main([...status, '--summary']);
+      console.log();
+      await main([...status, '--files']);
+      console.log();
       if ((await ask('Resume this task now? (y/N): ')).toLowerCase() === 'y') {
         await main(['resume', '--cwd', cwd, '--run', run.id]);
       }
