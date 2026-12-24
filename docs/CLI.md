@@ -16,6 +16,10 @@ Use `--prompt-file task.md` for multiline instructions. Resume accepts new guida
 with `--prompt` or `--prompt-file`. The project must exist. Git is optional.
 The menu is `node src/menu.js`.
 
+Desktop menu option 4, **View or resume a saved task**, shows the run ID as
+`id` in its JSON output. To inspect the checkpoint before resuming, answer
+`n` at the resume prompt and use that ID with `status --summary` and `status --files`.
+
 Use `status --run RUN_ID --summary` after a pause to read the saved run status,
 checkpoint progress, recorded tests, and unresolved actions. The summary runs
 offline and leaves the saved run untouched. Verify the workspace and any

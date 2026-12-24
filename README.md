@@ -47,6 +47,22 @@ the task, and leave the window open while it works.
 **Soft Landing manages tasks started through it. It does not attach to a task
 already running in the Codex desktop app.**
 
+### Try the offline demo
+
+From a source checkout with Node.js 22 or later, run:
+
+```sh
+node scripts/offline-demo.js
+```
+
+The demo uses a temporary project and a scripted app-server with simulated quota.
+It uses no Codex account or model and removes its temporary project when it exits.
+Look for the budget warning, then the paused checkpoint. In the summary, scan
+**Completed in checkpoint**, **Tests recorded in checkpoint**, **Unknown actions**,
+and **Safe next step**. The file preview flags an edited draft, a missing outline,
+and an unchecked directory. The simulated resume checks the draft and the existing
+review receipt before finishing.
+
 ## What happens when quota gets low?
 
 | Remaining quota | Soft Landing |
