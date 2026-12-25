@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RunStore } from '../src/store.js';
+import { listRuns } from '../src/runs.js';
 
 const menu = fileURLToPath(new URL('../src/menu.js', import.meta.url));
 const resumePrompt = 'Resume this task now? (y/N): ';
@@ -36,14 +37,20 @@ async function selectRun(t, prepare, canResume) {
     CODEX_BIN: join(root, 'no-codex'), CODEX_HOME: root, HOME: root, USERPROFILE: root,
     SystemRoot: process.env.SystemRoot || '',
   };
-  const child = spawn(process.execPath, ['--require', guard, menu], { cwd, env, timeout: 10000, windowsHide: true });
   const steps = [
     ['Choose: ', '4'],
     ['Project folder (paste its full path): ', cwd],
     ['Task number (0 = back): ', '1'],
     ...(canResume ? [[resumePrompt, 'n']] : []),
-    ['Choose: ', '0'],
   ];
+  const result = await driveMenu({ cwd, env, guard, steps });
+  assert.deepEqual(contents(), before, 'Viewing a run must leave the workspace and saved state unchanged');
+  return result;
+}
+
+async function driveMenu({ cwd, env, guard, steps }) {
+  steps = [...steps, ['Choose: ', '0']];
+  const child = spawn(process.execPath, ['--require', guard, menu], { cwd, env, timeout: 10000, windowsHide: true });
   let stdout = '', stderr = '', offset = 0;
   child.stdout.setEncoding('utf8').on('data', chunk => {
     stdout += chunk;
@@ -59,7 +66,6 @@ async function selectRun(t, prepare, canResume) {
   const [code, signal] = await once(child, 'close');
   assert.equal(code, 0, `${signal || stderr}\n${stdout}`);
   assert.deepEqual(steps, []);
-  assert.deepEqual(contents(), before, 'Viewing a run must leave the workspace and saved state unchanged');
   return { stdout, stderr };
 }
 
@@ -132,5 +138,91 @@ for (const [scenario, error] of [
     assert.match(stdout, /Cannot read saved state/);
     assert.match(stderr, error);
     assert.ok(!stdout.includes('Checkpoint files') && !stdout.includes(resumePrompt));
+  });
+}
+
+const configPrompt = 'Configuration JSON file (full path, Enter for defaults): ';
+const profile = {
+  timeZone: 'Etc/UTC',
+  days: Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(day => [
+    day, { warningRemaining: 100, handoffRemaining: 99 },
+  ])),
+};
+
+async function startTask(t, configChoice) {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'soft-landing-menu-start-')));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  // A project config would warn immediately if it were implicitly loaded.
+  writeFileSync(join(cwd, 'soft-landing.json'), JSON.stringify({ warningRemaining: 100, mode: 'pause' }));
+  const selected = join(cwd, "Editor's quota profile.json");
+  writeFileSync(selected, JSON.stringify({ weekdayThresholds: profile }));
+  const malformed = join(cwd, 'malformed profile.json');
+  writeFileSync(malformed, '{');
+  const invalid = join(cwd, 'invalid profile.json');
+  writeFileSync(invalid, JSON.stringify({ weekdayThresholds: { ...profile, timeZone: 'Invalid/Zone' } }));
+
+  const fixture = fileURLToPath(new URL('./fixtures/task-server.js', import.meta.url));
+  const launchMarker = join(cwd, 'fixture-launched');
+  const guard = join(cwd, 'fixture.cjs');
+  writeFileSync(guard, `
+    const assert = require('node:assert/strict');
+    const child = require('node:child_process');
+    const spawn = child.spawn;
+    child.spawn = (executable, args, options) => {
+      assert.equal(executable, process.execPath);
+      assert.deepEqual(args, ['app-server', '--listen', 'stdio://']);
+      require('node:fs').writeFileSync(${JSON.stringify(launchMarker)}, 'launched');
+      return spawn(process.execPath, [${JSON.stringify(fixture)}], options);
+    };
+    require('node:module').syncBuiltinESMExports();
+  `);
+  const result = await driveMenu({
+    cwd, guard,
+    env: { CODEX_BIN: process.execPath, SystemRoot: process.env.SystemRoot || '' },
+    steps: [
+      ['Choose: ', '3'],
+      ['Project folder (paste its full path): ', cwd],
+      ['What should Codex do in this project? ', 'Synthetic task'],
+      [configPrompt, configChoice({ cwd, selected, malformed, invalid })],
+    ],
+  });
+  return { ...result, runs: listRuns(cwd), launched: existsSync(launchMarker) };
+}
+
+test('Desktop start with a blank config uses defaults even when a project config exists', async t => {
+  const { runs, stderr, launched } = await startTask(t, () => '');
+  assert.equal(launched, true);
+  assert.equal(stderr, '');
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].status, 'turn-completed');
+  assert.equal(runs[0].config.weekdayThresholds, null);
+  assert.deepEqual(runs[0].warnings, []);
+});
+
+for (const [label, choice] of [
+  ['an unquoted', path => path],
+  ['a quoted', path => `"${path}"`],
+]) {
+  test(`Desktop start loads a weekday profile from ${label} path with spaces`, async t => {
+    const { runs, stderr, launched } = await startTask(t, ({ selected }) => choice(selected));
+    assert.equal(launched, true);
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0].status, 'turn-completed');
+    assert.deepEqual(runs[0].config.weekdayThresholds, profile);
+    assert.equal(runs[0].warnings[0].warnings[0].severity, 'warning');
+    assert.match(stderr, /SOFT LANDING WARNING/);
+  });
+}
+
+for (const [label, choice, notice] of [
+  ['a missing file', ({ cwd }) => join(cwd, 'missing profile.json'), /Notice: .*ENOENT.*missing profile\.json/],
+  ['malformed JSON', ({ malformed }) => malformed, /Notice: .*JSON/],
+  ['an invalid profile', ({ invalid }) => invalid, /Notice: weekdayThresholds\.timeZone must be a named IANA time zone/],
+]) {
+  test(`Desktop start reports ${label} before launching the app-server`, async t => {
+    const { runs, stderr, launched } = await startTask(t, choice);
+    assert.match(stderr, notice);
+    assert.equal(launched, false);
+    assert.deepEqual(runs, []);
   });
 }

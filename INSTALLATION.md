@@ -75,8 +75,10 @@ Use $soft-landing to start this task in my project: summarize the project and id
 ```
 
 Or open the desktop menu > **Start a new task**, paste your project folder's path,
-and describe the task. This starts a separate Codex task with quota monitoring.
-Keep its window/process open. Ctrl+C asks it to pause.
+and describe the task. Paste the full path to an optional configuration JSON file
+or press Enter to use the defaults. See [Configuration](docs/CLI.md#configuration)
+for a weekday profile example. This starts a separate Codex task with quota
+monitoring. Keep its window/process open. Ctrl+C asks it to pause.
 
 To return later, use the skill or **View or resume a saved task** in the menu.
 Choose the task by its description. No run ID needs to be copied in the menu.

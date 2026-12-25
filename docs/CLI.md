@@ -73,9 +73,13 @@ explicitly replaced. Unknown keys and invalid values fail.
 | `sandbox` | `workspace-write` | Alternative: `read-only` |
 | `model`, `effort` | `null` | Inherit Codex settings |
 
-To opt in, pass a JSON file such as the following to `start --config` or
+To opt in from the desktop menu, choose **Start a new task** and paste the full
+path to your configuration JSON file when prompted. Press Enter at that prompt
+to use the defaults. From the CLI, pass the file to `start --config` or
 `limits --config`. Resume uses the profile saved for the run, including when
-resuming from the desktop menu. New tasks launched from the menu use the defaults.
+resuming from the desktop menu.
+
+For example, save this configuration to a JSON file.
 
 ```json
 {

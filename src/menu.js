@@ -32,8 +32,12 @@ while (true) {
       const cwd = await project();
       const prompt = await ask('What should Codex do in this project? ');
       if (!prompt) throw new Error('Please enter a task.');
+      const configPath = await ask('Configuration JSON file (full path, Enter for defaults): ');
+      const config = configPath.replace(/^(["'])(.*)\1$/, '$2');
       console.log('This task uses your Codex quota and can edit project files.\nKeep this window open. Ctrl+C requests an orderly pause.');
-      await main(['start', '--cwd', cwd, '--prompt', prompt]);
+      const args = ['start', '--cwd', cwd, '--prompt', prompt];
+      if (config) args.push('--config', config);
+      await main(args);
     } else if (choice === '4') {
       const cwd = await project();
       const runs = listRuns(cwd);
