@@ -41,7 +41,8 @@ export class Controller extends EventEmitter {
     // Keep only fields updated while this request is outstanding.
     this.readUpdates = new Map();
     try {
-      const data = await this.rpc.request('account/rateLimits/read');
+      const params = this.quotaThreadId ? { threadId: this.quotaThreadId } : undefined;
+      const data = await this.rpc.request('account/rateLimits/read', params);
       if (!this.finished) this.acceptLimits(data, true);
     } finally { this.readUpdates = null; }
   }
@@ -124,6 +125,10 @@ export class Controller extends EventEmitter {
       const result = await this.rpc.request('thread/start', { ...options, ephemeral: false });
       this.state.threadId = result.thread.id; this.state.model = result.model;
     }
+    // A saved ID alone is not a loaded thread. Older servers have no
+    // provider selector, and initialize has no separate capability bit.
+    const version = this.state.server?.userAgent?.match(/^[^\s/]+\/(\d+)\.(\d+)\.\d+/);
+    if (version && (Number(version[1]) > 0 || Number(version[2]) >= 179)) this.quotaThreadId = this.state.threadId;
     this.state.status = 'ready'; this.persist();
   }
   async run({ resumePrompt } = {}) {

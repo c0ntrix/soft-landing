@@ -40,6 +40,13 @@ block. A reset, a higher remaining percentage or a missing permission field
 cannot confirm recovery. Runs without a prior denial still use the usual
 window checks on older servers.
 
+Initial checks use the default provider. After thread creation or resume,
+Soft Landing sends [`threadId` for quota reads](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server/README.md#provider-spend-in-account-usage-reads)
+on servers reporting version 0.179.0 or newer. Older or unidentified servers
+keep the default read. A failed scoped read never retries against the default
+provider. Use a first-party ChatGPT default. A gateway can report different
+windows and missing known windows still block a turn.
+
 Agent checkpoint blocks arrive through ordinary text; validation and storage make
 no extra model call. Agent claims about checks are distinct from observed tool
 outcomes. Atomic writes and synchronized journals handle ordinary process crashes,

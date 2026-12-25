@@ -348,3 +348,35 @@ test('ordinary usage denial during active polling requests one handoff despite h
   assert.equal(c.pauseRequested, true);
   assert.equal(rpc.calls.filter(call => call.method === 'turn/steer').length, 1);
 });
+
+test('only loaded threads use provider-specific reads, including after resume and on poll failure', async t => {
+  const { c, rpc, store } = create();
+  rpc.initialize = async () => ({ userAgent: 'codex_soft_landing/0.180.0 (fixture)' });
+  await c.prepare({ goal: 'test' });
+  await c.poll();
+  await c.close();
+  const next = new FakeRpc();
+  next.initialize = rpc.initialize;
+  const resumed = new Controller({ cwd: process.cwd(), config: c.config, rpc: next, store });
+  t.after(() => resumed.close());
+  await resumed.prepare({ resume: true });
+  const running = resumed.run({ resumePrompt: '' });
+  await new Promise(resolve => setImmediate(resolve));
+  next.outage = true;
+  await resumed.poll();
+  next.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } });
+  await running;
+  const reads = server => server.calls.filter(x => x.method === 'account/rateLimits/read').map(x => x.params?.threadId);
+  assert.deepEqual(reads(rpc), [undefined, 'thread']);
+  assert.deepEqual(reads(next), [undefined, 'thread', 'thread']);
+  assert.equal(next.calls.filter(x => x.method === 'turn/start').length, 1);
+});
+
+test('older servers keep the original quota request even after thread setup', async t => {
+  const { c, rpc } = create();
+  t.after(() => c.close());
+  rpc.initialize = async () => ({ userAgent: 'codex_soft_landing/0.153.4 (fixture)' });
+  await c.prepare({ goal: 'test' });
+  await c.poll();
+  assert.equal(rpc.calls.filter(x => x.method === 'account/rateLimits/read' && x.params?.threadId).length, 0);
+});

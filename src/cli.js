@@ -114,10 +114,10 @@ export async function main(args = process.argv.slice(2)) {
       });
       const data = await rpc.request('account/rateLimits/read');
       const result = monitor.ingest(data, Date.now(), true, updates);
-      if (runLimits) console.log('Live quota using saved task settings');
+      if (runLimits) console.log('Live quota using saved task settings (default provider, thread not loaded)');
       displayLimits(result);
       if (monitor.ordinaryUsageBlocked) console.log('Ordinary usage is blocked until Codex confirms recovery.');
-      if (runLimits) console.log(result.canStart ? 'Quota check passed. Resume will check again.' : 'Quota blocks resume.');
+      if (runLimits) console.log(result.canStart ? 'Default provider check passed. Resume checks again.' : 'Quota blocks resume.');
       if (!result.canStart) process.exitCode = 2;
     } finally { await rpc.close(); }
     return;

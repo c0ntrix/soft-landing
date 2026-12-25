@@ -37,13 +37,15 @@ function fixture(t, finalRead) {
     const finalRead = ${JSON.stringify(finalRead)};
     const send = msg => process.stdout.write(JSON.stringify(msg) + '\\n');
     createInterface({ input: process.stdin }).on('line', line => {
-      const { id, method } = JSON.parse(line);
+      const { id, method, params } = JSON.parse(line);
       appendFileSync('requests.log', method + '\\n');
       const reply = result => send({ id, result });
-      if (method === 'initialize') reply({ userAgent: 'weekday-test' });
+      if (method === 'initialize') reply({ userAgent: 'codex_soft_landing/0.180.0 (fixture)' });
       else if (method === 'account/read') reply({ account: { type: 'chatgpt' } });
       else if (method === 'account/rateLimits/read') {
-        if (finalRead && ++reads === (finalRead.read || 2)) {
+        appendFileSync('scopes.log', (params?.threadId || 'default') + '\\n');
+        if (finalRead?.scoped && params?.threadId === 'synthetic') send({ id, ...finalRead.scoped });
+        else if (finalRead?.update && ++reads === (finalRead.read || 2)) {
           send({ method: 'account/rateLimits/updated', params: finalRead.update });
           reply(finalRead.response);
         } else reply(JSON.parse(readFileSync('quota.json', 'utf8')));
@@ -111,7 +113,7 @@ test('live run quota uses the saved profile and known windows without touching t
   const before = requests();
   const live = run(monday, 'limits', '--run', id);
   assert.equal(live.status, 2, live.stdout);
-  assert.match(live.stdout, /Live quota.*saved task/);
+  assert.match(live.stdout, /Live quota.*saved task.*default provider/);
   assert.match(live.stdout, /weekday profile.*handoff at 25%/);
   assert.match(live.stdout, /Quota blocks resume/);
   assert.equal(requests().slice(before.length), 'initialize\ninitialized\naccount/rateLimits/read\n');
@@ -265,5 +267,32 @@ test('a final account denial overrides healthy quota updates before turn start',
   const start = run(monday, 'start', '--prompt', 'Synthetic task');
   assert.match(start.stderr, /critical or unavailable before turn start/);
   assert.match(requests(), /thread\/start/);
+  assert.doesNotMatch(requests(), /turn\/start/);
+});
+
+test('loaded threads cannot start or resume using a healthy default gateway allowance', t => {
+  const { cwd, run, requests, setQuota } = fixture(t, { scoped: { result: { ...quota, ordinaryUsageAllowed: false } } });
+  const gateway = {
+    limitId: 'custom', primary: null, secondary: null, spendControlReached: false,
+    individualLimit: { unit: 'usd', used: '12.00', limit: '20.00', remainingPercent: 40, resetsAt },
+  };
+  setQuota({ rateLimits: gateway, rateLimitsByLimitId: { custom: gateway } });
+  const started = run(monday, 'start', '--prompt', 'Synthetic task');
+  assert.doesNotMatch(requests(), /turn\/start/);
+  assert.equal(started.status, 1);
+  const { id } = JSON.parse(run(monday, 'status').stdout);
+  assert.match(run(monday, 'status', '--run', id, '--summary').stdout, /ordinary usage/i);
+  assert.equal(run(monday, 'resume', '--run', id).status, 1);
+  assert.doesNotMatch(requests(), /turn\/start/);
+  assert.equal(readFileSync(join(cwd, 'scopes.log'), 'utf8'), 'default\nsynthetic\ndefault\n');
+});
+
+test('unavailable thread quota never retries against the default provider', t => {
+  const error = { code: -32600, message: 'usage is unavailable', data: { reason: 'usageUnavailable' } };
+  const { cwd, run, requests } = fixture(t, { scoped: { error } });
+  const start = run(monday, 'start', '--prompt', 'Synthetic task');
+  assert.equal(start.status, 1);
+  assert.match(start.stderr, /usage is unavailable/);
+  assert.equal(readFileSync(join(cwd, 'scopes.log'), 'utf8'), 'default\nsynthetic\n');
   assert.doesNotMatch(requests(), /turn\/start/);
 });
