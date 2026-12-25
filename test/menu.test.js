@@ -9,7 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { RunStore } from '../src/store.js';
 import { listRuns } from '../src/runs.js';
 
-const menu = fileURLToPath(new URL('../src/menu.js', import.meta.url));
+// Package verification runs this suite with the installed runtime and menu.
+const menu = process.argv[2] === '--installed-app'
+  ? realpathSync(join(process.argv[3], 'src', 'menu.js'))
+  : fileURLToPath(new URL('../src/menu.js', import.meta.url));
 const resumePrompt = 'Resume this task now? (y/N): ';
 
 async function selectRun(t, prepare, canResume) {

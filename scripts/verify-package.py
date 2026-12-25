@@ -64,6 +64,8 @@ def verify(target, codex_check=False):
         else:
             assert 'SOFT LANDING' in run(['/bin/bash', desktop / 'Soft Landing.command'], input='0\n')
             assert 'Usage:' in run([app / 'soft-landing', '--help'])
+        # Drive the installed menu by prompt, including option 6 with child processes blocked.
+        run([node, ROOT / 'test/menu.test.js', '--installed-app', app])
         # An update must not silently overwrite the user's existing installation.
         marker = installed / 'keep-my-file.txt'
         marker.write_text('preserve me')
@@ -80,7 +82,7 @@ def verify(target, codex_check=False):
             assert setup['ok'], setup
             run([node, ROOT / 'scripts/verify-skill-discovery.js', app, skill_root.parent, project])
             print('PASS real Codex: setup/account read and installed skill discovery, no model calls')
-        print(f'PASS {target}: manifest, install, bundled runtime, menu, status, conflict preservation, doctor, start/resume')
+        print(f'PASS {target}: manifest, install, bundled runtime, menu with offline preview, status, conflict preservation, doctor, start/resume')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
