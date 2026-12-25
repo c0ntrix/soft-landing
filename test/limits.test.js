@@ -81,9 +81,50 @@ test('missing known bucket/window remains unknown after process restart', () => 
   assert.equal(n.ingest({}, now + 2, true).canStart, false);
 });
 
+test('a partial update after a bucket disappears cannot clear a missing weekly window', () => {
+  const m = make();
+  m.ingest(payload(0, 100), now, true);
+  assert.equal(m.ingest({}, now + 1, true).canStart, false);
+  const partial = m.ingest({ rateLimits: { primary: window(10) } }, now + 2);
+  assert.equal(partial.canStart, false);
+  assert.equal(partial.health, 'unknown');
+  assert.equal(m.ingest(payload(10, 0), now + 3, true).canStart, true);
+});
+
+test('overlapping readings keep the highest use in the same period and the event timestamp', () => {
+  for (const [eventUse, readUse] of [[99, 5], [5, 99]]) {
+    const m = make(), updates = new Map();
+    m.ingest({ rateLimits: { primary: window(eventUse) } }, now, false, updates);
+    const result = m.ingest(payload(readUse, 20), now + 10, true, updates);
+    assert.equal(result.canStart, false);
+    assert.deepEqual(result.windows.map(w => [w.remaining, w.at]), [[1, now], [80, now + 10]]);
+  }
+});
+
+test('an overlapping full read cannot roll back a reset or erase an account block', () => {
+  const m = make(), updates = new Map();
+  m.ingest({ rateLimits: { primary: window(10, reset + 1000) } }, now, false, updates);
+  m.ingest({ rateLimits: { spendControlReached: true } }, now + 1, false, updates);
+  const result = m.ingest(payload(100, 0), now + 2, true, updates);
+  assert.equal(result.health, 'blocked');
+  assert.equal(result.windows[0].remaining, 90);
+  assert.equal(result.canStart, false);
+  assert.equal(m.ingest(payload(10, 0, reset + 1000), now + 3, true).canStart, true);
+});
+
 const berlin = days => ({ weekdayThresholds: { timeZone: 'Europe/Berlin', days } });
 const monday = Date.parse('2026-12-28T22:59:59Z');
 const stricter = { warningRemaining: 35, handoffRemaining: 25 };
+
+test('an update with usage alone cannot hide five-hour thresholds in the full reply', () => {
+  const m = make(berlin({ mon: stricter })), updates = new Map();
+  m.ingest({ rateLimits: { primary: { usedPercent: 76 } } }, monday, false, updates);
+  const resetsAt = monday / 1000 + 3600;
+  const result = m.ingest(payload(75, 0, resetsAt), monday + 1, true, updates);
+  assert.equal(result.canStart, false);
+  assert.equal(result.windows[0].profiled, true);
+  assert.equal(result.windows[0].resetsAt, resetsAt);
+});
 
 test('only an explicit 300-minute duration gets the override, in either slot', () => {
   const resetsAt = monday / 1000 + 1000;

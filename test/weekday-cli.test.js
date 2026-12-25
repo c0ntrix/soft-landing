@@ -15,7 +15,7 @@ const quota = { rateLimits: {
   secondary: { usedPercent: 75, windowDurationMins: 300, resetsAt },
 } };
 
-function fixture(t) {
+function fixture(t, finalRead) {
   const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-weekday-'));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
   const config = join(cwd, 'profile.json');
@@ -32,6 +32,8 @@ function fixture(t) {
   writeFileSync(join(cwd, 'app-server'), `
     const { appendFileSync, readFileSync } = require('node:fs');
     const { createInterface } = require('node:readline');
+    let reads = 0;
+    const finalRead = ${JSON.stringify(finalRead)};
     const send = msg => process.stdout.write(JSON.stringify(msg) + '\\n');
     createInterface({ input: process.stdin }).on('line', line => {
       const { id, method } = JSON.parse(line);
@@ -39,7 +41,12 @@ function fixture(t) {
       const reply = result => send({ id, result });
       if (method === 'initialize') reply({ userAgent: 'weekday-test' });
       else if (method === 'account/read') reply({ account: { type: 'chatgpt' } });
-      else if (method === 'account/rateLimits/read') reply(JSON.parse(readFileSync('quota.json', 'utf8')));
+      else if (method === 'account/rateLimits/read') {
+        if (++reads === 2 && finalRead) {
+          send({ method: 'account/rateLimits/updated', params: finalRead.update });
+          reply(finalRead.response);
+        } else reply(JSON.parse(readFileSync('quota.json', 'utf8')));
+      }
       else if (method === 'thread/start' || method === 'thread/resume') reply({ thread: { id: 'synthetic', status: { type: 'idle' } } });
       else if (method === 'turn/start') {
         reply({ turn: { id: 'turn' } });
@@ -127,4 +134,23 @@ test('CLI limits displays the effective weekday policy, including fallback and u
   assert.deepEqual(requests().trim().split('\n'), Array.from(
     { length: 5 }, () => ['initialize', 'initialized', 'account/rateLimits/read'],
   ).flat());
+});
+
+test('a five-hour update cannot hide weekly exhaustion during the final CLI quota read', t => {
+  const { primary, secondary } = quota.rateLimits;
+  const { run, requests } = fixture(t, {
+    update: { rateLimits: { secondary: { ...secondary, usedPercent: 76 } } },
+    response: { rateLimits: { primary: { ...primary, usedPercent: 100 }, secondary } },
+  });
+  const started = run(monday, 'start', '--prompt', 'Synthetic task');
+  assert.doesNotMatch(requests(), /turn\/start/);
+  assert.equal(started.status, 1, started.stderr);
+  assert.match(started.stderr, /critical or unavailable before turn start/);
+  const { id, status } = JSON.parse(run(monday, 'status').stdout);
+  assert.equal(status, 'waiting-for-budget');
+  const resumed = run(monday, 'resume', '--run', id);
+  assert.equal(resumed.status, 1, resumed.stderr);
+  assert.match(resumed.stderr, /critical or unavailable before turn start/);
+  assert.match(requests(), /thread\/resume\naccount\/rateLimits\/read/);
+  assert.doesNotMatch(requests(), /turn\/start/);
 });

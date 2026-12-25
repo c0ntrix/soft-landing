@@ -1,5 +1,28 @@
 import { weekdayFormatter } from './config.js';
 
+const windowNames = ['primary', 'secondary', 'individual'];
+
+// A full read normally starts clean. Its only prior observations are events
+// received during that request. Never refresh their age with an older reply.
+function mergeWindow(previous, incoming, now, full) {
+  if (full && previous?.invalid) return previous;
+  const comparable = Number.isFinite(previous?.resetsAt) && Number.isFinite(incoming.resetsAt);
+  if (comparable && incoming.resetsAt < previous.resetsAt) return previous;
+  const used = incoming.usedPercent;
+  if (!Number.isFinite(used) || used < 0 || used > 100) return { invalid: true, at: now };
+  const newPeriod = comparable && incoming.resetsAt > previous.resetsAt;
+  if (!previous || previous.invalid || newPeriod) return { ...incoming, remaining: 100 - used, at: now };
+
+  // Out-of-order observations cannot replenish a window without a confirmed reset.
+  const usedPercent = Math.max(previous.usedPercent, used);
+  const [latest, other] = full ? [previous, incoming] : [incoming, previous];
+  return {
+    ...latest, usedPercent, remaining: 100 - usedPercent, at: full ? previous.at : now,
+    resetsAt: latest.resetsAt ?? other.resetsAt,
+    windowDurationMins: latest.windowDurationMins ?? other.windowDurationMins,
+  };
+}
+
 // Pure quota policy. No model calls, clocks, network or filesystem access.
 export class LimitMonitor {
   constructor(config, saved = {}) {
@@ -14,31 +37,34 @@ export class LimitMonitor {
     if (this.weekday && this.weekday.format(now).toLowerCase() !== this.lastWeekday) return this.evaluate(now);
     return null;
   }
-  ingest(payload, now, full = false) {
+  ingest(payload, now, full = false, updates) {
     const map = payload?.rateLimitsByLimitId;
     const incoming = map && Object.keys(map).length ? map : payload?.rateLimits ? { [payload.rateLimits.limitId || 'codex']: payload.rateLimits } : {};
-    const previousBuckets = this.buckets;
-    if (full) this.buckets = {};
+    // A sparse event supersedes only the fields it supplied. Seed the full
+    // read with those observations, retaining their original freshness times.
+    if (full) this.buckets = Object.fromEntries(updates || []);
     for (const [id, value] of Object.entries(incoming)) {
       if (!value || typeof value !== 'object') continue;
       const bucket = this.buckets[id] || { windows: {} };
-      for (const key of ['primary', 'secondary', 'individual']) {
+      const changed = !full && updates ? updates.get(id) || { windows: {} } : null;
+      for (const key of windowNames) {
         const individual = value.individualLimit;
         const w = key === 'individual' ? (individual ? { usedPercent: typeof individual.remainingPercent === 'number' ? 100 - individual.remainingPercent : NaN, resetsAt: individual.resetsAt, windowDurationMins: null } : null) : value[key];
-        if (!w) {
-          // A formerly known window disappearing from a full read is unavailable, not unlimited.
-          if (full && (previousBuckets[id]?.windows[key] || this.expected[`${id}/${key}`])) bucket.windows[key] = { invalid: true, at: now };
-          continue; // Sparse notifications cannot clear a known window or refresh its age.
-        }
-        this.expected[`${id}/${key}`] = true;
-        if (typeof w.usedPercent !== 'number' || !Number.isFinite(w.usedPercent) || w.usedPercent < 0 || w.usedPercent > 100) { bucket.windows[key] = { invalid: true, at: now }; continue; }
+        if (!w) continue;
         const previous = bucket.windows[key];
-        if (!full && previous && Number.isFinite(w.resetsAt) && Number.isFinite(previous.resetsAt) && w.resetsAt < previous.resetsAt) continue;
-        // Reordered sparse values within the same window must not falsely recover quota.
-        const usedPercent = !full && previous?.resetsAt === w.resetsAt ? Math.max(previous.usedPercent || 0, w.usedPercent) : w.usedPercent;
-        bucket.windows[key] = { ...w, usedPercent, remaining: 100 - usedPercent, at: now };
+        const reading = mergeWindow(previous, w, now, full);
+        if (reading === previous) continue;
+        this.expected[`${id}/${key}`] = true;
+        bucket.windows[key] = reading;
+        if (changed) changed.windows[key] = reading;
       }
-      for (const key of ['spendControlReached', 'rateLimitReachedType']) if (value[key] != null || full) bucket[key] = value[key] ?? null;
+      for (const key of ['spendControlReached', 'rateLimitReachedType']) {
+        if (!full && value[key] == null) continue;
+        if (full && bucket[key]) continue; // Preserve an overlapping account block.
+        bucket[key] = value[key] ?? null;
+        if (changed) changed[key] = bucket[key];
+      }
+      if (changed) updates.set(id, changed);
       this.buckets[id] = bucket;
     }
     return this.evaluate(now);
@@ -57,8 +83,13 @@ export class LimitMonitor {
       const bucket = this.buckets[id];
       if (!bucket || !Object.keys(bucket.windows).length) { issues.push(`${id}: limit data unavailable`); continue; }
       if (bucket.spendControlReached || bucket.rateLimitReachedType) blocked = true;
-      for (const [name, w] of Object.entries(bucket.windows)) {
+      for (const name of windowNames) {
         const key = `${id}/${name}`;
+        const w = bucket.windows[name];
+        if (!w) {
+          if (this.expected[key]) issues.push(`${key}: invalid (missing window)`);
+          continue;
+        }
         const expired = Number.isFinite(w.resetsAt) && w.resetsAt * 1000 <= now;
         const stale = now - w.at > this.config.staleSeconds * 1000;
         if (w.invalid || stale || expired) { issues.push(`${key}: ${w.invalid ? 'invalid' : expired ? 'reset needs fresh confirmation' : 'stale'}`); continue; }

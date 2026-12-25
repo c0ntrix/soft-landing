@@ -26,9 +26,11 @@ compatibility with other versions requires testing.
 - `cli.js` / `menu.js`: user entrypoints.
 
 Only start/resume begins a model turn. Quota polling supplements events to detect
-other sessions' consumption. Events received during an outstanding read take
-precedence over its possibly older result. Sparse/reordered data does not silently
-replenish budget.
+other sessions' consumption. A quota update during a read covers only the
+windows and account flags it reports. The controller still checks the rest
+of the reply. For overlapping readings of the same period it keeps the higher
+usage. A later reset or a subsequent full read can confirm recovery. A missing
+known window blocks new turns until its data returns.
 
 Agent checkpoint blocks arrive through ordinary text; validation and storage make
 no extra model call. Agent claims about checks are distinct from observed tool

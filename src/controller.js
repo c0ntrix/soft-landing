@@ -16,7 +16,7 @@ export class Controller extends EventEmitter {
     this.cwd = cwd; this.config = config; this.rpc = rpc; this.store = store || new RunStore(cwd); this.now = now;
     this.state = { version: 1, id: this.store.id, cwd, createdAt: new Date().toISOString(), status: 'created', threadId: null, turnId: null, goal: '', checkpoint: null, tools: {}, warnings: [], pendingWarnings: [], config };
     this.monitor = new LimitMonitor(config);
-    this.queue = Promise.resolve(); this.pollGeneration = 0;
+    this.queue = Promise.resolve();
     rpc.on('notification', msg => { try { this.onNotification(msg); } catch (e) { this.fail(e); } });
     rpc.on('disconnect', error => { if (!this.closing) this.fail(error); });
     rpc.on('request', msg => {
@@ -37,8 +37,16 @@ export class Controller extends EventEmitter {
     // Loss of durable recording or transport must not leave a run continuing unmanaged.
     this.rpc.close();
   }
+  async readLimits() {
+    // Keep only fields updated while this request is outstanding.
+    this.readUpdates = new Map();
+    try {
+      const data = await this.rpc.request('account/rateLimits/read');
+      if (!this.finished) this.acceptLimits(data, true);
+    } finally { this.readUpdates = null; }
+  }
   acceptLimits(payload, full = false) {
-    const result = this.monitor.ingest(payload, this.now(), full);
+    const result = this.monitor.ingest(payload, this.now(), full, this.readUpdates);
     this.applyEvaluation(result);
     return result;
   }
@@ -75,8 +83,7 @@ export class Controller extends EventEmitter {
     this.state.server = await this.rpc.initialize();
     const auth = await this.rpc.request('account/read', { refreshToken: false });
     if (auth.account?.type !== 'chatgpt') throw new Error('ChatGPT login required. Run codex login. API-key and other billing modes are not supported.');
-    const limits = await this.rpc.request('account/rateLimits/read');
-    this.acceptLimits(limits, true);
+    await this.readLimits();
   }
   async prepare({ goal, resume = false } = {}) {
     if (resume) {
@@ -122,10 +129,7 @@ export class Controller extends EventEmitter {
   async run({ resumePrompt } = {}) {
     if (this.state.status !== 'ready') throw new Error('Controller is not ready');
     // Thread setup or user delay can outlive the preflight data while other sessions consume quota.
-    const generation = this.pollGeneration;
-    const fresh = await this.rpc.request('account/rateLimits/read');
-    if (generation === this.pollGeneration) this.acceptLimits(fresh, true);
-    else this.applyEvaluation(this.monitor.evaluate(this.now()));
+    await this.readLimits();
     if (!this.state.limits.canStart) {
       this.state.status = 'waiting-for-budget'; this.persist();
       throw new Error('Quota became critical or unavailable before turn start. Resume manually later.');
@@ -151,24 +155,18 @@ export class Controller extends EventEmitter {
     return this.state;
   }
   async poll() {
-    if (this.polling || this.finished) return;
-    this.polling = true;
-    const generation = this.pollGeneration;
+    if (this.readUpdates || this.finished) return;
     try {
-      const data = await this.rpc.request('account/rateLimits/read');
-      if (this.finished) return;
-      // An event arriving during this read is newer than the request's unknown snapshot time.
-      if (generation === this.pollGeneration) this.acceptLimits(data, true);
-      else this.applyEvaluation(this.monitor.evaluate(this.now()));
+      await this.readLimits();
     } catch (error) {
       if (this.finished) return;
       this.store.event('limit-read-failed', { message: error.message });
       this.emit('notice', `Limits unavailable: ${error.message}`);
       this.applyEvaluation(this.monitor.evaluate(this.now()));
-    } finally { this.polling = false; }
+    }
   }
   onNotification({ method, params: p }) {
-    if (method === 'account/rateLimits/updated') { this.pollGeneration++; this.acceptLimits(p); return; }
+    if (method === 'account/rateLimits/updated') { this.acceptLimits(p); return; }
     if (p?.threadId !== this.state.threadId) return;
     if (method === 'turn/started') { this.state.turnId = p.turn.id; this.state.status = 'running'; this.persist(); this.scheduleWarnings(); }
     if (method === 'item/started' || method === 'item/completed') {

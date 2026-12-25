@@ -93,6 +93,40 @@ test('parallel quota consumption during setup blocks turn/start', async () => {
   await assert.rejects(c.run(), /before turn start/);
   assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false); await c.close();
 });
+test('a critical update during the initial read blocks thread creation despite an older reply', async t => {
+  const { c, rpc } = create();
+  t.after(() => c.close());
+  const request = rpc.request.bind(rpc);
+  rpc.request = (method, params) => {
+    if (method === 'account/rateLimits/read') {
+      rpc.emit('notification', { method: 'account/rateLimits/updated', params: quota(99) });
+    }
+    return request(method, params);
+  };
+  await assert.rejects(c.prepare({ goal: 'test' }), /No safe start/);
+  assert.equal(c.state.status, 'waiting-for-budget');
+  assert.equal(rpc.calls.some(x => x.method === 'thread/start'), false);
+});
+
+test('a concurrent update does not mask another pool’s critical poll result or repeat a handoff', async t => {
+  const { c, rpc } = create();
+  t.after(() => c.close());
+  await c.prepare({ goal: 'test' });
+  c.state.turnId = 'turn';
+  const request = rpc.request.bind(rpc);
+  rpc.request = async (method, params) => {
+    if (method !== 'account/rateLimits/read') return request(method, params);
+    rpc.emit('notification', { method: 'account/rateLimits/updated', params: quota(25) });
+    return { rateLimitsByLimitId: { codex: quota(0).rateLimits, other: quota(97).rateLimits } };
+  };
+  for (let i = 0; i < 2; i++) { await c.poll(); await c.queue; }
+  assert.equal(c.pauseRequested, true);
+  assert.equal(c.state.limits.windows.find(w => w.key === 'codex/primary').remaining, 75);
+  assert.equal(c.state.warnings.length, 1);
+  assert.equal(c.state.warnings[0].warnings[0].key, 'other/primary');
+  assert.equal(rpc.calls.filter(x => x.method === 'turn/steer').length, 1);
+});
+
 test('recovery before active turn removes obsolete pending warnings', async () => {
   const { c, rpc } = create(); rpc.used = 80; await c.prepare({ goal: 'test' });
   assert.equal(c.state.pendingWarnings.length, 1); c.acceptLimits(quota(0), true); assert.equal(c.state.pendingWarnings.length, 0); await c.close();
