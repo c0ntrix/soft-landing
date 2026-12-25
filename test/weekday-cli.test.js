@@ -81,6 +81,7 @@ test('CLI starts and resumes with the saved weekday profile and synthetic quota 
   assert.match(summary.stdout, /Saved quota evaluation \(offline\): 2026-12-28T22:59:59.000Z \| data at evaluation: fresh/);
   assert.match(summary.stdout, /5h thresholds \(mon, Europe\/Berlin, weekday profile\) \| warn at 35% \| handoff at 25%/);
   assert.match(summary.stdout, /5h remaining: codex\/secondary: 25%/);
+  assert.match(summary.stdout, /5-hour window: 25% remaining \(handoff threshold reached\)/);
   assert.equal(requests(), before);
 
   const stillBlocked = run(monday, 'resume', '--run', id);
@@ -148,9 +149,34 @@ test('a five-hour update cannot hide weekly exhaustion during the final CLI quot
   assert.match(started.stderr, /critical or unavailable before turn start/);
   const { id, status } = JSON.parse(run(monday, 'status').stdout);
   assert.equal(status, 'waiting-for-budget');
+  function checkWeeklyBlock() {
+    const before = requests();
+    const summary = run(monday + 86400000, 'status', '--run', id, '--summary');
+    assert.equal(summary.status, 0, summary.stderr);
+    assert.match(summary.stdout, /Saved quota check \(offline\): 2026-12-28T22:59:59.000Z/);
+    assert.match(summary.stdout, /Weekly window: 0% remaining \(exhausted\)/);
+    assert.doesNotMatch(summary.stdout, /5-hour window|codex\/primary/);
+    assert.match(summary.stdout, /Recheck.*limits.*resume manually/);
+    assert.equal(requests(), before);
+  }
+  checkWeeklyBlock();
   const resumed = run(monday, 'resume', '--run', id);
   assert.equal(resumed.status, 1, resumed.stderr);
   assert.match(resumed.stderr, /critical or unavailable before turn start/);
   assert.match(requests(), /thread\/resume\naccount\/rateLimits\/read/);
   assert.doesNotMatch(requests(), /turn\/start/);
+  checkWeeklyBlock();
+});
+
+test('blocked start and resume explain account and missing quota without starting a turn', t => {
+  const { run, requests, setQuota } = fixture(t);
+  setQuota({ rateLimits: { ...quota.rateLimits, spendControlReached: true } });
+  assert.equal(run(monday, 'start', '--prompt', 'Synthetic task').status, 1);
+  const { id } = JSON.parse(run(monday, 'status').stdout);
+  const summary = () => run(monday, 'status', '--run', id, '--summary').stdout;
+  assert.match(summary(), /The account had reached a limit/);
+  setQuota({});
+  assert.equal(run(monday, 'resume', '--run', id).status, 1);
+  assert.match(summary(), /Quota unknown.*unavailable/);
+  assert.doesNotMatch(requests(), /thread\/|turn\//);
 });

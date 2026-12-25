@@ -35,6 +35,34 @@ function savedQuotaSummary(limits) {
   return lines;
 }
 
+function quotaBlockSummary(limits) {
+  // Use the saved decision, even if today's thresholds or reset times differ.
+  const reasons = [];
+  if (limits?.health === 'blocked') reasons.push('The account had reached a limit.');
+  for (const w of Array.isArray(limits?.windows) ? limits.windows : []) {
+    if (w?.severity !== 'handoff' || !Number.isFinite(w.remaining) || w.remaining < 0 || w.remaining > 100) continue;
+    const window = w.windowDurationMins === 300 ? '5-hour window'
+      : w.windowDurationMins === 10080 ? 'Weekly window'
+      : typeof w.key === 'string' && w.key.endsWith('/individual') ? 'Individual allowance' : 'Quota window';
+    const reason = w.remaining === 0 ? 'exhausted' : 'handoff threshold reached';
+    reasons.push(`${window}: ${w.remaining}% remaining (${reason}).`);
+  }
+  if (limits?.health === 'unknown' || !reasons.length) {
+    // Saved issues include pool IDs. Display only known window names and reasons.
+    const issues = Array.isArray(limits?.issues) ? limits.issues : [];
+    const details = issues.flatMap(issue => {
+      const match = typeof issue === 'string' && issue.match(/\/(primary|secondary|individual): (stale|invalid(?: \(missing window\))?|reset needs fresh confirmation)$/);
+      return match ? [`${match[1]} window: ${match[2]}`] : [];
+    });
+    reasons.push(`Quota unknown: ${details.join(', ') || 'saved data unavailable'}.`);
+  }
+  return [
+    `Saved quota check (offline): ${limits?.at || missing}`,
+    ...reasons.map(reason => `Blocked at that check: ${reason}`),
+    'Recheck with Show quota or the limits command, then resume manually when safe.',
+  ];
+}
+
 export function formatRunSummary(state, checkpointWarning) {
   const { checkpoint, tools } = state;
   const unknownActions = tools && Object.entries(tools)
@@ -51,6 +79,7 @@ export function formatRunSummary(state, checkpointWarning) {
   const lines = [
     `Run: ${state.id || missing}`,
     `Status: ${state.status || missing}`,
+    ...(state.status === 'waiting-for-budget' ? quotaBlockSummary(state.limits) : []),
     `Goal: ${state.goal || checkpoint?.goal || missing}`,
     `Checkpoint: ${state.checkpointFile || checkpoint?.at || missing}${initial}`,
     checkpointStatus,

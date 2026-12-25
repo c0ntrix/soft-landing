@@ -256,3 +256,27 @@ test('CLI summary keeps missing and stale quota observations offline for profile
     assert.deepEqual(contents(), before);
   }
 });
+
+test('blocked summaries explain missing or unusable data without revealing pool IDs or writing state', t => {
+  const { cwd, status, contents } = workspace(t);
+  const store = new RunStore(cwd, 'waiting');
+  for (const [limits, reason] of [
+    [undefined, 'unavailable'],
+    [{ health: 'unknown', issues: ['private-pool/primary: stale'] }, 'primary window: stale'],
+    [{ health: 'unknown', issues: ['private-pool/secondary: invalid'] }, 'secondary window: invalid'],
+    [{ health: 'unknown', issues: ['private-pool/primary: reset needs fresh confirmation'] }, 'reset needs fresh confirmation'],
+    [{ health: 'unknown', issues: ['private-pool/secondary: invalid (missing window)'] }, 'secondary window: invalid (missing window)'],
+    [{ health: 'unknown', issues: ['private-pool: unrecognized reason'] }, 'unavailable'],
+    [{ windows: [{ severity: 'handoff', remaining: -1 }] }, 'unavailable'],
+  ]) {
+    store.save({ cwd, id: store.id, status: 'waiting-for-budget', limits });
+    const before = contents();
+    const summary = status('--run', store.id, '--summary');
+    assert.equal(summary.status, 0, summary.stderr);
+    assert.match(summary.stdout, /Quota unknown/);
+    assert.ok(summary.stdout.includes(reason), summary.stdout);
+    assert.doesNotMatch(summary.stdout, /private-pool|% remaining/);
+    assert.deepEqual(JSON.parse(status('--run', store.id).stdout), { id: store.id, status: 'waiting-for-budget' });
+    assert.deepEqual(contents(), before);
+  }
+});
