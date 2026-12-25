@@ -239,3 +239,58 @@ test('resume rearms a critical handoff in the same quota window without repeatin
   nextRpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } });
   assert.equal((await running).status, 'paused');
 });
+
+test('queued warning is reevaluated before delivery after the day rolls over without a new read', async t => {
+  const monday = Date.parse('2026-12-28T22:59:59Z');
+  for (const [tuesday, expected] of [
+    [{ warningRemaining: 23, handoffRemaining: 15 }, null],
+    [{ warningRemaining: 35, handoffRemaining: 25 }, 'handoff'],
+  ]) {
+    const { c, rpc } = create({ weekdayThresholds: { timeZone: 'Europe/Berlin', days: {
+      mon: { warningRemaining: 30, handoffRemaining: 15 }, tue: tuesday,
+    } } });
+    t.after(() => c.close());
+    c.now = () => monday;
+    rpc.used = 75;
+    rpc.resetsAt = monday / 1000 + 3600;
+    await c.prepare({ goal: 'test' });
+    await c.queue;
+    assert.deepEqual(c.state.pendingWarnings.map(w => w.severity), ['warning']);
+
+    c.now = () => monday + 1000;
+    c.onNotification({ method: 'turn/started', params: { threadId: 'thread', turn: { id: 'turn' } } });
+    await c.queue;
+    const steers = rpc.calls.filter(call => call.method === 'turn/steer');
+    assert.equal(rpc.calls.filter(call => call.method === 'account/rateLimits/read').length, 1);
+    assert.deepEqual(c.state.pendingWarnings, []);
+    if (expected) {
+      assert.equal(steers.length, 1);
+      assert.deepEqual(c.state.warnings[0].warnings.map(w => w.severity), [expected]);
+      assert.equal(c.pauseRequested, true);
+    } else {
+      assert.equal(steers.length, 0);
+      assert.equal(c.monitor.saved().sent['codex/primary'], undefined, 'an undelivered warning does not suppress later warnings');
+    }
+  }
+});
+
+test('a failed poll still applies the current profile to the existing fresh measurement', async t => {
+  const monday = Date.parse('2027-03-29T21:59:59Z');
+  const { c, rpc } = create({ weekdayThresholds: { timeZone: 'Europe/Berlin', days: {
+    tue: { warningRemaining: 35, handoffRemaining: 25 },
+  } } });
+  t.after(() => c.close());
+  c.now = () => monday;
+  rpc.used = 75;
+  rpc.resetsAt = monday / 1000 + 3600;
+  await c.prepare({ goal: 'test' });
+  assert.equal(c.state.pendingWarnings.length, 0);
+  c.state.turnId = 'turn';
+  c.now = () => monday + 1000;
+  rpc.outage = true;
+  await c.poll();
+  await c.queue;
+  assert.equal(c.state.limits.windows[0].at, monday);
+  assert.equal(c.state.limits.canStart, false);
+  assert.equal(c.state.warnings[0].warnings[0].severity, 'handoff');
+});

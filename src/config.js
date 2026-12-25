@@ -1,11 +1,48 @@
 import { readFileSync } from 'node:fs';
 
-export const defaults = Object.freeze({ warningRemaining: 20, handoffRemaining: 10, mode: 'finish', pollSeconds: 60, staleSeconds: 180, graceSeconds: 120, limitIds: ['*'], sandbox: 'workspace-write', model: null, effort: null });
+export const defaults = Object.freeze({ warningRemaining: 20, handoffRemaining: 10, mode: 'finish', pollSeconds: 60, staleSeconds: 180, graceSeconds: 120, limitIds: ['*'], sandbox: 'workspace-write', model: null, effort: null, weekdayThresholds: null });
+const weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+
+function validateThresholds({ warningRemaining, handoffRemaining }, label = '') {
+  if (!(Number.isFinite(handoffRemaining) && Number.isFinite(warningRemaining) &&
+        handoffRemaining >= 0 && handoffRemaining < warningRemaining && warningRemaining <= 100)) {
+    throw new Error(`${label}Require 0 <= handoffRemaining < warningRemaining <= 100`);
+  }
+}
+
+function checkKeys(value, allowed, label) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be an object`);
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) throw new Error(`Unknown ${label} key: ${key}`);
+  }
+}
+
+export function weekdayFormatter(timeZone) {
+  return new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' });
+}
+
+function validateWeekdayThresholds(profile) {
+  checkKeys(profile, ['timeZone', 'days'], 'weekdayThresholds');
+  if (typeof profile.timeZone !== 'string' || !/^[a-z]/i.test(profile.timeZone)) {
+    throw new Error('weekdayThresholds.timeZone must be a named IANA time zone');
+  }
+  try { weekdayFormatter(profile.timeZone); }
+  catch { throw new Error('weekdayThresholds.timeZone must be a named IANA time zone'); }
+  checkKeys(profile.days, weekdays, 'weekdayThresholds.days');
+  if (!Object.keys(profile.days).length) throw new Error('weekdayThresholds.days must contain at least one weekday');
+  for (const [day, pair] of Object.entries(profile.days)) {
+    const label = `weekdayThresholds.days.${day}`;
+    checkKeys(pair, ['warningRemaining', 'handoffRemaining'], label);
+    validateThresholds(pair, `${label}: `);
+  }
+}
+
 export function validateConfig(input = {}) {
   for (const key of Object.keys(input)) if (!(key in defaults)) throw new Error(`Unknown configuration key: ${key}`);
   const c = { ...defaults, ...input };
-  for (const key of ['warningRemaining', 'handoffRemaining', 'pollSeconds', 'staleSeconds', 'graceSeconds']) if (!Number.isFinite(c[key])) throw new Error(`Invalid ${key}`);
-  if (!(c.handoffRemaining >= 0 && c.handoffRemaining < c.warningRemaining && c.warningRemaining <= 100)) throw new Error('Require 0 <= handoffRemaining < warningRemaining <= 100');
+  for (const key of ['pollSeconds', 'staleSeconds', 'graceSeconds']) if (!Number.isFinite(c[key])) throw new Error(`Invalid ${key}`);
+  validateThresholds(c);
+  if (c.weekdayThresholds !== null) validateWeekdayThresholds(c.weekdayThresholds);
   if (c.pollSeconds < 10 || c.staleSeconds < c.pollSeconds * 2 || c.graceSeconds < 10 || c.graceSeconds > 3600) throw new Error('Require pollSeconds >= 10, staleSeconds >= 2*pollSeconds, graceSeconds 10..3600');
   if (!['finish', 'pause'].includes(c.mode)) throw new Error('mode must be finish or pause');
   if (!['workspace-write', 'read-only'].includes(c.sandbox)) throw new Error('sandbox must be workspace-write or read-only');

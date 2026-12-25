@@ -62,7 +62,8 @@ explicitly replaced. Unknown keys and invalid values fail.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `warningRemaining` | 20 | Warn at or below this remaining percentage |
-| `handoffRemaining` | 10 | Request pause; block new turns |
+| `handoffRemaining` | 10 | Request pause and block new turns |
+| `weekdayThresholds` | `null` | Optional local-day overrides for five-hour windows |
 | `mode` | `finish` | Finish if realistic; otherwise checkpoint and end |
 | `mode: "pause"` | optional | Request pause already at the warning threshold |
 | `pollSeconds` | 60 | Extra quota read interval; minimum 10 |
@@ -71,6 +72,32 @@ explicitly replaced. Unknown keys and invalid values fail.
 | `limitIds` | `["*"]` | All reported pools/windows |
 | `sandbox` | `workspace-write` | Alternative: `read-only` |
 | `model`, `effort` | `null` | Inherit Codex settings |
+
+To opt in, pass a JSON file such as the following to `start --config` or
+`limits --config`. Resume uses the profile saved for the run, including when
+resuming from the desktop menu. New tasks launched from the menu use the defaults.
+
+```json
+{
+  "weekdayThresholds": {
+    "timeZone": "Europe/Berlin",
+    "days": {
+      "mon": { "warningRemaining": 30, "handoffRemaining": 15 },
+      "tue": { "warningRemaining": 25, "handoffRemaining": 12 }
+    }
+  }
+}
+```
+
+Use a named IANA time zone and at least one of `mon`, `tue`, `wed`, `thu`,
+`fri`, `sat`, or `sun`. Each listed day needs both percentages with
+`0 <= handoffRemaining < warningRemaining <= 100`. The top-level thresholds
+apply on omitted days and to every window whose reported duration differs from
+300 minutes or is unknown, including the weekly window. Daylight saving follows
+the named zone. The controller applies the new day's thresholds at the next
+quota check or queued warning delivery, using the same measurement while it
+remains fresh. Account blocks still apply, and local midnight leaves the quota
+window and its server reset time in place.
 
 A clock reaching the reset time does not establish that quota renewed. Server data
 must confirm it. Missing known windows block new turns. Explicit pool IDs can be

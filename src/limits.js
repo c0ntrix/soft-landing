@@ -1,6 +1,19 @@
+import { weekdayFormatter } from './config.js';
+
 // Pure quota policy. No model calls, clocks, network or filesystem access.
 export class LimitMonitor {
-  constructor(config, saved = {}) { this.config = config; this.buckets = {}; this.sent = saved.sent || {}; this.expected = saved.expected || {}; this.health = null; }
+  constructor(config, saved = {}) {
+    this.config = config;
+    this.buckets = {};
+    this.sent = saved.sent || {};
+    this.expected = saved.expected || {};
+    this.health = null;
+    this.weekday = config.weekdayThresholds && weekdayFormatter(config.weekdayThresholds.timeZone);
+  }
+  evaluateDayChange(now) {
+    if (this.weekday && this.weekday.format(now).toLowerCase() !== this.lastWeekday) return this.evaluate(now);
+    return null;
+  }
   ingest(payload, now, full = false) {
     const map = payload?.rateLimitsByLimitId;
     const incoming = map && Object.keys(map).length ? map : payload?.rateLimits ? { [payload.rateLimits.limitId || 'codex']: payload.rateLimits } : {};
@@ -32,6 +45,9 @@ export class LimitMonitor {
   }
   evaluate(now) {
     const windows = [], issues = [], actions = [];
+    const weekday = this.weekday?.format(now).toLowerCase();
+    this.lastWeekday = weekday;
+    const dayThresholds = this.config.weekdayThresholds?.days[weekday];
     let blocked = false;
     const ids = this.config.limitIds.includes('*') ? [...new Set([...Object.keys(this.buckets), ...Object.keys(this.expected).map(key => key.slice(0, key.lastIndexOf('/')))])] : this.config.limitIds;
     if (!ids.length) issues.push('No limit buckets available');
@@ -44,22 +60,34 @@ export class LimitMonitor {
         const expired = Number.isFinite(w.resetsAt) && w.resetsAt * 1000 <= now;
         const stale = now - w.at > this.config.staleSeconds * 1000;
         if (w.invalid || stale || expired) { issues.push(`${key}: ${w.invalid ? 'invalid' : expired ? 'reset needs fresh confirmation' : 'stale'}`); continue; }
-        windows.push({ key, ...w });
-        const severity = w.remaining <= this.config.handoffRemaining ? 'handoff' : w.remaining <= this.config.warningRemaining ? 'warning' : null;
+        const profiled = Boolean(this.weekday) && w.windowDurationMins === 300;
+        const { warningRemaining, handoffRemaining } = (profiled && dayThresholds) || this.config;
+        const severity = w.remaining <= handoffRemaining ? 'handoff' : w.remaining <= warningRemaining ? 'warning' : null;
+        windows.push({ key, ...w, severity, profiled });
         const old = this.sent[key];
         const newPeriod = old && Number.isFinite(w.resetsAt) && Number.isFinite(old.reset) && w.resetsAt > old.reset;
-        if (newPeriod || w.remaining > this.config.warningRemaining + 2) delete this.sent[key];
+        if (newPeriod || w.remaining > warningRemaining + 2) delete this.sent[key];
+        else if (profiled && old?.severity === 'handoff' && old.handoffRemaining !== undefined &&
+                 old.handoffRemaining !== handoffRemaining && severity !== 'handoff') {
+          // A threshold change can rearm escalation within the same quota window.
+          old.severity = 'warning';
+        }
         const sent = this.sent[key];
         if (severity && (!sent || (severity === 'handoff' && sent.severity === 'warning'))) {
           actions.push({ key, severity, remaining: w.remaining, resetsAt: w.resetsAt ?? null });
           this.sent[key] = { severity, reset: w.resetsAt ?? null };
+          if (profiled) this.sent[key].handoffRemaining = handoffRemaining;
         }
       }
     }
     const health = issues.length ? 'unknown' : blocked ? 'blocked' : 'fresh';
     if (health !== this.health && health !== 'fresh') actions.push({ key: 'data', severity: 'handoff', reason: blocked ? 'Account reports a reached limit' : issues.join('; ') });
     this.health = health;
-    return { health, windows, issues, actions, canStart: health === 'fresh' && windows.length > 0 && windows.every(w => w.remaining > this.config.handoffRemaining) };
+    return { health, windows, issues, actions, canStart: health === 'fresh' && windows.length > 0 && windows.every(w => w.severity !== 'handoff') };
+  }
+  discardQueuedWarning({ key, resetsAt }) {
+    // A withdrawn notice was never steered, even if recovery was inside the hysteresis band.
+    if (this.sent[key]?.reset === resetsAt) delete this.sent[key];
   }
   rearmHandoffs(windows) {
     // Resume has confirmed recovery above the handoff threshold. Keep warning suppression for the same window.

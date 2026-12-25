@@ -4,8 +4,8 @@ import { LimitMonitor } from '../src/limits.js';
 import { validateConfig } from '../src/config.js';
 
 const now = 1000000, reset = 5000;
-const window = (usedPercent, resetsAt = reset) => ({ usedPercent, resetsAt, windowDurationMins: 300 });
-const payload = (primary = 0, secondary = 0, resetsAt = reset) => ({ rateLimits: { limitId: 'codex', primary: window(primary, resetsAt), secondary: window(secondary, resetsAt + 10000) } });
+const window = (usedPercent, resetsAt = reset, windowDurationMins = 300) => ({ usedPercent, resetsAt, windowDurationMins });
+const payload = (primary = 0, secondary = 0, resetsAt = reset) => ({ rateLimits: { limitId: 'codex', primary: window(primary, resetsAt), secondary: window(secondary, resetsAt + 10000, 10080) } });
 const make = (config = {}) => new LimitMonitor(validateConfig(config));
 
 test('inclusive warning/handoff, duplicates deduplicated, escalation delivered', () => {
@@ -18,7 +18,7 @@ test('inclusive warning/handoff, duplicates deduplicated, escalation delivered',
 });
 test('multiple windows and buckets: restrictive relevant window wins; legacy is ignored', () => {
   const m = make({ limitIds: ['codex', 'special'] });
-  const r = m.ingest({ ...payload(100), rateLimitsByLimitId: { codex: { primary: window(5), secondary: window(91) }, special: { primary: window(82) } } }, now, true);
+  const r = m.ingest({ ...payload(100), rateLimitsByLimitId: { codex: { primary: window(5), secondary: window(91, reset, 10080) }, special: { primary: window(82) } } }, now, true);
   assert.equal(r.windows.length, 3); assert.equal(r.canStart, false);
   assert.deepEqual(r.actions.map(a => a.key), ['codex/secondary', 'special/primary']);
 });
@@ -79,4 +79,107 @@ test('missing known bucket/window remains unknown after process restart', () => 
   const n = new LimitMonitor(validateConfig(), m.saved());
   assert.equal(n.ingest({ rateLimits: { limitId: 'codex', primary: window(0) } }, now + 1, true).canStart, false);
   assert.equal(n.ingest({}, now + 2, true).canStart, false);
+});
+
+const berlin = days => ({ weekdayThresholds: { timeZone: 'Europe/Berlin', days } });
+const monday = Date.parse('2026-12-28T22:59:59Z');
+const stricter = { warningRemaining: 35, handoffRemaining: 25 };
+
+test('only an explicit 300-minute duration gets the override, in either slot', () => {
+  const resetsAt = monday / 1000 + 1000;
+  for (const short of ['primary', 'secondary']) {
+    const other = short === 'primary' ? 'secondary' : 'primary';
+    for (const duration of [10080, null, '300']) {
+      const rateLimits = { [short]: window(75, resetsAt), [other]: window(70, resetsAt, duration) };
+      const result = make(berlin({ mon: stricter })).ingest({ rateLimits }, monday, true);
+      assert.equal(result.canStart, false);
+      assert.deepEqual(result.actions.map(({ key, severity }) => [key, severity]), [[`codex/${short}`, 'handoff']]);
+      assert.equal(make().ingest({ rateLimits }, monday, true).canStart, true);
+    }
+  }
+  const rateLimits = { primary: window(70, resetsAt), secondary: window(90, resetsAt, 10080) };
+  const result = make(berlin({ mon: { warningRemaining: 8, handoffRemaining: 5 } })).ingest({ rateLimits }, monday, true);
+  assert.equal(result.canStart, false);
+  assert.equal(result.actions[0].key, 'codex/secondary');
+});
+
+test('omitted days fall back to the configured top-level thresholds', () => {
+  const m = make({ ...berlin({ tue: stricter }), warningRemaining: 16, handoffRemaining: 6 });
+  const result = m.ingest(payload(84, 0, monday / 1000 + 3600), monday, true);
+  assert.equal(result.canStart, true);
+  assert.equal(result.actions[0].severity, 'warning');
+});
+
+for (const [season, before, after] of [
+  ['winter', '2026-12-28T22:59:59Z', '2026-12-28T23:00:00Z'],
+  ['summer', '2027-03-29T21:59:59Z', '2027-03-29T22:00:00Z'],
+]) {
+  test(`Berlin ${season} Monday-to-Tuesday midnight reevaluates the same measurement`, () => {
+    const start = Date.parse(before), midnight = Date.parse(after);
+    const resetsAt = start / 1000 + 10000;
+    const m = make(berlin({ mon: { warningRemaining: 30, handoffRemaining: 15 }, tue: stricter }));
+    const first = m.ingest(payload(75, 0, resetsAt), start, true);
+    assert.deepEqual(first.actions.map(a => a.severity), ['warning']);
+    assert.equal(first.canStart, true);
+    const rollover = m.evaluate(midnight);
+    assert.equal(rollover.windows[0].at, start);
+    assert.equal(rollover.windows[0].resetsAt, resetsAt);
+    assert.equal(rollover.canStart, false);
+    assert.deepEqual(rollover.actions.map(a => a.severity), ['handoff']);
+    assert.deepEqual(m.evaluate(midnight + 1).actions, []);
+  });
+}
+
+test('a relaxed threshold rearms escalation without repeating a same-window warning', () => {
+  const resetsAt = monday / 1000 + 10000;
+  const config = berlin({ mon: stricter, tue: { warningRemaining: 30, handoffRemaining: 15 } });
+  const m = make(config);
+  assert.deepEqual(m.ingest(payload(75, 0, resetsAt), monday, true).actions.map(a => a.severity), ['handoff']);
+  const restarted = new LimitMonitor(validateConfig(config), m.saved());
+  const tuesday = restarted.ingest(payload(75, 0, resetsAt), monday + 1000, true);
+  assert.equal(tuesday.canStart, true);
+  assert.deepEqual(tuesday.actions, []);
+  const critical = restarted.ingest(payload(85, 0, resetsAt), monday + 2000, true);
+  assert.equal(critical.canStart, false);
+  assert.deepEqual(critical.actions.map(a => a.severity), ['handoff']);
+});
+
+test('profile validation rejects malformed days, percentages and time zones', () => {
+  for (const input of [
+    [], { timeZone: 'Europe/Berlin' }, { days: { mon: stricter } },
+    { timeZone: '+01:00', days: { mon: stricter } },
+    { timeZone: 'Europe/Invalid', days: { mon: stricter } },
+    { ...berlin({ mon: stricter }).weekdayThresholds, extra: true },
+    ...[{}, [], { monday: stricter }, { MON: stricter }, { mon: null },
+      { mon: { warningRemaining: 35 } }, { mon: { ...stricter, extra: true } },
+      { mon: { warningRemaining: 20, handoffRemaining: 20 } },
+      { mon: { warningRemaining: 110, handoffRemaining: 5 } },
+      { mon: { warningRemaining: 35, handoffRemaining: -1 } },
+      { mon: { warningRemaining: '35', handoffRemaining: 25 } },
+    ].map(days => berlin(days).weekdayThresholds),
+  ]) assert.throws(() => validateConfig({ weekdayThresholds: input }), /weekdayThresholds/);
+});
+
+test('a relaxed profile cannot clear missing, stale or expired data or reported account blocks', () => {
+  const config = berlin({ tue: { warningRemaining: 5, handoffRemaining: 0 } });
+  const midnight = monday + 1000, resetsAt = midnight / 1000;
+  for (const [observed, resetTime, missing, issue] of [
+    [monday, resetsAt + 1000, true, /invalid/],
+    [midnight - 181000, resetsAt + 1000, false, /stale/],
+    [monday, resetsAt, false, /reset needs fresh confirmation/],
+  ]) {
+    const m = make(config);
+    m.ingest(payload(0, 0, resetTime), observed, true);
+    if (missing) m.ingest({ rateLimits: { primary: window(0, resetTime) } }, observed, true);
+    const result = m.evaluate(midnight);
+    assert.equal(result.canStart, false);
+    assert.equal(result.health, 'unknown');
+    assert.match(result.issues.join('; '), issue);
+  }
+  for (const block of [{ spendControlReached: true }, { rateLimitReachedType: 'primary' }]) {
+    const m = make(config);
+    m.ingest({ rateLimits: { ...payload(0, 0, resetsAt + 1000).rateLimits, ...block } }, monday, true);
+    assert.equal(m.evaluate(midnight).health, 'blocked');
+    assert.equal(m.evaluate(midnight).canStart, false);
+  }
 });

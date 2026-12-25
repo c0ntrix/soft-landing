@@ -44,11 +44,24 @@ export class Controller extends EventEmitter {
   }
   applyEvaluation(result) {
     this.state.limits = { at: new Date(this.now()).toISOString(), ...result, actions: undefined };
-    this.state.pendingWarnings = this.state.pendingWarnings.filter(w => {
-      if (w.key === 'user') return true;
-      if (w.key === 'data') return result.health !== 'fresh';
+    const updated = new Set(result.actions.map(action => action.key));
+    this.state.pendingWarnings = this.state.pendingWarnings.flatMap(w => {
+      if (w.key === 'user') return [w];
+      if (w.key === 'data') return result.health !== 'fresh' ? [w] : [];
       const window = result.windows.find(x => x.key === w.key);
-      return window && window.remaining <= (w.severity === 'handoff' ? this.config.handoffRemaining : this.config.warningRemaining);
+      if (!window) return [];
+      if (window.profiled) {
+        // Keep one current notice per profiled window, even while a turn is starting.
+        if (updated.has(w.key)) return [];
+        updated.add(w.key);
+        if (!window.severity) {
+          this.monitor.discardQueuedWarning(w);
+          return [];
+        }
+        return [{ ...w, severity: window.severity, remaining: window.remaining, resetsAt: window.resetsAt ?? null }];
+      }
+      if (!window.severity) return [];
+      return w.severity === 'warning' || window.severity === 'handoff' ? [w] : [];
     });
     if (result.actions.length) {
       this.state.pendingWarnings.push(...result.actions);
@@ -195,6 +208,9 @@ export class Controller extends EventEmitter {
   }
   async deliverWarnings() {
     if (!this.state.turnId || this.finished || !this.state.pendingWarnings.length) return;
+    const dayChange = this.monitor.evaluateDayChange(this.now());
+    if (dayChange) this.applyEvaluation(dayChange);
+    if (!this.state.pendingWarnings.length) return;
     const warnings = this.state.pendingWarnings.splice(0);
     const pause = warnings.some(w => w.severity === 'handoff') || this.config.mode === 'pause';
     if (pause) this.pauseRequested = true;
