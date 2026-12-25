@@ -17,10 +17,13 @@ test('RPC handshake, concurrent IDs, notifications, malformed lines and child li
   assert.ok(rpc.child.exitCode !== null || rpc.child.signalCode !== null);
 });
 test('RPC timeout has uncertain outcome and does not resend; disconnect rejects pending work', async () => {
-  const rpc = make(200);
+  const rpc = make();
   try {
     await rpc.initialize();
+    const normalTimeout = rpc.timeoutMs;
+    rpc.timeoutMs = 200; // Only the deliberately unanswered request needs a short timeout.
     await assert.rejects(rpc.request('no-reply'), error => error.uncertain === true);
+    rpc.timeoutMs = normalTimeout;
     assert.equal(rpc.pending.size, 0);
     await assert.rejects(rpc.request('exit'), /disconnected/);
   } finally { await rpc.close(); }

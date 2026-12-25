@@ -10,7 +10,9 @@ import { Controller } from '../src/controller.js';
 import { validateConfig } from '../src/config.js';
 import { RunStore } from '../src/store.js';
 
-const quota = (used, resetsAt = Math.floor(Date.now() / 1000) + 10000) => ({ rateLimits: { limitId: 'codex', primary: { usedPercent: used, windowDurationMins: 300, resetsAt } } });
+// Each later reset timestamp signals a new quota period to the monitor.
+const defaultReset = Math.floor(Date.now() / 1000) + 10000;
+const quota = (used, resetsAt = defaultReset) => ({ rateLimits: { limitId: 'codex', primary: { usedPercent: used, windowDurationMins: 300, resetsAt } } });
 class FakeRpc extends EventEmitter {
   calls = []; auth = 'chatgpt'; used = 0;
   async initialize() { return { userAgent: 'fake' }; }
@@ -56,12 +58,17 @@ test('pause mode requests orderly pause already at warning', async () => {
   c.state.turnId = 'turn'; c.acceptLimits(quota(80)); await c.queue;
   assert.match(rpc.calls.at(-1).params.input[0].text, /Pause in an orderly way/); await c.close();
 });
-test('ambiguous steer result is journaled and never automatically retried', async () => {
+test('ambiguous steer result is journaled and never automatically retried', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Math.floor(Date.now() / 1000) * 1000 + 999 });
   const { c, rpc, events } = create(); await c.prepare({ goal: 'test' }); c.state.turnId = 'turn';
+  t.after(() => c.close());
   rpc.steerError = Object.assign(new Error('timeout'), { uncertain: true }); c.acceptLimits(quota(90)); await c.queue;
   assert.equal(c.state.warnings[0].status, 'delivery-outcome-unknown');
-  c.acceptLimits(quota(90)); await c.queue; assert.equal(rpc.calls.filter(x => x.method === 'turn/steer').length, 1);
-  assert.ok(events.find(x => x.type === 'steer-attempt')); await c.close();
+  t.mock.timers.tick(1); // Cross a wall-clock second within the same quota window.
+  c.acceptLimits(quota(90)); await c.queue;
+  assert.equal(rpc.calls.filter(x => x.method === 'turn/steer').length, 1);
+  assert.equal(events.filter(x => x.type === 'steer-attempt').length, 1);
+  assert.equal(events.find(x => x.type === 'steer-result').data.status, 'delivery-outcome-unknown');
 });
 test('poll outage becomes stale pause, and monitoring never creates model turns', async () => {
   const { c, rpc } = create(); await c.prepare({ goal: 'test' }); c.state.turnId = 'turn';
