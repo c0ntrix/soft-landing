@@ -1,11 +1,14 @@
 import { createInterface } from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
-import { realpathSync, statSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { hash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { dirname, delimiter, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { main } from './cli.js';
 import { listRuns } from './runs.js';
 import { findCodex } from './environment.js';
-import { dirname, delimiter } from 'node:path';
+import { RunStore } from './store.js';
 
 async function ask(text) {
   const rl = createInterface({ input: stdin, output: stdout });
@@ -18,10 +21,49 @@ async function project() {
   if (!statSync(cwd).isDirectory()) throw new Error('Please select a folder.');
   return cwd;
 }
+
+async function showCheckpoint(cwd, id) {
+  const status = ['status', '--cwd', cwd, '--run', id];
+  await main([...status, '--summary']);
+  console.log();
+  await main([...status, '--files']);
+}
+
+async function showExample() {
+  const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-example-'));
+  try {
+    // Seed saved fingerprints directly. A normal checkpoint would also invoke Git.
+    const store = new RunStore(cwd, 'example');
+    store.save({
+      id: store.id, status: 'paused', goal: 'Draft release notes.', lastTurnCheckpointSaved: true,
+      tools: { review: { type: 'commandExecution', status: 'outcome-unknown', command: 'request a review' } },
+      checkpoint: {
+        at: new Date().toISOString(),
+        completed: ['Saved the draft and outline.'],
+        tests: ['Draft heading check passed.'],
+        open: ['Finish the review.'],
+        uncertain: ['The review request had no confirmation.'],
+        nextStep: 'Check for an existing review before requesting another.',
+        files: ['draft.md', 'outline.md'],
+        actualState: { files: {
+          'draft.md': { sha256: hash('sha256', '# Draft') },
+          'outline.md': { sha256: hash('sha256', '# Outline') },
+        } },
+      },
+    });
+    writeFileSync(join(cwd, 'draft.md'), '# Edited draft');
+    console.log('\nSimulated pause at 10% remaining. No account or model.');
+    await showCheckpoint(cwd, store.id);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+  await ask('\nPress Enter to return to the menu: ');
+}
+
 const labels = { paused: 'Paused', 'turn-completed': 'Turn completed', 'needs-attention': 'Needs attention', created: 'Prepared', blocked: 'Start blocked', unreadable: 'Cannot read saved state' };
 console.log('\nSOFT LANDING - Graceful checkpoints for Codex tasks\nOnly tasks started through Soft Landing are managed.');
 while (true) {
-  console.log('\n1  Check setup\n2  Show quota\n3  Start a new task\n4  View or resume a saved task\n5  Sign in with ChatGPT\n0  Exit\n');
+  console.log('\n1  Check setup\n2  Show quota\n3  Start a new task\n4  View or resume a saved task\n5  Sign in with ChatGPT\n6  View a paused example (offline)\n0  Exit\n');
   const choice = await ask('Choose: ');
   if (choice === '0') { process.exitCode = 0; break; }
   process.exitCode = 0;
@@ -47,11 +89,8 @@ while (true) {
       if (selected === 0) continue;
       if (!Number.isInteger(selected) || !runs[selected - 1]) throw new Error('That number is not in the list.');
       const run = runs[selected - 1];
-      const status = ['status', '--cwd', cwd, '--run', run.id];
       console.log();
-      await main([...status, '--summary']);
-      console.log();
-      await main([...status, '--files']);
+      await showCheckpoint(cwd, run.id);
       console.log();
       if ((await ask('Resume this task now? (y/N): ')).toLowerCase() === 'y') {
         await main(['resume', '--cwd', cwd, '--run', run.id]);
@@ -65,6 +104,7 @@ while (true) {
       });
       if (code !== 0) throw new Error('Sign-in did not complete. Please try again.');
       await main(['doctor']);
-    } else console.log('Please choose a number from the menu.');
+    } else if (choice === '6') await showExample();
+    else console.log('Please choose a number from the menu.');
   } catch (error) { console.error(`\nNotice: ${error.message}`); }
 }

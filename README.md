@@ -13,6 +13,16 @@ while it still has room to respond. It saves checkpoints during the task, reques
 a pause when quota gets low, and checks the saved state against your files when
 you resume. The aim is to spend less time reconstructing the task before continuing.
 
+## Try a paused task offline
+
+Open **Soft Landing** and choose **6  View a paused example (offline)**.
+If your release doesn't have this option, run `node src/menu.js` from the latest
+source checkout with Node.js 22+. You don't need a Codex account or a project.
+
+Which files changed since the checkpoint? What would you check before trying
+the review request again? The example uses a temporary folder and stays on
+screen until you press Enter. It never resumes.
+
 ## Install
 
 Ask Codex:
@@ -47,9 +57,9 @@ the task, and leave the window open while it works.
 **Soft Landing manages tasks started through it. It does not attach to a task
 already running in the Codex desktop app.**
 
-### Try the offline demo
+### Watch a simulated resume
 
-From a source checkout with Node.js 22 or later, run:
+For the full sequence from warning to resume, run this from the source checkout.
 
 ```sh
 node scripts/offline-demo.js

@@ -23,29 +23,33 @@ async function selectRun(t, prepare, canResume) {
     return [path, entry.isFile() ? readFileSync(path) : null];
   }).sort(([a], [b]) => a.localeCompare(b));
   const before = contents();
-  const guard = join(root, 'guard.cjs');
-  writeFileSync(guard, `
-    const fs = require('node:fs');
-    const child = require('node:child_process');
-    child.spawn = child.spawnSync = () => {
-      fs.writeFileSync('unexpected-spawn', 'launch attempted');
-      throw new Error('Viewing a saved task must run offline');
-    };
-    require('node:module').syncBuiltinESMExports();
-  `);
-  const env = {
-    CODEX_BIN: join(root, 'no-codex'), CODEX_HOME: root, HOME: root, USERPROFILE: root,
-    SystemRoot: process.env.SystemRoot || '',
-  };
   const steps = [
     ['Choose: ', '4'],
     ['Project folder (paste its full path): ', cwd],
     ['Task number (0 = back): ', '1'],
     ...(canResume ? [[resumePrompt, 'n']] : []),
   ];
-  const result = await driveMenu({ cwd, env, guard, steps });
+  const result = await offlineMenu(root, cwd, steps);
   assert.deepEqual(contents(), before, 'Viewing a run must leave the workspace and saved state unchanged');
   return result;
+}
+
+async function offlineMenu(root, cwd, steps) {
+  const guard = join(root, 'guard.cjs');
+  writeFileSync(guard, `
+    const fs = require('node:fs');
+    const child = require('node:child_process');
+    child.spawn = child.spawnSync = () => {
+      fs.writeFileSync('unexpected-spawn', 'launch attempted');
+      throw new Error('Checkpoint previews must run offline');
+    };
+    require('node:module').syncBuiltinESMExports();
+  `);
+  const env = {
+    CODEX_BIN: join(root, 'no-codex'), CODEX_HOME: root, HOME: root, USERPROFILE: root,
+    TMPDIR: root, TEMP: root, TMP: root, SystemRoot: process.env.SystemRoot || '',
+  };
+  return driveMenu({ cwd, env, guard, steps });
 }
 
 async function driveMenu({ cwd, env, guard, steps }) {
@@ -68,6 +72,32 @@ async function driveMenu({ cwd, env, guard, steps }) {
   assert.deepEqual(steps, []);
   return { stdout, stderr };
 }
+
+test('Desktop menu previews a paused example offline without opening a project or offering resume', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft landing example '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = join(root, 'project');
+  mkdirSync(cwd);
+  writeFileSync(join(cwd, 'draft.md'), 'private draft');
+  const { stdout, stderr } = await offlineMenu(root, cwd, [
+    ['Choose: ', '6'],
+    ['Press Enter to return to the menu', ''],
+  ]);
+
+  assert.equal(stderr, '');
+  assert.match(stdout, /6  View a paused example \(offline\)/);
+  assert.match(stdout, /Simulated pause at 10% remaining.*No account or model/);
+  assert.match(stdout, /Status: paused\nGoal: Draft release notes\./);
+  assert.match(stdout, /Completed in checkpoint:\n  - Saved the draft and outline\./);
+  assert.match(stdout, /Tests recorded in checkpoint:\n  - Draft heading check passed\./);
+  assert.match(stdout, /Unknown actions:\n  - .*outcome-unknown.*request a review/);
+  assert.match(stdout, /Checkpoint next step: Check for an existing review before requesting another\./);
+  assert.match(stdout, /Checkpoint files\nchanged "draft.md"\nmissing "outline.md"/);
+  assert.doesNotMatch(stdout, /Project folder|Resume this task now|private draft/);
+  assert.equal(readFileSync(join(cwd, 'draft.md'), 'utf8'), 'private draft');
+  assert.deepEqual(readdirSync(cwd), ['draft.md']);
+  assert.deepEqual(readdirSync(root).sort(), ['guard.cjs', 'project']);
+});
 
 test('Desktop menu displays the checkpoint summary and file preview before asking to resume', async t => {
   const { stdout, stderr } = await selectRun(t, cwd => {
