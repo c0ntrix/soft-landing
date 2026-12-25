@@ -77,7 +77,10 @@ To opt in from the desktop menu, choose **Start a new task** and paste the full
 path to your configuration JSON file when prompted. Press Enter at that prompt
 to use the defaults. From the CLI, pass the file to `start --config` or
 `limits --config`. Resume uses the profile saved for the run, including when
-resuming from the desktop menu.
+resuming from the desktop menu. With a profile, `limits --config` shows the
+effective five-hour thresholds and the local weekday and time zone used to
+select them. The saved run summary, also shown in the menu, labels its most
+recent recorded quota evaluation as offline. Resume checks quota again.
 
 For example, save this configuration to a JSON file.
 

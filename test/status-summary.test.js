@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RunStore } from '../src/store.js';
+import { validateConfig } from '../src/config.js';
+import { LimitMonitor } from '../src/limits.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
@@ -215,4 +217,42 @@ test('CLI file preview handles legacy checkpoints, the file limit and invalid re
   assert.equal(limited.status, 0, limited.stderr);
   assert.match(limited.stdout, /unchecked "past-limit".*200-file limit/);
   assert.deepEqual(contents(), saved);
+});
+
+test('CLI summary keeps missing and stale quota observations offline for profiled runs', t => {
+  const { cwd, status, contents } = workspace(t);
+  const store = new RunStore(cwd, 'profiled');
+  const config = validateConfig({ weekdayThresholds: { timeZone: 'Europe/Berlin', days: {
+    mon: { warningRemaining: 30, handoffRemaining: 15 },
+  } } });
+  const observedAt = Date.parse('2026-12-28T22:55:00Z');
+  const evaluatedAt = observedAt + 181000;
+  const monitor = new LimitMonitor(config);
+  monitor.ingest({ rateLimits: {
+    primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: observedAt / 1000 + 3600 },
+  } }, observedAt, true);
+  const { actions, ...stale } = monitor.evaluate(evaluatedAt);
+  const at = new Date(evaluatedAt).toISOString();
+
+  for (const [limits, expected] of [
+    [undefined, ['Saved quota evaluation (offline): Not recorded']],
+    [{ at, health: 'fresh', windows: [{ key: 'codex/primary', windowDurationMins: 300, remaining: 60 }] },
+      [at, '5h thresholds: Not recorded', '5h remaining: codex/primary: 60%']],
+    [{ at }, ['data at evaluation: Not recorded', '5h thresholds: Not recorded', '5h remaining: Not recorded']],
+    [{ at, ...stale }, [
+      'Saved quota evaluation (offline): 2026-12-28T22:58:01.000Z | data at evaluation: unknown',
+      '5h thresholds (mon, Europe/Berlin, weekday profile) | warn at 30% | handoff at 15%',
+      '5h remaining: No usable reading in saved evaluation',
+    ]],
+  ]) {
+    store.save({ cwd, id: store.id, status: 'paused', config, limits });
+    const before = contents();
+    const summary = status('--run', store.id, '--summary');
+    assert.equal(summary.status, 0, summary.stderr);
+    for (const line of expected) assert.ok(summary.stdout.includes(line), summary.stdout);
+    const normal = status('--run', store.id);
+    assert.equal(normal.status, 0, normal.stderr);
+    assert.deepEqual(JSON.parse(normal.stdout), { id: store.id, status: 'paused' });
+    assert.deepEqual(contents(), before);
+  }
 });

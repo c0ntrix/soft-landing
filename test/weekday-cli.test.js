@@ -8,11 +8,16 @@ import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
-test('CLI starts and resumes with the saved weekday profile and synthetic quota only', t => {
+const monday = Date.parse('2026-12-28T22:59:59Z');
+const resetsAt = monday / 1000 + 3600;
+const quota = { rateLimits: {
+  primary: { usedPercent: 0, windowDurationMins: 10080, resetsAt: resetsAt + 50000 },
+  secondary: { usedPercent: 75, windowDurationMins: 300, resetsAt },
+} };
+
+function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-weekday-'));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
-  const monday = Date.parse('2026-12-28T22:59:59Z');
-  const resetsAt = monday / 1000 + 3600;
   const config = join(cwd, 'profile.json');
   writeFileSync(config, JSON.stringify({
     weekdayThresholds: { timeZone: 'Europe/Berlin', days: {
@@ -21,9 +26,11 @@ test('CLI starts and resumes with the saved weekday profile and synthetic quota 
   }));
   const clock = join(cwd, 'clock.cjs');
   writeFileSync(clock, 'Date.now = () => Number(process.env.SOFT_LANDING_TEST_NOW);\n');
+  const setQuota = value => writeFileSync(join(cwd, 'quota.json'), JSON.stringify(value));
+  setQuota(quota);
   // Node as CODEX_BIN runs this local script for the CLI's literal app-server argument.
   writeFileSync(join(cwd, 'app-server'), `
-    const { appendFileSync } = require('node:fs');
+    const { appendFileSync, readFileSync } = require('node:fs');
     const { createInterface } = require('node:readline');
     const send = msg => process.stdout.write(JSON.stringify(msg) + '\\n');
     createInterface({ input: process.stdin }).on('line', line => {
@@ -32,10 +39,7 @@ test('CLI starts and resumes with the saved weekday profile and synthetic quota 
       const reply = result => send({ id, result });
       if (method === 'initialize') reply({ userAgent: 'weekday-test' });
       else if (method === 'account/read') reply({ account: { type: 'chatgpt' } });
-      else if (method === 'account/rateLimits/read') reply({ rateLimits: {
-        primary: { usedPercent: 0, windowDurationMins: 10080, resetsAt: ${resetsAt + 50000} },
-        secondary: { usedPercent: 75, windowDurationMins: 300, resetsAt: ${resetsAt} },
-      } });
+      else if (method === 'account/rateLimits/read') reply(JSON.parse(readFileSync('quota.json', 'utf8')));
       else if (method === 'thread/start' || method === 'thread/resume') reply({ thread: { id: 'synthetic', status: { type: 'idle' } } });
       else if (method === 'turn/start') {
         reply({ turn: { id: 'turn' } });
@@ -53,15 +57,28 @@ test('CLI starts and resumes with the saved weekday profile and synthetic quota 
     return result;
   }
 
+  const requests = () => readFileSync(join(cwd, 'requests.log'), 'utf8');
+  return { run, config, setQuota, requests };
+}
+
+test('CLI starts and resumes with the saved weekday profile and synthetic quota only', t => {
+  const { run, config, requests } = fixture(t);
   const started = run(monday, 'start', '--config', config, '--prompt', 'Synthetic task');
   assert.equal(started.status, 1, started.stderr);
   assert.match(started.stderr, /No safe start/);
   const { id } = JSON.parse(run(monday, 'status').stdout);
   rmSync(config);
+  const before = requests();
+  const summary = run(monday + 1000, 'status', '--run', id, '--summary');
+  assert.equal(summary.status, 0, summary.stderr);
+  assert.match(summary.stdout, /Saved quota evaluation \(offline\): 2026-12-28T22:59:59.000Z \| data at evaluation: fresh/);
+  assert.match(summary.stdout, /5h thresholds \(mon, Europe\/Berlin, weekday profile\) \| warn at 35% \| handoff at 25%/);
+  assert.match(summary.stdout, /5h remaining: codex\/secondary: 25%/);
+  assert.equal(requests(), before);
+
   const stillBlocked = run(monday, 'resume', '--run', id);
   assert.equal(stillBlocked.status, 1, stillBlocked.stderr);
   assert.match(stillBlocked.stderr, /No safe start/);
-  const requests = () => readFileSync(join(cwd, 'requests.log'), 'utf8');
   assert.doesNotMatch(requests(), /thread\/|turn\//);
 
   const resumed = run(monday + 1000, 'resume', '--run', id);
@@ -71,4 +88,43 @@ test('CLI starts and resumes with the saved weekday profile and synthetic quota 
   const resumedThread = run(monday + 2000, 'resume', '--run', id);
   assert.equal(resumedThread.status, 0, resumedThread.stderr);
   assert.match(requests(), /thread\/resume\naccount\/rateLimits\/read\nturn\/start/);
+});
+
+test('CLI limits displays the effective weekday policy, including fallback and unavailable quota', t => {
+  const { run, config, setQuota, requests } = fixture(t);
+  const { primary, secondary } = quota.rateLimits;
+  setQuota({ rateLimits: {
+    primary: { ...primary, resetsAt: null }, secondary: { ...secondary, resetsAt: null },
+  } });
+  const standard = run(monday, 'limits');
+  assert.equal(standard.status, 0, standard.stderr);
+  assert.equal(standard.stdout, [
+    'Limit data: fresh',
+    'codex/primary: 100% remaining | 10080 min | reset unknown',
+    'codex/secondary: 25% remaining | 300 min | reset unknown',
+    '',
+  ].join('\n'));
+
+  const profiled = run(monday, 'limits', '--config', config);
+  assert.equal(profiled.status, 2, profiled.stderr);
+  assert.match(profiled.stdout, /5h thresholds \(mon, Europe\/Berlin, weekday profile\) \| warn at 35% \| handoff at 25%\n$/);
+  const fallback = run(monday + 1000, 'limits', '--config', config);
+  assert.equal(fallback.status, 0, fallback.stderr);
+  assert.match(fallback.stdout, /5h thresholds \(tue, Europe\/Berlin, top-level fallback\) \| warn at 20% \| handoff at 10%\n$/);
+
+  setQuota({});
+  const missing = run(monday, 'limits', '--config', config);
+  assert.equal(missing.status, 2, missing.stderr);
+  assert.match(missing.stdout, /^Limit data: unknown\nNo limit buckets available/);
+  assert.match(missing.stdout, /no usable 5h reading/);
+
+  setQuota(quota);
+  const expired = run(resetsAt * 1000, 'limits', '--config', config);
+  assert.equal(expired.status, 2, expired.stderr);
+  assert.match(expired.stdout, /codex\/secondary: reset needs fresh confirmation/);
+  assert.match(expired.stdout, /no usable 5h reading/);
+  assert.doesNotMatch(expired.stdout, /codex\/secondary: 25% remaining/);
+  assert.deepEqual(requests().trim().split('\n'), Array.from(
+    { length: 5 }, () => ['initialize', 'initialized', 'account/rateLimits/read'],
+  ).flat());
 });

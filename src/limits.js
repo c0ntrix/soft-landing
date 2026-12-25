@@ -47,7 +47,9 @@ export class LimitMonitor {
     const windows = [], issues = [], actions = [];
     const weekday = this.weekday?.format(now).toLowerCase();
     this.lastWeekday = weekday;
-    const dayThresholds = this.config.weekdayThresholds?.days[weekday];
+    const profile = this.config.weekdayThresholds;
+    const dayThresholds = profile?.days[weekday];
+    const fiveHourThresholds = dayThresholds || this.config;
     let blocked = false;
     const ids = this.config.limitIds.includes('*') ? [...new Set([...Object.keys(this.buckets), ...Object.keys(this.expected).map(key => key.slice(0, key.lastIndexOf('/')))])] : this.config.limitIds;
     if (!ids.length) issues.push('No limit buckets available');
@@ -61,7 +63,7 @@ export class LimitMonitor {
         const stale = now - w.at > this.config.staleSeconds * 1000;
         if (w.invalid || stale || expired) { issues.push(`${key}: ${w.invalid ? 'invalid' : expired ? 'reset needs fresh confirmation' : 'stale'}`); continue; }
         const profiled = Boolean(this.weekday) && w.windowDurationMins === 300;
-        const { warningRemaining, handoffRemaining } = (profiled && dayThresholds) || this.config;
+        const { warningRemaining, handoffRemaining } = profiled ? fiveHourThresholds : this.config;
         const severity = w.remaining <= handoffRemaining ? 'handoff' : w.remaining <= warningRemaining ? 'warning' : null;
         windows.push({ key, ...w, severity, profiled });
         const old = this.sent[key];
@@ -83,7 +85,12 @@ export class LimitMonitor {
     const health = issues.length ? 'unknown' : blocked ? 'blocked' : 'fresh';
     if (health !== this.health && health !== 'fresh') actions.push({ key: 'data', severity: 'handoff', reason: blocked ? 'Account reports a reached limit' : issues.join('; ') });
     this.health = health;
-    return { health, windows, issues, actions, canStart: health === 'fresh' && windows.length > 0 && windows.every(w => w.severity !== 'handoff') };
+    const result = { health, windows, issues, actions, canStart: health === 'fresh' && windows.length > 0 && windows.every(w => w.severity !== 'handoff') };
+    if (profile) {
+      const { warningRemaining, handoffRemaining } = fiveHourThresholds;
+      result.fiveHourPolicy = { weekday, timeZone: profile.timeZone, fallback: !dayThresholds, warningRemaining, handoffRemaining };
+    }
+    return result;
   }
   discardQueuedWarning({ key, resetsAt }) {
     // A withdrawn notice was never steered, even if recovery was inside the hysteresis band.
@@ -96,4 +103,13 @@ export class LimitMonitor {
     }
   }
   saved() { return { sent: this.sent, expected: this.expected }; }
+}
+
+export function formatFiveHourPolicy(policy) {
+  if (!policy) return null;
+  const { weekday, timeZone, fallback, warningRemaining, handoffRemaining } = policy;
+  if (typeof weekday !== 'string' || typeof timeZone !== 'string' || typeof fallback !== 'boolean' ||
+      !Number.isFinite(warningRemaining) || !Number.isFinite(handoffRemaining)) return null;
+  const source = fallback ? 'top-level fallback' : 'weekday profile';
+  return `5h thresholds (${weekday}, ${timeZone}, ${source}) | warn at ${warningRemaining}% | handoff at ${handoffRemaining}%`;
 }

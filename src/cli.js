@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { loadConfig } from './config.js';
 import { Controller } from './controller.js';
 import { AppServer } from './rpc.js';
-import { LimitMonitor } from './limits.js';
+import { LimitMonitor, formatFiveHourPolicy } from './limits.js';
 import { RunStore, acquireLock, compareCheckpointFiles, unlock } from './store.js';
 import { doctor } from './doctor.js';
 import { formatRunSummary, listRuns } from './runs.js';
@@ -32,6 +32,11 @@ export function displayLimits(result) {
   console.log(`Limit data: ${result.health}`);
   for (const w of result.windows) console.log(`${w.key}: ${w.remaining}% remaining | ${w.windowDurationMins ?? '?'} min | reset ${Number.isFinite(w.resetsAt) ? new Date(w.resetsAt * 1000).toLocaleString() : 'unknown'}`);
   for (const issue of result.issues) console.log(issue);
+  const policy = formatFiveHourPolicy(result.fiveHourPolicy);
+  if (policy) {
+    const reading = result.windows.some(w => w.profiled);
+    console.log(reading ? policy : `${policy} | no usable 5h reading`);
+  }
 }
 export async function main(args = process.argv.slice(2)) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { cwd: { type: 'string' }, config: { type: 'string' }, run: { type: 'string' }, summary: { type: 'boolean' }, files: { type: 'boolean' }, prompt: { type: 'string' }, json: { type: 'boolean' }, 'prompt-file': { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
