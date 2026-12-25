@@ -14,7 +14,7 @@ import { formatRunSummary, listRuns } from './runs.js';
 const help = `Codex Soft Landing 0.2.0-beta.1
 Usage:
   node src/cli.js doctor [--json]
-  node src/cli.js limits [--config file]
+  node src/cli.js limits [--config file | --cwd DIRECTORY --run ID]
   node src/cli.js start --cwd DIRECTORY --prompt "TASK" [--config file]
   node src/cli.js start --cwd DIRECTORY --prompt-file task.md [--config file]
   node src/cli.js status --cwd DIRECTORY [--run ID]
@@ -86,13 +86,39 @@ export async function main(args = process.argv.slice(2)) {
   }
   const resume = command === 'resume';
   if (resume && !values.run) throw new Error('resume requires --run');
-  const savedRun = resume ? new RunStore(cwd, values.run) : null;
-  const savedConfig = savedRun?.load().config;
+  const runLimits = command === 'limits' && values.run !== undefined;
+  if (runLimits && values.config !== undefined) throw new Error('Use either limits --run or limits --config.');
+  const savedRun = resume || runLimits ? new RunStore(cwd, values.run) : null;
+  const savedState = savedRun?.load();
+  const savedConfig = savedState?.config;
+  if (runLimits) {
+    if (savedState?.id !== values.run || savedState.cwd !== cwd) throw new Error('Saved task does not match this run and workspace.');
+    if (!savedConfig || typeof savedConfig !== 'object' || Array.isArray(savedConfig) || !Object.keys(savedConfig).length) {
+      throw new Error('No usable quota settings saved for this task.');
+    }
+  }
   const config = !values.config && savedConfig ? loadSavedConfig(savedConfig) : loadConfig(values.config);
   if (command === 'limits') {
+    // Keep resume's known windows, without loading its warning history.
+    const expected = savedState?.monitor?.expected;
+    if (expected !== undefined && (!expected || typeof expected !== 'object' || Array.isArray(expected))) {
+      throw new Error('Invalid saved quota windows.');
+    }
+    const monitor = new LimitMonitor(config, { expected });
     const rpc = new AppServer();
-    try { await rpc.initialize(); const result = new LimitMonitor(config).ingest(await rpc.request('account/rateLimits/read'), Date.now(), true); displayLimits(result); if (!result.canStart) process.exitCode = 2; }
-    finally { await rpc.close(); }
+    try {
+      await rpc.initialize();
+      const updates = new Map();
+      if (runLimits) rpc.on('notification', ({ method, params }) => {
+        if (method === 'account/rateLimits/updated') monitor.ingest(params, Date.now(), false, updates);
+      });
+      const data = await rpc.request('account/rateLimits/read');
+      const result = monitor.ingest(data, Date.now(), true, updates);
+      if (runLimits) console.log('Live quota using saved task settings');
+      displayLimits(result);
+      if (runLimits) console.log(result.canStart ? 'Quota check passed. Resume will check again.' : 'Quota blocks resume.');
+      if (!result.canStart) process.exitCode = 2;
+    } finally { await rpc.close(); }
     return;
   }
   if (command === 'start' && !values['prompt-file'] && values.prompt === undefined) throw new Error('start requires --prompt or --prompt-file');

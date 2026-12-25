@@ -63,7 +63,7 @@ async function showExample() {
 const labels = { paused: 'Paused', 'turn-completed': 'Turn completed', 'needs-attention': 'Needs attention', created: 'Prepared', blocked: 'Start blocked', unreadable: 'Cannot read saved state' };
 console.log('\nSOFT LANDING - Graceful checkpoints for Codex tasks\nOnly tasks started through Soft Landing are managed.');
 while (true) {
-  console.log('\n1  Check setup\n2  Show quota\n3  Start a new task\n4  View or resume a saved task\n5  Sign in with ChatGPT\n6  View a paused example (offline)\n0  Exit\n');
+  console.log('\n1  Check setup\n2  Show quota (live, default settings)\n3  Start a new task\n4  View or resume a saved task\n5  Sign in with ChatGPT\n6  View a paused example (offline)\n0  Exit\n');
   const choice = await ask('Choose: ');
   if (choice === '0') { process.exitCode = 0; break; }
   process.exitCode = 0;
@@ -92,7 +92,10 @@ while (true) {
       console.log();
       await showCheckpoint(cwd, run.id);
       console.log();
-      if ((await ask('Resume this task now? (y/N): ')).toLowerCase() === 'y') {
+      const action = (await ask('Resume this task now? (y/N, q = check live quota only): ')).toLowerCase();
+      if (action === 'q') {
+        await main(['limits', '--cwd', cwd, '--run', run.id]);
+      } else if (action === 'y') {
         await main(['resume', '--cwd', cwd, '--run', run.id]);
       }
     } else if (choice === '5') {

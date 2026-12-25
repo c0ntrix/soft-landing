@@ -5,6 +5,7 @@ Source use needs Node.js 22+ and Codex signed in with ChatGPT. No npm install.
 ```sh
 node src/cli.js doctor
 node src/cli.js limits
+node src/cli.js limits --cwd "/path/to/project" --run RUN_ID
 node src/cli.js start --cwd "/path/to/project" --prompt "Your complete task"
 node src/cli.js status --cwd "/path/to/project"
 node src/cli.js status --cwd "/path/to/project" --run RUN_ID --summary
@@ -17,8 +18,13 @@ with `--prompt` or `--prompt-file`. The project must exist. Git is optional.
 The menu is `node src/menu.js`.
 
 Desktop menu option 4, **View or resume a saved task**, shows the checkpoint
-summary and file preview before asking whether to resume. You can answer `n`
-and return later after checking any uncertain outcomes and file changes.
+summary and file preview offline. Press Enter to go back or type `q` at the
+resume prompt for one live quota check using the task's saved settings.
+This is the same as `limits --run RUN_ID` in the project. It leaves the run
+untouched and returns to the menu. Resume checks again before starting a turn.
+
+Option 2 and plain `limits` use defaults. To check a specific configuration
+file, use `limits --config FILE` separately from `--run`.
 
 Use `status --run RUN_ID --summary` after a pause to read the saved run status,
 checkpoint progress, recorded tests, and unresolved actions. The summary runs

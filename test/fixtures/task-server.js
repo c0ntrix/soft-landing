@@ -1,13 +1,15 @@
 // Account-free app-server fixture for native package tests. No model/network calls.
+import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 let thread = 'package-thread';
 const emit = (method, params) => process.stdout.write(JSON.stringify({ method, params }) + '\n');
 createInterface({ input: process.stdin }).on('line', line => {
   const m = JSON.parse(line);
+  if (process.env.TEST_QUOTA_LOG) appendFileSync(process.env.TEST_QUOTA_LOG, m.method + '\n');
   const reply = result => process.stdout.write(JSON.stringify({ id: m.id, result }) + '\n');
   if (m.method === 'initialize') reply({ userAgent: 'package-test' });
   else if (m.method === 'account/read') reply({ account: { type: 'chatgpt' } });
-  else if (m.method === 'account/rateLimits/read') reply({ rateLimits: { limitId: 'codex', primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: Date.now() / 1000 + 3600 } } });
+  else if (m.method === 'account/rateLimits/read') reply({ rateLimits: { limitId: 'codex', primary: { usedPercent: process.env.TEST_QUOTA_LOG ? 25 : 0, windowDurationMins: 300, resetsAt: Date.now() / 1000 + 3600 } } });
   else if (m.method === 'thread/start' || m.method === 'thread/resume') reply({ thread: { id: thread, status: { type: 'idle' }, turns: [] } });
   else if (m.method === 'turn/start') {
     reply({ turn: { id: 'package-turn' } });

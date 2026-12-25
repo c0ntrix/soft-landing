@@ -59,7 +59,7 @@ function quotaBlockSummary(limits) {
   return [
     `Saved quota check (offline): ${limits?.at || missing}`,
     ...reasons.map(reason => `Blocked at that check: ${reason}`),
-    'Recheck with Show quota or the limits command, then resume manually when safe.',
+    'Recheck with q in the saved task menu or limits --run ID, then resume manually when safe.',
   ];
 }
 

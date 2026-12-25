@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, realpathSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { RunStore } from '../src/store.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
@@ -42,7 +43,7 @@ function fixture(t, finalRead) {
       if (method === 'initialize') reply({ userAgent: 'weekday-test' });
       else if (method === 'account/read') reply({ account: { type: 'chatgpt' } });
       else if (method === 'account/rateLimits/read') {
-        if (++reads === 2 && finalRead) {
+        if (finalRead && ++reads === (finalRead.read || 2)) {
           send({ method: 'account/rateLimits/updated', params: finalRead.update });
           reply(finalRead.response);
         } else reply(JSON.parse(readFileSync('quota.json', 'utf8')));
@@ -65,7 +66,7 @@ function fixture(t, finalRead) {
   }
 
   const requests = () => readFileSync(join(cwd, 'requests.log'), 'utf8');
-  return { run, config, setQuota, requests };
+  return { cwd: realpathSync(cwd), run, config, setQuota, requests };
 }
 
 test('CLI starts and resumes with the saved weekday profile and synthetic quota only', t => {
@@ -96,6 +97,64 @@ test('CLI starts and resumes with the saved weekday profile and synthetic quota 
   const resumedThread = run(monday + 2000, 'resume', '--run', id);
   assert.equal(resumedThread.status, 0, resumedThread.stderr);
   assert.match(requests(), /thread\/resume\naccount\/rateLimits\/read\nturn\/start/);
+});
+
+test('live run quota uses the saved profile and known windows without touching the run', t => {
+  const { cwd, run, config, requests, setQuota } = fixture(t);
+  assert.equal(run(monday, 'start', '--config', config, '--prompt', 'Synthetic task').status, 1);
+  const { id } = JSON.parse(run(monday, 'status').stdout);
+  rmSync(config);
+  assert.equal(run(monday, 'limits').status, 0);
+  const dir = join(cwd, '.soft-landing', 'runs', id);
+  const files = () => readdirSync(dir).map(name => [name, readFileSync(join(dir, name))]);
+  const saved = files();
+  const before = requests();
+  const live = run(monday, 'limits', '--run', id);
+  assert.equal(live.status, 2, live.stdout);
+  assert.match(live.stdout, /Live quota.*saved task/);
+  assert.match(live.stdout, /weekday profile.*handoff at 25%/);
+  assert.match(live.stdout, /Quota blocks resume/);
+  assert.equal(requests().slice(before.length), 'initialize\ninitialized\naccount/rateLimits/read\n');
+  assert.equal(run(monday + 1000, 'limits', '--run', id).status, 0);
+  setQuota({ rateLimits: { primary: quota.rateLimits.primary } });
+  assert.equal(run(monday + 1000, 'limits', '--run', id).status, 2);
+  assert.deepEqual(files(), saved);
+  setQuota(quota);
+  assert.match(run(monday, 'resume', '--run', id).stderr, /No safe start/);
+  assert.doesNotMatch(requests(), /thread\/|turn\//);
+});
+
+test('a live quota check and resume both honor exhaustion reported during the read', t => {
+  const { cwd, run, requests } = fixture(t, {
+    read: 1, response: quota,
+    update: { rateLimits: { primary: { ...quota.rateLimits.primary, usedPercent: 100 } } },
+  });
+  const store = new RunStore(cwd, 'saved');
+  store.save({ cwd, id: store.id, status: 'waiting-for-budget', config: { warningRemaining: 30, handoffRemaining: 15 } });
+  assert.match(run(monday, 'resume', '--run', store.id).stderr, /No safe start/);
+  const live = run(monday, 'limits', '--run', store.id);
+  assert.equal(live.status, 2, live.stdout);
+  assert.match(live.stdout, /primary: 0% remaining .*10080 min/);
+  assert.doesNotMatch(requests(), /thread\/|turn\//);
+});
+
+test('missing or invalid saved settings never fall back to global quota', t => {
+  const { cwd, run, config } = fixture(t);
+  const store = new RunStore(cwd, 'legacy');
+  const check = (...args) => run(monday, 'limits', '--run', store.id, ...args);
+  assert.equal(check().status, 1);
+  for (const settings of [undefined, {}, [], { warningRemaining: -1 }]) {
+    store.save({ cwd, id: store.id, config: settings });
+    assert.equal(check().status, 1);
+  }
+  store.save({ cwd, id: store.id, config: { warningRemaining: 50 }, monitor: { expected: [] } });
+  assert.equal(check().status, 1);
+  writeFileSync(join(store.dir, 'state.json'), '{');
+  assert.equal(check().status, 1);
+  store.save({ cwd, id: store.id, config: { warningRemaining: 50, handoffRemaining: 30 } });
+  assert.equal(check('--config', config).status, 1);
+  assert.equal(existsSync(join(cwd, 'requests.log')), false);
+  assert.equal(check().status, 2);
 });
 
 test('CLI limits displays the effective weekday policy, including fallback and unavailable quota', t => {

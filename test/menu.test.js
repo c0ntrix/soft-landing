@@ -13,9 +13,9 @@ import { listRuns } from '../src/runs.js';
 const menu = process.argv[2] === '--installed-app'
   ? realpathSync(join(process.argv[3], 'src', 'menu.js'))
   : fileURLToPath(new URL('../src/menu.js', import.meta.url));
-const resumePrompt = 'Resume this task now? (y/N): ';
+const resumePrompt = 'Resume this task now? (y/N, q = check live quota only): ';
 
-async function selectRun(t, prepare, canResume) {
+async function selectRun(t, prepare, canResume, answer = 'n', drive = offlineMenu) {
   const root = mkdtempSync(join(tmpdir(), 'soft-landing-menu-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const cwd = join(realpathSync(root), "Editor's $ draft");
@@ -30,9 +30,9 @@ async function selectRun(t, prepare, canResume) {
     ['Choose: ', '4'],
     ['Project folder (paste its full path): ', cwd],
     ['Task number (0 = back): ', '1'],
-    ...(canResume ? [[resumePrompt, 'n']] : []),
+    ...(canResume ? [[resumePrompt, answer]] : []),
   ];
-  const result = await offlineMenu(root, cwd, steps);
+  const result = await drive(root, cwd, steps);
   assert.deepEqual(contents(), before, 'Viewing a run must leave the workspace and saved state unchanged');
   return result;
 }
@@ -57,7 +57,7 @@ async function offlineMenu(root, cwd, steps) {
 
 async function driveMenu({ cwd, env, guard, steps }) {
   steps = [...steps, ['Choose: ', '0']];
-  const child = spawn(process.execPath, ['--require', guard, menu], { cwd, env, timeout: 10000, windowsHide: true });
+  const child = spawn(process.execPath, guard ? ['--require', guard, menu] : [menu], { cwd, env, timeout: 10000, windowsHide: true });
   let stdout = '', stderr = '', offset = 0;
   child.stdout.setEncoding('utf8').on('data', chunk => {
     stdout += chunk;
@@ -151,7 +151,7 @@ test('Desktop menu explains when no checkpoint was saved', async t => {
   const { stdout, stderr } = await selectRun(t, cwd => {
     const store = new RunStore(cwd, 'no-checkpoint');
     store.save({ id: store.id, cwd, status: 'paused', lastTurnCheckpointSaved: false });
-  }, true);
+  }, true, '');
   assert.equal(stderr, '');
   const [beforeResume] = stdout.split(resumePrompt);
   assert.match(beforeResume, /No valid agent checkpoint has been saved yet/);
@@ -181,6 +181,29 @@ const profile = {
     day, { warningRemaining: 100, handoffRemaining: 99 },
   ])),
 };
+
+test('Desktop live check uses the saved profile once and returns without resuming', async t => {
+  const { stdout, stderr } = await selectRun(t, cwd => {
+    const store = new RunStore(cwd, 'saved');
+    store.save({ id: store.id, cwd, status: 'waiting-for-budget', config: { weekdayThresholds: profile } });
+    const fixture = new URL('./fixtures/task-server.js', import.meta.url);
+    writeFileSync(join(cwd, 'app-server'), 'import(' + JSON.stringify(fixture.href) + ');\n');
+  }, true, 'q', async (root, cwd, steps) => {
+    const log = join(root, 'requests.log');
+    const result = await driveMenu({ cwd, steps, env: {
+      CODEX_BIN: process.execPath, TEST_QUOTA_LOG: log, SystemRoot: process.env.SystemRoot || '',
+    } });
+    assert.equal(readFileSync(log, 'utf8'), 'initialize\ninitialized\naccount/rateLimits/read\n');
+    return result;
+  });
+  assert.equal(stderr, '');
+  const [preview, live] = stdout.split(resumePrompt);
+  assert.match(preview, /Saved quota check \(offline\)/);
+  assert.doesNotMatch(preview, /Live quota using/);
+  assert.match(live, /Live quota using saved task settings/);
+  assert.match(live, /weekday profile.*handoff at 99%/);
+  assert.match(live, /Quota blocks resume/);
+});
 
 async function startTask(t, configChoice) {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'soft-landing-menu-start-')));
