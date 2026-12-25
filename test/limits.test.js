@@ -224,3 +224,15 @@ test('a relaxed profile cannot clear missing, stale or expired data or reported 
     assert.equal(m.evaluate(midnight).canStart, false);
   }
 });
+
+test('ordinary usage denial survives sparse events, a reset and restart without overriding other limits', () => {
+  const m = make({ limitIds: ['codex'] });
+  assert.equal(m.ingest({ ...payload(), ordinaryUsageAllowed: null }, now, true).canStart, true);
+  const blocked = m.ingest({ ...payload(), ordinaryUsageAllowed: false }, now, true);
+  assert.equal(blocked.health, 'blocked');
+  assert.equal(m.ingest(payload(0, 0, reset + 100), now + 1).canStart, false);
+  const restored = new LimitMonitor(validateConfig(), m.saved());
+  assert.equal(restored.ingest(payload(0, 0, reset + 200), now + 2, true).canStart, false);
+  assert.equal(restored.ingest({ ...payload(100), ordinaryUsageAllowed: true }, now + 3, true).canStart, false);
+  assert.equal(restored.ingest(payload(), now + 4, true).canStart, true);
+});

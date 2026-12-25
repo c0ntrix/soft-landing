@@ -239,3 +239,31 @@ test('blocked start and resume explain account and missing quota without startin
   assert.match(summary(), /Quota unknown.*unavailable/);
   assert.doesNotMatch(requests(), /thread\/|turn\//);
 });
+
+test('ordinary usage denial blocks the CLI until Codex confirms recovery for the saved run', t => {
+  const { run, requests, setQuota } = fixture(t);
+  setQuota({ ...quota, ordinaryUsageAllowed: false });
+  const start = run(monday, 'start', '--prompt', 'Synthetic task');
+  assert.doesNotMatch(requests(), /thread\/|turn\//);
+  assert.equal(start.status, 1, start.stderr);
+  const { id, status } = JSON.parse(run(monday, 'status').stdout);
+  assert.equal(status, 'waiting-for-budget');
+  assert.match(run(monday, 'status', '--run', id, '--summary').stdout, /ordinary usage/i);
+  setQuota({ ...quota, ordinaryUsageAllowed: null });
+  const live = run(monday, 'limits', '--run', id);
+  assert.equal(live.status, 2);
+  assert.match(live.stdout, /Ordinary usage is blocked/);
+  assert.equal(run(monday, 'resume', '--run', id).status, 1);
+  assert.doesNotMatch(requests(), /thread\/|turn\//);
+  setQuota({ ...quota, ordinaryUsageAllowed: true });
+  assert.equal(run(monday, 'resume', '--run', id).status, 0);
+  assert.equal(requests().split('\n').filter(method => method === 'turn/start').length, 1);
+});
+
+test('a final account denial overrides healthy quota updates before turn start', t => {
+  const { run, requests } = fixture(t, { update: quota, response: { ...quota, ordinaryUsageAllowed: false } });
+  const start = run(monday, 'start', '--prompt', 'Synthetic task');
+  assert.match(start.stderr, /critical or unavailable before turn start/);
+  assert.match(requests(), /thread\/start/);
+  assert.doesNotMatch(requests(), /turn\/start/);
+});

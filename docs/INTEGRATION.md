@@ -15,8 +15,10 @@ flowchart LR
 
 The [official protocol](https://learn.chatgpt.com/docs/app-server) provides quota
 reads/events, thread creation, turn start, steering, interruption and thread resume.
-The original Windows integration used CLI 0.153.4. The interface is experimental;
-compatibility with other versions requires testing.
+Soft Landing uses the public methods without opting into experimental APIs.
+The [original Windows integration](TEST-REPORT.md) used CLI 0.153.4. Schema
+checks and offline package tests cannot establish sign-in, sandbox behavior
+or checkpoint delivery on newer Codex versions.
 
 - `rpc.js`: subprocess lifetime, request correlation, timeouts, notifications.
 - `limits.js`: pure quota interpretation, thresholds, resets, stale data.
@@ -31,6 +33,12 @@ windows and account flags it reports. The controller still checks the rest
 of the reply. For overlapping readings of the same period it keeps the higher
 usage. A later reset or a subsequent full read can confirm recovery. A missing
 known window blocks new turns until its data returns.
+
+An explicit [`ordinaryUsageAllowed: false`](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-protocol/src/protocol/v2/account.rs#L391-L395)
+during a managed run blocks that run across restarts. Only a full quota read with `true` clears that
+block. A reset, a higher remaining percentage or a missing permission field
+cannot confirm recovery. Runs without a prior denial still use the usual
+window checks on older servers.
 
 Agent checkpoint blocks arrive through ordinary text; validation and storage make
 no extra model call. Agent claims about checks are distinct from observed tool

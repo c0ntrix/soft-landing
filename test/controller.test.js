@@ -335,3 +335,16 @@ test('a failed poll still applies the current profile to the existing fresh meas
   assert.equal(c.state.limits.canStart, false);
   assert.equal(c.state.warnings[0].warnings[0].severity, 'handoff');
 });
+
+test('ordinary usage denial during active polling requests one handoff despite healthy windows', async t => {
+  const { c, rpc } = create();
+  t.after(() => c.close());
+  await c.prepare({ goal: 'test' });
+  c.state.turnId = 'turn';
+  const request = rpc.request.bind(rpc);
+  rpc.request = (method, params) => method === 'account/rateLimits/read'
+    ? { ...quota(5), ordinaryUsageAllowed: false } : request(method, params);
+  for (let i = 0; i < 2; i++) { await c.poll(); await c.queue; }
+  assert.equal(c.pauseRequested, true);
+  assert.equal(rpc.calls.filter(call => call.method === 'turn/steer').length, 1);
+});

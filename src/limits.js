@@ -30,6 +30,7 @@ export class LimitMonitor {
     this.buckets = {};
     this.sent = saved.sent || {};
     this.expected = saved.expected || {};
+    this.ordinaryUsageBlocked = saved.ordinaryUsageBlocked === true;
     this.health = null;
     this.weekday = config.weekdayThresholds && weekdayFormatter(config.weekdayThresholds.timeZone);
   }
@@ -38,6 +39,11 @@ export class LimitMonitor {
     return null;
   }
   ingest(payload, now, full = false, updates) {
+    // Only a full read can confirm recovery after an explicit account denial.
+    // Older servers may never supply this field.
+    if (full && typeof payload?.ordinaryUsageAllowed === 'boolean') {
+      this.ordinaryUsageBlocked = !payload.ordinaryUsageAllowed;
+    }
     const map = payload?.rateLimitsByLimitId;
     const incoming = map && Object.keys(map).length ? map : payload?.rateLimits ? { [payload.rateLimits.limitId || 'codex']: payload.rateLimits } : {};
     // A sparse event supersedes only the fields it supplied. Seed the full
@@ -76,7 +82,7 @@ export class LimitMonitor {
     const profile = this.config.weekdayThresholds;
     const dayThresholds = profile?.days[weekday];
     const fiveHourThresholds = dayThresholds || this.config;
-    let blocked = false;
+    let blocked = this.ordinaryUsageBlocked;
     const ids = this.config.limitIds.includes('*') ? [...new Set([...Object.keys(this.buckets), ...Object.keys(this.expected).map(key => key.slice(0, key.lastIndexOf('/')))])] : this.config.limitIds;
     if (!ids.length) issues.push('No limit buckets available');
     for (const id of ids) {
@@ -114,7 +120,11 @@ export class LimitMonitor {
       }
     }
     const health = issues.length ? 'unknown' : blocked ? 'blocked' : 'fresh';
-    if (health !== this.health && health !== 'fresh') actions.push({ key: 'data', severity: 'handoff', reason: blocked ? 'Account reports a reached limit' : issues.join('; ') });
+    if (health !== this.health && health !== 'fresh') {
+      const reason = this.ordinaryUsageBlocked ? 'Ordinary usage blocked pending account confirmation'
+        : blocked ? 'Account reports a reached limit' : issues.join('; ');
+      actions.push({ key: 'data', severity: 'handoff', reason });
+    }
     this.health = health;
     const result = { health, windows, issues, actions, canStart: health === 'fresh' && windows.length > 0 && windows.every(w => w.severity !== 'handoff') };
     if (profile) {
@@ -133,7 +143,7 @@ export class LimitMonitor {
       if (this.sent[key]?.severity === 'handoff') this.sent[key].severity = 'warning';
     }
   }
-  saved() { return { sent: this.sent, expected: this.expected }; }
+  saved() { return { sent: this.sent, expected: this.expected, ordinaryUsageBlocked: this.ordinaryUsageBlocked }; }
 }
 
 export function formatFiveHourPolicy(policy) {

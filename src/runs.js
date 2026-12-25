@@ -35,10 +35,11 @@ function savedQuotaSummary(limits) {
   return lines;
 }
 
-function quotaBlockSummary(limits) {
+function quotaBlockSummary({ limits, monitor }) {
   // Use the saved decision, even if today's thresholds or reset times differ.
   const reasons = [];
-  if (limits?.health === 'blocked') reasons.push('The account had reached a limit.');
+  if (monitor?.ordinaryUsageBlocked === true) reasons.push('Codex blocked ordinary usage. Recovery was unconfirmed.');
+  else if (limits?.health === 'blocked') reasons.push('The account had reached a limit.');
   for (const w of Array.isArray(limits?.windows) ? limits.windows : []) {
     if (w?.severity !== 'handoff' || !Number.isFinite(w.remaining) || w.remaining < 0 || w.remaining > 100) continue;
     const window = w.windowDurationMins === 300 ? '5-hour window'
@@ -79,7 +80,7 @@ export function formatRunSummary(state, checkpointWarning) {
   const lines = [
     `Run: ${state.id || missing}`,
     `Status: ${state.status || missing}`,
-    ...(state.status === 'waiting-for-budget' ? quotaBlockSummary(state.limits) : []),
+    ...(state.status === 'waiting-for-budget' ? quotaBlockSummary(state) : []),
     `Goal: ${state.goal || checkpoint?.goal || missing}`,
     `Checkpoint: ${state.checkpointFile || checkpoint?.at || missing}${initial}`,
     checkpointStatus,

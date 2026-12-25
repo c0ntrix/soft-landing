@@ -104,7 +104,7 @@ export async function main(args = process.argv.slice(2)) {
     if (expected !== undefined && (!expected || typeof expected !== 'object' || Array.isArray(expected))) {
       throw new Error('Invalid saved quota windows.');
     }
-    const monitor = new LimitMonitor(config, { expected });
+    const monitor = new LimitMonitor(config, { expected, ordinaryUsageBlocked: savedState?.monitor?.ordinaryUsageBlocked });
     const rpc = new AppServer();
     try {
       await rpc.initialize();
@@ -116,6 +116,7 @@ export async function main(args = process.argv.slice(2)) {
       const result = monitor.ingest(data, Date.now(), true, updates);
       if (runLimits) console.log('Live quota using saved task settings');
       displayLimits(result);
+      if (monitor.ordinaryUsageBlocked) console.log('Ordinary usage is blocked until Codex confirms recovery.');
       if (runLimits) console.log(result.canStart ? 'Quota check passed. Resume will check again.' : 'Quota blocks resume.');
       if (!result.canStart) process.exitCode = 2;
     } finally { await rpc.close(); }
