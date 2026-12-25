@@ -40,7 +40,12 @@ export class AppServer extends EventEmitter {
   fail(error) {
     if (this.closed) return;
     this.closed = true;
-    for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(error); }
+    // A spawned server may have acted before its reply was lost. Explicit
+    // errors and synchronous send failures already left the pending map.
+    const failure = this.child.pid
+      ? Object.assign(new Error(error.message, { cause: error }), { code: error.code, uncertain: true })
+      : error;
+    for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(failure); }
     this.pending.clear();
     this.emit('disconnect', error);
   }

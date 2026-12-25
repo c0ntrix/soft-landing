@@ -41,7 +41,23 @@ test('a disconnect preserves the checkpoint and resumes without replaying an unc
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout);
   };
+  function checkDelivery(state) {
+    const lines = file => readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    const steers = lines(join(cwd, 'steers.jsonl'));
+    assert.equal(steers.length, 1);
+    assert.equal(steers[0].expectedTurnId, 'interrupted-turn');
+    assert.match(steers[0].input[0].text, /SOFT LANDING HANDOFF/);
+    assert.deepEqual(state.warnings.map(w => w.status), ['delivery-outcome-unknown']);
+    const events = lines(join(cwd, '.soft-landing', 'runs', id, 'events.jsonl'));
+    const delivery = events.filter(e => e.type.startsWith('steer-'));
+    assert.deepEqual(delivery.map(e => e.type), ['steer-attempt', 'steer-result']);
+    assert.deepEqual(delivery[1].data, state.warnings[0]);
+    const summary = run('status', '--run', id, '--summary');
+    assert.equal(summary.status, 0, summary.stderr);
+    assert.match(summary.stdout, /Unknown warning deliveries[\s\S]*Turn interrupted-turn/);
+  }
   const interrupted = status();
+  checkDelivery(interrupted);
   assert.equal(interrupted.status, 'needs-attention');
   assert.equal(interrupted.nextStep, nextStep);
   assert.equal(interrupted.tools?.action?.status, 'outcome-unknown', 'status exposes the unconfirmed action');
@@ -62,6 +78,7 @@ test('a disconnect preserves the checkpoint and resumes without replaying an unc
   assert.equal(handoff.uncertainTools.action.command, 'record simulated action');
 
   const afterResume = status();
+  checkDelivery(afterResume);
   assert.equal(afterResume.status, 'turn-completed');
   assert.equal(afterResume.checkpoint, interrupted.checkpoint);
   assert.deepEqual(readCheckpoint(afterResume.checkpoint), checkpoint);

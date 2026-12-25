@@ -1,4 +1,4 @@
-import { appendFileSync, readdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -15,6 +15,8 @@ const checkpoint = {
 };
 const send = message => process.stdout.write(JSON.stringify(message) + '\n');
 const notify = (method, params) => send({ method, params: { threadId, ...params } });
+const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+const quota = usedPercent => ({ rateLimits: { limitId: 'codex', primary: { usedPercent, windowDurationMins: 300, resetsAt } } });
 let cwd;
 let resumed = false;
 
@@ -30,7 +32,7 @@ input.on('line', line => {
   if (method === 'initialize') reply({ userAgent: 'disconnect-test' });
   else if (method === 'account/read') reply({ account: { type: 'chatgpt' } });
   else if (method === 'account/rateLimits/read') {
-    reply({ rateLimits: { limitId: 'codex', primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: Date.now() / 1000 + 3600 } } });
+    reply(quota(0));
   } else if (method === 'thread/start' || method === 'thread/resume') {
     cwd = params.cwd;
     resumed = method === 'thread/resume';
@@ -49,16 +51,15 @@ input.on('line', line => {
       return;
     }
 
-    const runs = join(cwd, '.soft-landing', 'runs');
-    const events = join(runs, readdirSync(runs)[0], 'events.jsonl');
-    // Wait until the controller has consumed the start notification before dropping the connection.
-    watch(events, { persistent: false }, () => {
-      if (readFileSync(events, 'utf8').includes('"type":"item/started"')) process.exit(17);
-    });
     notify('item/completed', {
       item: { id: 'progress', type: 'agentMessage', text: '<soft-landing-checkpoint>' + JSON.stringify(checkpoint) + '</soft-landing-checkpoint>' },
     });
     runAction();
+    notify('account/rateLimits/updated', quota(98));
+  } else if (method === 'turn/steer') {
+    // Receipt proves the controller consumed the preceding events. Drop the reply.
+    appendFileSync(join(cwd, 'steers.jsonl'), JSON.stringify(params) + '\n');
+    process.exit(17);
   } else if (id !== undefined) {
     throw new Error('Unexpected request: ' + method);
   }

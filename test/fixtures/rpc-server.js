@@ -11,5 +11,6 @@ lines.on('line', line => {
     reply({ ok: true });
   }
   if (m.method === 'env') reply({ openai: !!process.env.OPENAI_API_KEY, codex: !!process.env.CODEX_API_KEY });
+  if (m.method === 'reject') process.stdout.write(JSON.stringify({ id: m.id, error: { code: -32000, message: 'Rejected' } }) + '\n');
   if (m.method === 'exit') process.exit(4);
 });

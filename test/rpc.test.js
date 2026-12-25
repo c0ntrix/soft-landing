@@ -25,7 +25,9 @@ test('RPC timeout has uncertain outcome and does not resend; disconnect rejects 
     await assert.rejects(rpc.request('no-reply'), error => error.uncertain === true);
     rpc.timeoutMs = normalTimeout;
     assert.equal(rpc.pending.size, 0);
-    await assert.rejects(rpc.request('exit'), /disconnected/);
+    await assert.rejects(rpc.request('reject'), e => e.code === -32000 && !e.uncertain);
+    await assert.rejects(rpc.request('exit'), e => /disconnected/.test(e.message) && e.uncertain === true);
+    await assert.rejects(rpc.request('already-closed'), e => /disconnected/.test(e.message) && !e.uncertain);
   } finally { await rpc.close(); }
 });
 test('model API keys are not inherited by the spawned server', async () => {
@@ -37,5 +39,6 @@ test('model API keys are not inherited by the spawned server', async () => {
 });
 test('missing executable reports startup error without hanging', async () => {
   const rpc = new AppServer({ executable: 'soft-landing-does-not-exist-72391', timeoutMs: 500 });
-  await assert.rejects(rpc.initialize(), /ENOENT/); await rpc.close();
+  await assert.rejects(rpc.initialize(), e => e.code === 'ENOENT' && !e.uncertain);
+  await rpc.close();
 });
