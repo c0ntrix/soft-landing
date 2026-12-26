@@ -15,6 +15,29 @@ function workspace(t) {
   return cwd;
 }
 
+test('a beta 1 quota retry checks the latest journaled turn without rewriting the task', t => {
+  const cwd = workspace(t);
+  for (const status of ['completed', 'failed', 'interrupted', 'lost']) {
+    const store = new RunStore(cwd, status);
+    store.save({ cwd, status: 'waiting-for-budget', threadId: 'thread', lastTurnId: 'previous',
+      monitor: { sent: {}, expected: {} } });
+    store.event('item/completed', { text: 'X'.repeat(70000) });
+    store.event('turn-start-requested', { threadId: 'thread' });
+    if (status !== 'lost') store.event('turn/completed', { id: 'previous', status });
+    else store.event('failure', { message: 'Disconnected' });
+    store.event('thresholds', []);
+    const file = join(store.dir, 'state.json');
+    const before = readFileSync(file);
+    const state = store.load();
+    assert.equal(Boolean(state.historyIncomplete), status !== 'completed');
+    assert.equal(Boolean(state.startPending), status === 'lost');
+    assert.equal(state.legacyRetry, undefined);
+    assert.deepEqual(readFileSync(file), before);
+    fs.appendFileSync(join(store.dir, 'events.jsonl'), '{"type":');
+    assert.equal(store.load().legacyRetry, true);
+  }
+});
+
 function gitFixture(t, cwd) {
   // Git for Windows cannot read Node's device path for the null device.
   const env = {

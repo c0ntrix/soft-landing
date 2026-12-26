@@ -94,4 +94,10 @@ receipt leaves them as unconfirmed evidence. Only instructions sent with a
 confirmed turn move into its prior guidance. The controller never starts a
 new turn automatically, buys credits or redeems a reset.
 
+For beta 1 tasks, a retry could overwrite the previous failure with a
+quota hold. Offline review checks the last 64 KiB of the journal for a
+start or completion record. Resume checks the thread for missing actions.
+If several turns could match, verify them manually. A saved pause without
+a matching handoff receipt needs attention.
+
 See the [offline inspection commands](CLI.md) and [validation report](TEST-REPORT.md).

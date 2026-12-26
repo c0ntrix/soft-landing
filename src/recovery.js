@@ -12,10 +12,21 @@ export function checkResumeThread(state) {
   if (!state.goal?.trim()) throw new Error('The saved task has no objective. Inspect its checkpoint before starting a new run.');
 }
 
+export const handoffWarning = 'The turn ended without a confirmed handoff. Verify the checkpoint and any tool outcomes before resuming.';
+
+function legacyHandoff(state) {
+  return state.lastTurnId && state.warnings?.some(record => {
+    if (record.status !== 'accepted' || record.turnId !== state.lastTurnId || record.acceptedTurnId !== state.lastTurnId) return false;
+    if (record.handoff !== undefined) return record.handoff === true;
+    return state.config?.mode === 'pause' ||
+      (Array.isArray(record.warnings) && record.warnings.some(w => w?.severity === 'handoff'));
+  });
+}
+
 // Beta 1 replaced the monitor on every save, even after a rollback. It
 // never wrote the ordinary usage flag or maintained the newer timestamps
 // and checkpoint flags. Interpret those records the same way in every view.
-export function readLegacyState(state) {
+export function readLegacyState(state, latestTurnEvent) {
   if (!state.monitor?.sent || state.monitor.ordinaryUsageBlocked !== undefined) return state;
   delete state.updatedAt;
   delete state.lastTurnCheckpointSaved;
@@ -24,12 +35,21 @@ export function readLegacyState(state) {
     state.toolActivitySinceCheckpoint = true;
   }
   if (state.threadId && !state.turnId) {
-    // A disconnect could replace "starting" before any turn ID arrived.
-    if (state.status === 'needs-attention' && state.error) {
+    // A beta 1 retry could erase both the error and the active turn ID.
+    const retry = ['waiting-for-budget', 'ready'].includes(state.status);
+    const event = retry && latestTurnEvent?.();
+    if (event?.type === 'turn-start-requested' || (state.status === 'needs-attention' && state.error)) {
       state.startPending = true;
       state.startAfterTurnId = state.lastTurnId;
       state.historyIncomplete = true;
-    } else if (['interrupted', 'failed'].includes(state.status)) state.historyIncomplete = true;
+    } else if (retry && (!event?.data?.id || event.data.id !== state.lastTurnId)) {
+      state.legacyRetry = true;
+    } else if (['interrupted', 'failed'].includes(retry ? event.data.status : state.status)) {
+      state.historyIncomplete = true;
+    } else if (state.status === 'paused' && !legacyHandoff(state)) {
+      state.status = 'needs-attention';
+      state.needsAttention ||= handoffWarning;
+    }
   }
   return state;
 }
@@ -127,11 +147,21 @@ function pendingStartId(turns, state) {
 // Keep each interruption until that particular turn has a full item list.
 // Older saves have only the flag and last turn ID. A null ID is a gap
 // that another turn's history cannot resolve.
-export function recoverActions(state, turns = []) {
+export function recoverActions(state, history) {
+  const turns = history ?? [];
   const legacy = state.historyIncomplete && !state.startPending ? [state.lastTurnId ?? null] : [];
   const missing = new Set(state.incompleteTurnIds ?? legacy);
   const target = state.startPending ? pendingStartId(turns, state) : state.turnId ?? state.lastTurnId;
   if (state.startPending) missing.add(target ?? null);
+  if (state.legacyRetry) {
+    // The last known turn might itself have been interrupted. Only a
+    // single additional turn can be attributed to an unacknowledged start.
+    if (state.lastTurnId) missing.add(state.lastTurnId);
+    if (!history || (turns.length && turns.at(-1)?.id !== state.lastTurnId)) {
+      missing.add(pendingStartId(turns, state) ?? null);
+    }
+    delete state.legacyRetry;
+  }
   const recovered = [];
   for (const turn of turns) {
     if (!turn.id || (turn.id !== target && !missing.has(turn.id))) continue;

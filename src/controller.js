@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { AppServer } from './rpc.js';
 import { journalItem } from './journal.js';
 import { LimitMonitor } from './limits.js';
-import { beginTurn, checkResumeThread, confirmTurn, continuationPrompt, observeTool, prepareHistory, queueGuidance, recoverActions } from './recovery.js';
+import { beginTurn, checkResumeThread, confirmTurn, continuationPrompt, handoffWarning, observeTool, prepareHistory, queueGuidance, recoverActions } from './recovery.js';
 import { assertSameHome, checkedOwner, mismatchedSetting, sameWorkspace } from './profile.js';
 import { RunStore, snapshot } from './store.js';
 import { parseAgentMessage } from './checkpoints.js';
@@ -495,7 +495,7 @@ export class Controller extends EventEmitter {
       this.state.status = p.turn.status === 'completed' ? (this.handoffAccepted ? 'paused' : 'turn-completed') : p.turn.status;
       if (p.turn.status === 'completed' && this.pauseRequested && !this.handoffAccepted && !this.state.needsAttention) {
         this.unconfirmedHandoff = true;
-        this.state.needsAttention = 'The turn ended without a confirmed handoff. Verify the checkpoint and any tool outcomes before resuming.';
+        this.state.needsAttention = handoffWarning;
       }
       if (p.turn.error) this.state.error = p.turn.error.message || JSON.stringify(p.turn.error);
       if (this.state.needsAttention) this.state.status = 'needs-attention';

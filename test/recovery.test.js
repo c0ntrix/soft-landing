@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { beginTurn, confirmTurn, continuationPrompt, observeTool, queueGuidance, recoverActions } from '../src/recovery.js';
+import { beginTurn, confirmTurn, continuationPrompt, observeTool, queueGuidance, readLegacyState, recoverActions } from '../src/recovery.js';
 import { formatRunSummary } from '../src/runs.js';
 import { taskPreview } from '../src/terminal.js';
 
@@ -119,4 +119,48 @@ test('checking the same thread again neither duplicates an action nor reopens a 
   assert.deepEqual(recoverActions(state, [seen, manual]), []);
   recoverActions(state, [{ ...seen, itemsView: 'notLoaded', items: [] }, manual]);
   assert.deepEqual(state, verified);
+});
+
+test('a beta 1 retry can hide one lost start behind a budget hold', () => {
+  const task = lastTurnId => readLegacyState({
+    status: 'waiting-for-budget', threadId: 'thread', lastTurnId, tools: {}, monitor: { sent: {}, expected: {} },
+  });
+  const action = { id: 'receipt', type: 'commandExecution', command: 'request review' };
+  const lost = { id: 'lost', items: [action], status: 'interrupted' };
+  for (const previous of [undefined, 'prior']) {
+    const history = previous ? [{ id: previous, items: [] }] : [];
+    const normal = task(previous);
+    recoverActions(normal, history);
+    assert.equal(normal.historyIncomplete, undefined);
+    const gap = task(previous);
+    recoverActions(gap, [...history, { ...lost, itemsView: 'notLoaded', items: [] }]);
+    assert.deepEqual(gap.incompleteTurnIds, ['lost']);
+    recoverActions(gap, [...history, lost]);
+    assert.equal(gap.historyIncomplete, undefined);
+    assert.equal(gap.tools.receipt.recoveredFromTurn, 'lost');
+    const direct = task(previous);
+    recoverActions(direct, [...history, lost]);
+    assert.equal(direct.tools.receipt.status, 'outcome-unknown');
+    const ambiguous = task(previous);
+    recoverActions(ambiguous, [...history, lost, { id: 'manual', items: [action] }]);
+    assert.equal(ambiguous.historyIncomplete, true);
+    assert.deepEqual(ambiguous.tools, {});
+  }
+});
+
+test('a beta 1 pause needs a matching handoff receipt, not just a successful warning', () => {
+  const warning = { turnId: 'last', status: 'accepted', acceptedTurnId: 'last', warnings: [{ severity: 'warning' }] };
+  const handoff = { ...warning, warnings: [{ severity: 'handoff' }] };
+  const paused = (warnings, mode = 'finish') => readLegacyState({
+    status: 'paused', threadId: 'thread', lastTurnId: 'last', config: { mode }, warnings,
+    monitor: { sent: {}, expected: {} },
+  });
+  for (const record of [{ status: 'rejected' }, { status: 'delivery-outcome-unknown' },
+    { turnId: 'prior', acceptedTurnId: 'prior' }, { acceptedTurnId: 'other' }]) {
+    const state = paused([warning, { ...handoff, ...record }]);
+    assert.equal(state.status, 'needs-attention');
+    assert.match(formatRunSummary(state), /without a confirmed handoff/);
+  }
+  assert.equal(paused([warning, handoff]).status, 'paused');
+  assert.equal(paused([warning], 'pause').status, 'paused');
 });

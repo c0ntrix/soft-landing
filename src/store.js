@@ -232,6 +232,29 @@ function checkJournal(info) {
   if (info && (!info.isFile() || info.nlink > 1)) throw new Error('Expected a local, unlinked events.jsonl file.');
 }
 
+// Beta 1 could clear a failed turn's status before a quota hold. Inspect
+// only a bounded tail, without following a link or modifying the journal.
+function latestTurnEvent(dir) {
+  const file = join(dir, 'events.jsonl');
+  let fd;
+  try {
+    checkJournal(lstatSync(file));
+    fd = openSync(file, readFlags);
+    const info = fstatSync(fd);
+    checkJournal(info);
+    const tail = Buffer.alloc(Math.min(info.size, 64 * 1024));
+    const start = info.size - tail.length;
+    if (readSync(fd, tail, 0, tail.length, start) !== tail.length) return;
+    const lines = tail.toString().split('\n');
+    for (let i = lines.length - 1; i >= (start ? 1 : 0); i--) {
+      if (!lines[i]) continue;
+      const event = JSON.parse(lines[i]);
+      if (event.type === 'turn/completed' || event.type === 'turn-start-requested') return event;
+    }
+  } catch { /* Missing or torn evidence stays unverified until resume. */ }
+  finally { if (fd !== undefined) closeSync(fd); }
+}
+
 export class RunStore {
   constructor(cwd, id = randomUUID()) {
     if (typeof id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(id)) throw new Error('Invalid run ID');
@@ -265,7 +288,7 @@ export class RunStore {
     if (invalidText || invalidWarnings || invalidTools || invalidHistory || invalidCheckpoint) {
       throw new Error(`Invalid saved state for run ${this.id}. ${recovery}`);
     }
-    return readLegacyState(state);
+    return readLegacyState(state, () => latestTurnEvent(dir));
   }
   save(state) {
     if (state.id !== undefined && state.id !== this.id) throw new Error(`Saved task does not match run ${this.id}.`);
