@@ -164,3 +164,23 @@ test('a beta 1 pause needs a matching handoff receipt, not just a successful war
   assert.equal(paused([warning, handoff]).status, 'paused');
   assert.equal(paused([warning], 'pause').status, 'paused');
 });
+
+test('a later beta 1 quota hold cannot hide an unconfirmed pause', () => {
+  const handoff = { turnId: 'last', status: 'rejected', warnings: [{ severity: 'handoff' }] };
+  const accepted = { ...handoff, status: 'accepted', acceptedTurnId: 'last' };
+  const retry = (warnings, mode = 'finish', journal = true) => readLegacyState({
+    status: 'waiting-for-budget', threadId: 'thread', lastTurnId: 'last', config: { mode }, warnings,
+    tools: {}, monitor: { sent: {}, expected: {} },
+  }, () => journal && { type: 'turn/completed', data: { id: 'last', status: 'completed' } });
+  const warning = { ...handoff, warnings: [{ severity: 'warning' }] };
+  for (const task of [retry([handoff]), retry([handoff], 'finish', false), retry([warning], 'pause'),
+    retry([{ ...accepted, acceptedTurnId: 'other' }]), retry([{ ...handoff, status: 'delivery-outcome-unknown' }])]) {
+    assert.equal(task.status, 'waiting-for-budget');
+    assert.match(formatRunSummary(task), /without a confirmed handoff/);
+    assert.match(taskPreview(task, []), /without a confirmed handoff/);
+    assert.match(continuationPrompt(task), /without a confirmed handoff/);
+  }
+  for (const records of [[], [warning], [accepted], [{ ...handoff, turnId: 'prior' }]]) {
+    assert.equal(retry(records).needsAttention, undefined);
+  }
+});

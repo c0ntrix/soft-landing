@@ -14,13 +14,19 @@ export function checkResumeThread(state) {
 
 export const handoffWarning = 'The turn ended without a confirmed handoff. Verify the checkpoint and any tool outcomes before resuming.';
 
-function legacyHandoff(state) {
-  return state.lastTurnId && state.warnings?.some(record => {
-    if (record.status !== 'accepted' || record.turnId !== state.lastTurnId || record.acceptedTurnId !== state.lastTurnId) return false;
-    if (record.handoff !== undefined) return record.handoff === true;
-    return state.config?.mode === 'pause' ||
-      (Array.isArray(record.warnings) && record.warnings.some(w => w?.severity === 'handoff'));
-  });
+function unconfirmedLegacyHandoff(state) {
+  // A retry can replace "paused" with a quota hold, but the original
+  // request and its receipt stay attached to the turn that ended.
+  let requested = state.status === 'paused';
+  for (const record of state.warnings || []) {
+    if (!state.lastTurnId || record.turnId !== state.lastTurnId) continue;
+    const handoff = record.handoff ?? (state.config?.mode === 'pause' ||
+      (Array.isArray(record.warnings) && record.warnings.some(w => w?.severity === 'handoff')));
+    if (handoff !== true) continue;
+    if (record.status === 'accepted' && record.acceptedTurnId === state.lastTurnId) return false;
+    requested = true;
+  }
+  return requested;
 }
 
 // Beta 1 replaced the monitor on every save, even after a rollback. It
@@ -46,8 +52,9 @@ export function readLegacyState(state, latestTurnEvent) {
       state.legacyRetry = true;
     } else if (['interrupted', 'failed'].includes(retry ? event.data.status : state.status)) {
       state.historyIncomplete = true;
-    } else if (state.status === 'paused' && !legacyHandoff(state)) {
-      state.status = 'needs-attention';
+    }
+    if ((retry || state.status === 'paused') && unconfirmedLegacyHandoff(state)) {
+      if (state.status !== 'waiting-for-budget') state.status = 'needs-attention';
       state.needsAttention ||= handoffWarning;
     }
   }
