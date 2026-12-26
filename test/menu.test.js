@@ -81,6 +81,20 @@ async function driveMenu({ cwd, env, guard, steps }) {
   return { stdout, stderr };
 }
 
+test('Desktop start and review explain how to correct a missing project folder', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft landing folder '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const missing = join(root, 'Wrong name');
+  const { stdout, stderr } = await offlineMenu(root, root, ['3', '4'].flatMap(choice => [
+    ['Choose: ', choice],
+    ['Project folder (paste its full path): ', missing],
+  ]));
+  assert.equal(stderr.match(/Project folder not found\. Check the full path/g)?.length, 2);
+  assert.doesNotMatch(stderr, /ENOENT|realpath/);
+  assert.doesNotMatch(stdout, /What should Codex do|No tasks in this project/);
+  assert.equal(existsSync(missing), false);
+});
+
 test('Desktop menu previews a paused example offline without opening a project or offering resume', async t => {
   const root = mkdtempSync(join(tmpdir(), 'soft landing example '));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -427,7 +441,7 @@ for (const [label, choice] of [
 }
 
 for (const [label, choice, notice] of [
-  ['a missing file', ({ cwd }) => join(cwd, 'missing profile.json'), /Notice: .*ENOENT.*missing profile\.json/],
+  ['a missing file', ({ cwd }) => join(cwd, 'missing profile.json'), /Notice: Configuration file not found.*missing profile\.json/],
   ['malformed JSON', ({ malformed }) => malformed, /Notice: .*JSON/],
   ['an invalid profile', ({ invalid }) => invalid, /Notice: weekdayThresholds\.timeZone must be a named IANA time zone/],
 ]) {

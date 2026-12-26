@@ -37,6 +37,8 @@ test('ambiguous CLI input fails before opening Codex or locking a workspace', as
     ['start', ['--prompt', 'one', '--prompt', 'two'], /--prompt only once/],
     ['start', ['--prompt', 'go', '--prompt-file', empty], /either --prompt or --prompt-file/],
     ['start', ['--prompt-file', empty], /file is empty/],
+    ['start', ['--prompt-file', join(cwd, 'missing.md')], /Task file not found.*missing\.md/],
+    ['start', ['--prompt-file', cwd], /Task file must be a regular file/],
     ['start', ['--prompt', 'go', '--config='], /--config requires/],
     ['start', ['--prompt', 'go', '--cwd', cwd], /--cwd only once/],
     ['start', ['--prompt', ' '], /--prompt requires/],
@@ -48,6 +50,8 @@ test('ambiguous CLI input fails before opening Codex or locking a workspace', as
     await assert.rejects(main([command, '--cwd', cwd, ...options]), error);
   }
   await assert.rejects(main(['start', '--cwd=  ', '--prompt', 'go']), /--cwd requires/);
+  await assert.rejects(main(['status', '--cwd', join(cwd, 'typo')]), /Project folder not found\. Check the full path/);
+  await assert.rejects(main(['status', '--cwd', empty]), /Choose a project folder/);
   assert.equal(existsSync(join(cwd, '.soft-landing')), false);
 });
 
@@ -102,7 +106,11 @@ test('CLI version and help use the package version without starting Codex', t =>
   const { run } = project(t);
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(run('--version'), version);
-  assert.ok(run('--help').startsWith('Soft Landing ' + version + '\n'));
+  const help = run('--help');
+  assert.ok(help.startsWith('Soft Landing ' + version + '\n'));
+  assert.match(help, /replace --help with a command/i);
+  assert.match(help, /node src\/cli\.js/);
+  assert.match(help, /\n  status --run ID --files/);
 });
 
 test('saved quota and resume accept only aliases of the same project folder', async t => {

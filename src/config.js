@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readInputFile } from './inputs.js';
 
 export const defaults = Object.freeze({ warningRemaining: 20, handoffRemaining: 10, mode: 'finish', pollSeconds: 60, staleSeconds: 180, graceSeconds: 120, limitIds: ['*'], sandbox: 'workspace-write', model: null, effort: null, weekdayThresholds: null });
 const weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -54,4 +54,8 @@ export function validateConfig(input = {}) {
   if (c.effort !== null && !['low', 'medium', 'high', 'xhigh'].includes(c.effort)) throw new Error('Invalid effort');
   return c;
 }
-export function loadConfig(path) { return validateConfig(path ? JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, '')) : {}); }
+export function loadConfig(path) {
+  if (!path) return validateConfig();
+  const text = readInputFile(path, 'Configuration file').replace(/^\uFEFF/, '');
+  return validateConfig(JSON.parse(text));
+}

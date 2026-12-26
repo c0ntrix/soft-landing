@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline';
 import { stdin, stdout } from 'node:process';
-import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { hash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { main, PreviewChanged } from './cli.js';
 import { lastActivity, listRuns } from './runs.js';
 import { highlight, localTime, plain, shortGoal, statusLabel, taskPreview } from './terminal.js';
 import { findCodex, version } from './environment.js';
+import { projectFolder } from './inputs.js';
 import { codexEnv } from './profile.js';
 import { RunStore, inspectCheckpointFiles } from './store.js';
 
@@ -99,9 +100,8 @@ function pastedPath(value) {
 async function project() {
   const raw = pastedPath(await ask('Project folder (paste its full path): '));
   if (!raw) throw new Error('No project folder was provided.');
-  const cwd = realpathSync(raw);
+  const cwd = projectFolder(raw);
   if (unsafeInput.test(cwd) || /[\r\n]/.test(cwd)) throw new Error('Please select a folder with a plain-text path.');
-  if (!statSync(cwd).isDirectory()) throw new Error('Please select a folder.');
   return cwd;
 }
 

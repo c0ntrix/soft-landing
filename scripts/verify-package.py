@@ -138,7 +138,10 @@ def verify(target, codex_check=False):
         assert Path(profile.read_text(encoding='utf-8')).samefile(skill_root.parent)
         cli = app / 'src/cli.js'
         assert json.loads((app / 'package.json').read_text())['version'] == VERSION
-        assert VERSION in offline([node, cli, '--help']).splitlines()[0].split()
+        help_text = offline([node, cli, '--help'])
+        assert VERSION in help_text.splitlines()[0].split()
+        assert 'Replace --help with a command' in help_text
+        assert '  status --run ID --files' in help_text.splitlines()
         assert offline([node, '--version']).strip() == json.loads((app / 'runtime/runtime.json').read_text())['version']
         project = base / 'project with spaces'
         project.mkdir()

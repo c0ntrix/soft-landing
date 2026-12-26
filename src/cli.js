@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { isDeepStrictEqual, parseArgs } from 'node:util';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadConfig, validateConfig } from './config.js';
 import { Controller } from './controller.js';
 import { version } from './environment.js';
+import { projectFolder, readInputFile } from './inputs.js';
 import { assertSameHome, sameWorkspace } from './profile.js';
 import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy, percentage, validateSavedMonitor } from './limits.js';
@@ -16,17 +17,21 @@ import { agentText, liveQuota, localTime, plain, quotaNotice, shortGoal, statusL
 
 const help = `Soft Landing ${version}
 Usage:
-  node src/cli.js doctor [--json]
-  node src/cli.js limits [--config file | --cwd DIRECTORY --run ID]
-  node src/cli.js start --cwd DIRECTORY --prompt "TASK" [--config file]
-  node src/cli.js start --cwd DIRECTORY --prompt-file task.md [--config file]
-  node src/cli.js status --cwd DIRECTORY [--run ID] [--json]
-  node src/cli.js status --cwd DIRECTORY --run ID --summary
-  node src/cli.js status --cwd DIRECTORY --run ID --files
-  node src/cli.js resume --cwd DIRECTORY --run ID [--prompt "GUIDANCE" | --prompt-file file] [--config file]
-  node src/cli.js unlock --cwd DIRECTORY
+  Installed from a ZIP? Replace --help with a command below.
+  From a source checkout, run node src/cli.js followed by a command.
 
-Status is offline. Omit --cwd to use the current directory.
+  doctor [--json]
+  limits [--config FILE | --run ID]
+  start --prompt "TASK" [--config FILE]
+  start --prompt-file FILE [--config FILE]
+  status [--run ID] [--json]
+  status --run ID --summary
+  status --run ID --files
+  resume --run ID [--prompt "GUIDANCE" | --prompt-file FILE] [--config FILE]
+  unlock
+
+Use --cwd DIRECTORY to select a project. The default is the current folder.
+Status works offline. Use --version to check your installation.
 Start and resume need Codex signed in with ChatGPT.
 Press Ctrl+C once to request a checkpoint and pause, twice to interrupt.
 Only tasks started through Soft Landing are managed. Resume is manual.`;
@@ -147,7 +152,7 @@ async function checkLimits(config, state, menu) {
 
 function readPrompt(values, resume) {
   const file = values['prompt-file'];
-  const prompt = file ? readFileSync(file, 'utf8').trim() : (values.prompt || '').trim();
+  const prompt = file ? readInputFile(file, 'Task file').trim() : (values.prompt || '').trim();
   if (file && !prompt) throw new Error('The task file is empty.');
   if (!resume && !prompt) throw new Error('start requires --prompt or --prompt-file');
   return prompt;
@@ -228,8 +233,7 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
     if (!result.ok) process.exitCode = 2;
     return result;
   }
-  const cwd = realpathSync(resolve(values.cwd || process.cwd()));
-  if (!statSync(cwd).isDirectory()) throw new Error('Choose a project folder, not a file.');
+  const cwd = projectFolder(values.cwd || process.cwd());
   if (command === 'status') return showStatus(cwd, values);
   if (command === 'unlock') {
     unlock(cwd);
