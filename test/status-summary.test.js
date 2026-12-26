@@ -66,8 +66,8 @@ test('status --list shows saved activity without task text, even when captured b
     tools: { build: { command: 'private command' } }, warnings: [{ error: 'private warning' }],
   });
   new RunStore(cwd, 'portable-notes').save({
-    kind: 'portable', status: 'saved', goal: 'private notes',
-    checkpoint: { source: 'portable', at: '2026-01-02', files: [] },
+    cwd, kind: 'portable', status: 'saved', goal: 'private notes',
+    checkpoint: { source: 'portable', at: '2026-01-02T00:00:00.000Z', goal: 'private notes', nextStep: 'Check it', files: [] },
   });
   new RunStore(cwd, 'legacy').save({ status: 'private status', createdAt: 'Thu, 01 Jan 2026 00:00:00 GMT (private date)' });
   mkdirSync(join(cwd, '.soft-landing', 'runs', 'private folder'));

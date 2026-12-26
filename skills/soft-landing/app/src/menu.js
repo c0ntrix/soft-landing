@@ -1,11 +1,12 @@
 import { stdout } from 'node:process';
-import { lstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { hash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { ask, confirm, discardInputWhile, unsafeInput } from './menu-input.js';
 import { claudeSessionProblem, hookLimitNotice, launchClaude } from './claude.js';
 import { mcpSetup } from './mcp-config.js';
+import { canReviewPortable } from './portable.js';
 import { main, PreviewChanged, printSharePreview } from './cli.js';
 import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
 import { listRuns, taskHeading } from './runs.js';
@@ -176,12 +177,25 @@ async function chooseTask(runs) {
   }
 }
 
+// Only the extracted ZIP has an INSTALL launcher. Don't read the Codex profile for offline help.
+const portableZip = existsSync(new URL('../runtime/portable.txt', import.meta.url));
+const installer = process.platform === 'win32' ? 'INSTALL.cmd' : 'INSTALL.command';
+
+function showChatHelp({ review = false } = {}) {
+  console.log('  With the skill in your current chat');
+  console.log('    Soft Landing, save my place.');
+  if (review) console.log('    Soft Landing, review my last save.');
+  if (portableZip) console.log(`  ${installer} adds the Codex skill.`);
+}
+
 async function savedTasks(folder) {
   const { cwd } = folder;
   const runs = listRuns(cwd, { select: taskHeading });
   if (!runs.length) {
-    console.log('No tasks in this project yet. Choose 3 to start a Codex task.');
-    return console.log('For Claude Code or OpenCode, connect with 7 and ask the agent to call save_checkpoint.');
+    console.log('No tasks in this project yet.');
+    showChatHelp();
+    console.log('  Install the skill separately for');
+    return console.log('  Claude Code, OpenCode or Gemini CLI.');
   }
   const selected = await chooseTask(runs);
   if (!selected) return;
@@ -192,9 +206,18 @@ async function savedTasks(folder) {
   const moved = run.cwd && !sameWorkspace(run.cwd, cwd);
   if (moved || run.kind === 'portable') {
     console.log('Project: ' + cwd);
-    if (run.kind === 'portable') console.log('Checkpoint ID: ' + plain(run.id));
-    if (moved) console.log('Offline review only. Open the original project folder to continue or share this task.');
-    else console.log('Ask a connected agent to call review_checkpoint with this ID.');
+    if (moved) {
+      if (run.kind === 'portable') console.log('Checkpoint ID: ' + plain(run.id));
+      console.log('Offline review only. Open the original project folder to continue or share this task.');
+    } else if (!canReviewPortable(cwd, run)) {
+      console.log('Checkpoint ID: ' + plain(run.id));
+      console.log('Offline review only. The saved notes are unavailable for handoff.');
+    } else {
+      console.log('Ask the skill in this project');
+      console.log('  Soft Landing, review this checkpoint.');
+      console.log('  Checkpoint ID: ' + plain(run.id));
+      console.log('Or use review_checkpoint via MCP.');
+    }
     return ask('\nPress Enter to return to the menu: ');
   }
   console.log('\nVerify changes and unconfirmed actions before continuing.');
@@ -290,14 +313,16 @@ async function openClaude() {
 
 const options = [
   '1  Check setup (Codex)', '2  Show live quota (defaults)', '',
-  '3  Start a new task (Codex)', '4  View or resume a saved task', '',
+  '3  Start a new monitored Codex task', '4  Review saves or resume Codex tasks', '',
   '5  Sign in with ChatGPT', '6  View a paused example (offline)',
-  '7  Connect Claude Code or OpenCode',
+  '7  Set up MCP (Claude Code, OpenCode)',
   ...(process.platform !== 'win32' ? ['8  Run Claude Code (quota preview)'] : []),
   '', '0  Exit',
 ];
 const menu = options.map(line => line && '  ' + highlight(line[0], ['bold', 'cyan']) + line.slice(1));
-console.log(`\n  ${highlight('SOFT LANDING')}   ${version}\n  Ask Codex to pause as quota runs low.\n  Try 6 offline. No sign-in needed.`);
+console.log(`\n  ${highlight('SOFT LANDING')}   ${version}`);
+showChatHelp({ review: true });
+console.log('  Try 6 offline. No sign-in needed.');
 while (true) {
   // Keep the last result or session ID visible when menu lines wrap or space is short.
   const compact = stdout.isTTY && (stdout.rows < 24 || options.some(line => line.length + 2 > stdout.columns));

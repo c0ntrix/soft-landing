@@ -18,6 +18,6 @@ else
   LC_ALL=C
   printf 'Desktop launcher unavailable. Existing files were left in place.\nOpen the menu by running this in Terminal\n  /bin/bash %q\n' "$landing_menu"
 fi
-printf '\nInstallation finished offline. Choose option 1 (Check setup) in the menu to verify Codex sign-in and quota.\n'
-printf '\nTry the menu option "View a paused example (offline)" without a Codex account.\n'
-printf 'In a new Codex task, type "Use $soft-landing to check my setup."\n'
+printf '\nInstallation finished offline. In your Codex chat, try "$soft-landing save my place."\n'
+printf '\nIf the skill is missing, restart Codex and reopen the same chat.\n'
+printf 'Menu options    1  Check setup    6  View a paused example (offline)\n'

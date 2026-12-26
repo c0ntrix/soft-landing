@@ -8,7 +8,7 @@ import { defaults, loadConfig, pluginThresholds, thresholdConfig, validateConfig
 import { Controller, SignInRequired } from './controller.js';
 import { launchClaude } from './claude.js';
 import { serveMcp } from './mcp.js';
-import { checkpointTools, sharePreview } from './portable.js';
+import { canReviewPortable, checkpointTools, sharePreview } from './portable.js';
 import { version } from './environment.js';
 import { projectFolder, readInputFile } from './inputs.js';
 import { codexEnv, sameWorkspace } from './profile.js';
@@ -208,9 +208,11 @@ function reviewCheckpoint({ cwd, run, latest }) {
 }
 
 // Corrupt saves can include invalid IDs, free-form statuses or annotated dates.
-function listEntry({ id, status }, at) {
-  const name = validRunId(id) ? id : '[invalid run ID]';
-  return `${name}  ${at ? new Date(at).toISOString() : 'No date'}  ${statusLabel(status)}`;
+function listEntry(cwd, run, at) {
+  const name = validRunId(run.id) ? run.id : '[invalid run ID]';
+  const unavailable = run.kind === 'portable' && !canReviewPortable(cwd, run);
+  const label = unavailable ? 'Unavailable for handoff' : statusLabel(run.status);
+  return `${name}  ${at ? new Date(at).toISOString() : 'No date'}  ${label}`;
 }
 
 function showStatus(cwd, values) {
@@ -223,7 +225,7 @@ function showStatus(cwd, values) {
   if (values.files) return console.log(plain(formatRunFiles(cwd, state)));
   if (values.summary) return console.log(plain(formatRunSummary(state)));
   if (values.list || (!state && !values.json && process.stdout.isTTY)) {
-    const runs = listRuns(cwd, { select: values.list ? listEntry : taskHeading });
+    const runs = listRuns(cwd, { select: values.list ? (run, at) => listEntry(cwd, run, at) : taskHeading });
     if (!runs.length) return console.log('No Soft Landing tasks in this project yet.');
     if (values.list) return console.log(runs.join('\n'));
     for (const run of runs) console.log(statusRow(run, process.stdout.columns || 100));

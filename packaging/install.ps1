@@ -86,9 +86,9 @@ public static class LandingShortcut {
         Write-Host ('Open the menu with Win+R and run' + [Environment]::NewLine + '  powershell.exe ' + ($landingArguments -f $landingApp))
     }
     Write-Host ''
-    Write-Host 'Installation finished offline. Choose option 1 (Check setup) in the menu to verify Codex sign-in and quota.'
-    Write-Host 'Try the menu option "View a paused example (offline)" without a Codex account.'
-    Write-Host 'In a new Codex task, type "Use $soft-landing to check my setup."'
+    Write-Host 'Installation finished offline. In your Codex chat, try "$soft-landing save my place."'
+    Write-Host 'If the skill is missing, restart Codex and reopen the same chat.'
+    Write-Host 'Menu options    1  Check setup    6  View a paused example (offline)'
     exit 0
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red

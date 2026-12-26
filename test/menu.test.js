@@ -114,6 +114,10 @@ test('Desktop menu previews a paused example offline without opening a project o
   assert.match(stdout, /6  View a paused example \(offline\)/);
   assert.match(stdout, /Simulated pause · 10% quota left/);
   const [first, example] = stdout.split('Choose: ');
+  assert.match(first, /With the skill in your current chat\n    Soft Landing, save my place\.\n    Soft Landing, review my last save\./);
+  assert.doesNotMatch(first, /INSTALL\./);
+  assert.match(first, /3  Start a new monitored Codex task\n  4  Review saves or resume Codex tasks/);
+  assert.match(first, /7  Set up MCP \(Claude Code, OpenCode\)/);
   assert.match(first, /Try 6 offline\. No sign-in needed/);
   const end = 'Enter to return: ';
   const demo = example.slice(0, example.indexOf(end) + end.length);
@@ -283,17 +287,24 @@ test('a task held before its first turn shows its own thresholds and access', as
   assert.doesNotMatch(preview, /Last turn checkpoint|preview sharing|can edit project files/);
 });
 
-test('portable reviews stay visible and offer the agent only in the original project', async t => {
-  for (const moved of [false, true]) {
+test('portable reviews offer the agent only for valid notes in the original project', async t => {
+  for (const condition of ['ready', 'moved', 'damaged']) {
     const { stdout, stderr } = await selectRun(t, cwd => {
       const store = new RunStore(cwd, 'portable-123');
-      store.save({ id: store.id, cwd: moved ? join(cwd, 'original') : cwd,
-        status: 'saved', kind: 'portable', goal: 'Check the review.', checkpoint: { source: 'portable', files: [] } });
+      const goal = 'Check the review.';
+      store.save({ id: store.id, cwd: condition === 'moved' ? join(cwd, 'original') : cwd,
+        status: 'saved', kind: 'portable', goal, checkpoint: { source: 'portable', files: [], goal,
+          at: '2026-01-02T00:00:00.000Z', nextStep: condition === 'damaged' ? '' : 'Read the draft.' } });
     }, false, '', (root, cwd, steps) => offlineMenu(root, cwd, [...steps, ['Press Enter to return to the menu', '']]));
     assert.equal(stderr, '');
     assert.match(stdout, /Checkpoint ID: portable-123/);
-    assert.equal(stdout.includes('review_checkpoint'), !moved);
-    assert.equal(stdout.includes('Offline review only.'), moved);
+    if (condition !== 'ready') {
+      assert.match(stdout, /Offline review only\./);
+      assert.doesNotMatch(stdout, /review this checkpoint|review_checkpoint/);
+    } else {
+      assert.match(stdout, /Ask the skill in this project\n  Soft Landing, review this checkpoint\.\n  Checkpoint ID: portable-123\nOr use review_checkpoint via MCP\./);
+      assert.doesNotMatch(stdout, /Offline review only\./);
+    }
     assert.doesNotMatch(stdout, /Resume this task\?/);
     assert.doesNotMatch(stdout, /Press a to add/);
   }
@@ -319,7 +330,9 @@ test('A small terminal keeps the empty-project instructions visible above the re
   assert.match(first, /\n  3  Start/);
   const choices = text => text.match(/^  \d  .+$/gm);
   assert.deepEqual(choices(returned), choices(first));
-  assert.match(returned, /No tasks in this project yet\. Choose 3/);
+  assert.match(returned, /No tasks in this project yet\.[\s\S]+Soft Landing, save my place\./);
+  assert.match(returned, /Install the skill separately for\n  Claude Code, OpenCode or Gemini CLI\./);
+  assert.doesNotMatch(returned, /INSTALL\.|save_checkpoint/);
   const result = returned.slice(returned.indexOf('No tasks')) + 'Choose: ';
   const rows = result.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 40)), 0);
   assert.ok(rows <= 18, result);
@@ -472,12 +485,23 @@ test('Desktop start checks the installed profile before task entry and accepts a
   writeFileSync(profile, join(root, 'other profile'));
   const installed = await offlineMenu(root, root, start, options);
   assert.match(installed.stderr, /CODEX_HOME differs/);
+  assert.doesNotMatch(installed.stdout, /INSTALL\./);
   assert.equal(installed.stdout.includes(taskPrompt), false);
 
   rmSync(profile);
   writeFileSync(join(runtime, 'portable.txt'), 'portable\n');
-  const portable = await offlineMenu(root, root, [...start, [taskPrompt, '/cancel']], options);
+  const portable = await offlineMenu(root, root, [
+    ['Choose: ', '4'], ['Project folder', root], ...start, [taskPrompt, '/cancel'],
+  ], { ...options, columns: 40, rows: 16 });
   assert.equal(portable.stderr, '');
+  const [first, empty] = portable.stdout.split('Choose: ');
+  const installer = process.platform === 'win32' ? 'INSTALL.cmd' : 'INSTALL.command';
+  for (const screen of [first, empty.slice(empty.indexOf('No tasks'))]) {
+    assert.ok(screen.includes(installer + ' adds the Codex skill.'), screen);
+    assert.match(screen, /Soft Landing, save my place\./);
+    assert.ok(screen.trimStart().split('\n').length <= 16, screen);
+    for (const line of (screen + 'Choose: ').split('\n')) assert.ok(line.length < 40, line);
+  }
   assert.deepEqual(readdirSync(root).sort(), ['app', 'guard.cjs']);
 });
 

@@ -83,8 +83,8 @@ function available(cwd, state) {
 
 const pickNotes = record => Object.fromEntries(Object.keys(fields).map(key => [key, record[key]]));
 
-function reviewable(cwd, state) {
-  if (!available(cwd, state)) return false;
+export function canReviewPortable(cwd, state) {
+  if (state.kind !== 'portable' || !available(cwd, state)) return false;
   // Portable saves always use ISO UTC. Date.parse also accepts comments
   // and normalizes impossible dates, which can change the newest selection.
   if (new Date(state.checkpoint.at).toISOString() !== state.checkpoint.at) return false;
@@ -204,7 +204,7 @@ export function checkpointTools(folder, sharedRef) {
     if (name === 'list_checkpoints') {
       const { offset = 0 } = args;
       if (!Number.isSafeInteger(offset) || offset < 0) throw new InputError('Use a nonnegative integer offset.');
-      const saved = listRuns(cwd, { include: portable, select: run => reviewable(cwd, run) ? preview(run) : null });
+      const saved = listRuns(cwd, { include: portable, select: run => canReviewPortable(cwd, run) ? preview(run) : null });
       const runs = saved.filter(Boolean);
       const warnings = [];
       if (runs.length < saved.length) {
@@ -226,7 +226,7 @@ export function checkpointTools(folder, sharedRef) {
     }
     if (typeof args.id === 'string' && portable(args.id)) {
       const state = new RunStore(cwd, args.id).load();
-      if (reviewable(cwd, state)) return review(cwd, state);
+      if (canReviewPortable(cwd, state)) return review(cwd, state);
     }
     throw new InputError('Choose an ID from list_checkpoints.');
   }

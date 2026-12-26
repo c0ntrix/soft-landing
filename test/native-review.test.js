@@ -112,6 +112,7 @@ test('review never substitutes older notes when a checkpoint is damaged, oversiz
     { checkpoint: { ...state.checkpoint, open: Array(9).fill('x'.repeat(4096)) } },
   ]) {
     newer.save({ ...state, ...invalid });
+    assert.match(run(['status', '--list']), /portable-new.*Unavailable for handoff/);
     assert.match(run(['review', '--latest'], 1), /damaged.*--run ID/);
     assert.match(run(['review', '--run', newer.id], 1), /Cannot review/);
   }
