@@ -9,8 +9,13 @@ import { fileURLToPath } from 'node:url';
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 const fixture = new URL('./fixtures/continuation-server.js', import.meta.url);
 
-for (const [gate, option] of [['initial', '--prompt'], ['scoped', '--prompt-file']]) {
-  test(`resume keeps ${option} through a blocked ${gate} quota check`, t => {
+for (const [gate, option] of [
+  ['initialize', '--prompt'], ['account/read', '--prompt-file'],
+  ['initial', '--prompt'], ['scoped', '--prompt-file'],
+]) {
+  const rejected = gate === 'initialize' || gate === 'account/read';
+  const failure = rejected ? `a rejected ${gate} request` : `a blocked ${gate} quota check`;
+  test(`resume keeps ${option} through ${failure}`, t => {
     const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-continuation-'));
     t.after(() => rmSync(cwd, { force: true, recursive: true }));
     // Node executes this local script for the CLI's literal app-server argument.
@@ -23,6 +28,10 @@ for (const [gate, option] of [['initial', '--prompt'], ['scoped', '--prompt-file
       });
       assert.ifError(result.error);
       assert.equal(result.status, block ? 1 : 0, result.stderr);
+      if (block && rejected) {
+        assert.ok(result.stderr.includes('Rejected ' + gate), result.stderr);
+        assert.doesNotMatch(result.stdout + result.stderr, /Leave chapter two untouched/);
+      }
       return result.stdout;
     }
 
@@ -39,7 +48,7 @@ for (const [gate, option] of [['initial', '--prompt'], ['scoped', '--prompt-file
     if (option === '--prompt-file') rmSync(file);
     assert.equal(turns().length, 1, 'a blocked resume must not start a turn');
     const waiting = status();
-    assert.equal(waiting.status, 'waiting-for-budget');
+    assert.equal(waiting.status, rejected ? 'paused' : 'waiting-for-budget');
     assert.equal(waiting.pendingResumePrompt, guidance);
     assert.ok(run('status', [...selected, '--summary']).includes(guidance));
 
@@ -54,6 +63,7 @@ for (const [gate, option] of [['initial', '--prompt'], ['scoped', '--prompt-file
     const inputs = turns();
     assert.equal(inputs.length, 2);
     assert.ok(inputs[1].includes('User continuation: ' + guidance));
+    assert.equal(inputs[1].split(guidance).length, 2, 'guidance must be delivered exactly once');
     if (gate === 'initial') assert.ok(inputs[1].includes(guidance + '\n\nKeep the title.'));
     assert.ok(status().pendingResumePrompt == null);
     // The resumed turn ended without a checkpoint. Preserve scope on a

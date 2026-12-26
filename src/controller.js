@@ -176,10 +176,20 @@ export class Controller extends EventEmitter {
     this.fail(error, { notify: false });
     throw error;
   }
-  async connect() {
-    const server = await this.preflight(this.rpc.initialize());
-    assertSameHome(this.state.server?.codexHome, server?.codexHome);
-    const auth = await this.preflight(this.rpc.request('account/read', { refreshToken: false }));
+  async connect(queuedRun) {
+    let server, auth;
+    try {
+      server = await this.preflight(this.rpc.initialize());
+      assertSameHome(this.state.server?.codexHome, server?.codexHome);
+      auth = await this.preflight(this.rpc.request('account/read', { refreshToken: false }));
+    } catch (error) {
+      // A rejected or timed-out setup request never sent the continuation.
+      // Keep just the local edit, leaving profile mismatches untouched.
+      if (queuedRun && !this.finished && (rejected(error) || error.uncertain)) {
+        this.store.save({ ...queuedRun, updatedAt: new Date().toISOString() });
+      }
+      throw error;
+    }
     if (auth.account?.type !== 'chatgpt') throw new Error('ChatGPT login required. Run codex login. API-key and other billing modes are not supported.');
     const loginOwner = checkedOwner(this.state, 'loginOwner', auth.userId);
     const profile = { server, loginOwner };
@@ -207,15 +217,18 @@ export class Controller extends EventEmitter {
   async prepare({ goal, resume = false, resumePrompt } = {}) {
     if (this.recording || this.finished) throw new Error('Controller already started or stopped');
     this.resuming = resume;
+    let queuedRun;
     if (resume) {
       this.state = this.store.load();
       if (!sameWorkspace(this.state.cwd, this.cwd)) throw new Error('Run belongs to a different workspace');
+      checkResumeThread(this.state);
+      const previous = this.state.pendingResumePrompt;
+      queueGuidance(this.state, resumePrompt);
+      if (this.state.pendingResumePrompt !== previous) queuedRun = { ...this.state };
       // Future checkpoints must use the selected folder even if an old link moves.
       this.state.cwd = this.cwd;
-      checkResumeThread(this.state);
       prepareHistory(this.state);
       this.state.config = storedConfig(this.config);
-      queueGuidance(this.state, resumePrompt);
       // A manual pause belongs to the old turn, never to its continuation.
       this.state.pendingWarnings = (this.state.pendingWarnings || []).filter(w => w.key !== 'user');
       this.state.warnings ||= [];
@@ -227,7 +240,7 @@ export class Controller extends EventEmitter {
     }
     this.initialUpdates = [];
     this.recording = true;
-    await this.connect();
+    await this.connect(queuedRun);
     if (!this.state.limits.canStart) {
       this.state.status = 'waiting-for-budget'; this.persist();
       throw new Error('No safe start: quota is critical, missing, expired or stale. Recheck with limits and resume manually later.');

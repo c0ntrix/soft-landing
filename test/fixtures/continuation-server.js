@@ -11,6 +11,10 @@ const finish = () => notify('turn/completed', { turn: { id: turnId, status: 'com
 createInterface({ input: process.stdin }).on('line', line => {
   const { id, method, params } = JSON.parse(line);
   const reply = result => send({ id, result });
+  if (method === process.env.TEST_BLOCK) {
+    notify('account/rateLimits/updated', { ordinaryUsageAllowed: false });
+    return send({ id, error: { code: -32603, message: 'Rejected ' + method } });
+  }
   if (method === 'initialize') reply({ userAgent: 'fixture/0.180.0' });
   else if (method === 'account/read') reply({ account: { type: 'chatgpt' } });
   else if (method === 'account/rateLimits/read') {

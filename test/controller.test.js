@@ -657,6 +657,26 @@ test('resume inspects state, carries uncertain tools and waits for explicit run'
   assert.match(input, /original objective/); assert.match(input, /outcome-unknown/); assert.match(input, /First verify the actual state/);
   rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } }); await run; await resumed.close();
 });
+test('a login timeout preserves only the local instruction while a refused login leaves the task alone', async t => {
+  const { c, rpc, store } = create();
+  t.after(() => c.close());
+  store.save({ ...c.state, status: 'running', threadId: 'thread', turnId: 'old', pendingResumePrompt: 'Keep my edits.' });
+  const original = store.load();
+  const login = holdRequest(rpc, 'account/read');
+  const preparing = c.prepare({ resume: true, resumePrompt: 'Keep the title.' });
+  await login.started;
+  login.reject(Object.assign(new Error('timed out'), { uncertain: true }));
+  await assert.rejects(preparing, /timed out/);
+  assert.deepEqual(store.state, { ...original, updatedAt: store.state.updatedAt,
+    pendingResumePrompt: 'Keep my edits.\n\nKeep the title.', pendingGuidanceStart: original.pendingResumePrompt.length + 2 });
+  await c.close();
+  const saved = store.load();
+  const next = new FakeRpc();
+  next.auth = 'apiKey';
+  await assert.rejects(reopen(t, c, next).prepare({ resume: true, resumePrompt: 'Private instruction.' }));
+  assert.deepEqual(store.state, saved);
+});
+
 test('a failed quota read preserves guidance and a long uncertain command stays available offline', async t => {
   const { c, rpc, store } = create();
   const command = 'inspect ' + 'x'.repeat(8000);
@@ -1062,7 +1082,7 @@ test('a first login stays bound when quota is unavailable before thread creation
   const other = holdRequest(next, 'account/read');
   const resumed = reopen(t, c, next);
   other.reply({ account: { type: 'chatgpt' }, userId: 'different-user' });
-  await assert.rejects(resumed.prepare({ resume: true }), /original ChatGPT account/);
+  await assert.rejects(resumed.prepare({ resume: true, resumePrompt: 'Private instruction.' }), /original ChatGPT account/);
   assert.deepEqual(next.calls.map(call => call.method), ['account/read']);
   assert.deepEqual(store.state, saved);
 });
@@ -1582,7 +1602,8 @@ test('a denial received during initialization only applies to the matching profi
       rpc.emit('notification', { method: 'account/rateLimits/updated', params: { ordinaryUsageAllowed: false } });
       return { codexHome: match ? process.cwd() : tmpdir() };
     };
-    await assert.rejects(c.prepare({ resume: true }), match ? /No safe start/ : /original profile/);
+    await assert.rejects(c.prepare({ resume: true, resumePrompt: 'Keep my edits.' }), match ? /No safe start/ : /original profile/);
+    assert.equal(store.state.pendingResumePrompt, match ? 'Keep my edits.' : undefined);
     assert.equal(store.state.monitor?.ordinaryUsageBlocked, match ? true : undefined);
     assert.equal(rpc.calls.some(x => x.method === 'thread/resume'), false);
   }
