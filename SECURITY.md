@@ -68,8 +68,9 @@ Prompts, tool results, file paths and Git status can include sensitive text.
 The controller saves them in `<project>/.soft-landing/`. On first start or
 resume, or when saving a portable checkpoint, it creates
 `.soft-landing/.gitignore` with a `*` rule if absent. It preserves existing
-rules and the root `.gitignore`. Portable checkpoints also carry their own
-ignore rule. Interrupted portable saves can leave hidden temporary folders.
+rules and the root `.gitignore`. New managed and portable records also
+carry their own ignore rule. Interrupted portable saves can leave hidden
+temporary folders.
 
 Before publishing, check for tracked files from the project root.
 

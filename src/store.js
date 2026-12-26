@@ -78,7 +78,7 @@ function readLock(file) {
 
 // First saves from separate MCP clients can race to seed the same rule.
 // Preserve existing rules, including a one-byte '*' from a partial copy.
-function ensurePrivateRules(root) {
+function ensurePrivateRules(root, label = '.soft-landing') {
   const rules = join(root, '.gitignore');
   const seed = '*\n';
   let info = lstatSync(rules, { throwIfNoEntry: false });
@@ -89,7 +89,7 @@ function ensurePrivateRules(root) {
   }
   if (!info.isFile() || info.size === 0 ||
       (info.size <= seed.length && readFileSync(rules, { flag: readFlags }).includes(0))) {
-    throw new Error('Check .soft-landing/.gitignore. It may be incomplete. Use a regular file with * on its own line to exclude new run records from routine Git adds.');
+    throw new Error(`Check ${label}/.gitignore. It may be incomplete. Use a regular file with * on its own line to exclude new run records from routine Git adds.`);
   }
 }
 
@@ -304,12 +304,23 @@ function latestTurnEvent(dir) {
 }
 
 export class RunStore {
+  #prepared = false;
   constructor(cwd, id = randomUUID()) {
     if (typeof id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(id)) throw new Error('Invalid run ID');
     this.cwd = cwd;
     this.id = id;
   }
   get dir() { return directory(join(runsRoot(this.cwd), this.id)); }
+  // User-owned parent rules can allow JSON and log files. Protect each
+  // run at the first write, leaving offline inspection entirely read-only.
+  #writeDir() {
+    const dir = this.dir;
+    if (!this.#prepared) {
+      ensurePrivateRules(dir, '.soft-landing/runs/' + this.id);
+      this.#prepared = true;
+    }
+    return dir;
+  }
   load() {
     const dir = this.dir;
     const recovery = `Inspect checkpoint-*.json and events.jsonl in ${dir} before continuing.`;
@@ -346,11 +357,10 @@ export class RunStore {
   }
   save(state) {
     if (state.id !== undefined && state.id !== this.id) throw new Error(`Saved task does not match run ${this.id}.`);
-    atomicJson(join(this.dir, 'state.json'), { ...state, id: this.id });
+    atomicJson(join(this.#writeDir(), 'state.json'), { ...state, id: this.id });
   }
   event(type, data) {
-    const dir = this.dir;
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const dir = this.#writeDir();
     withJournal(dir, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT, (fd, size) => {
       const at = new Date().toISOString();
       let prefix = '';
@@ -371,7 +381,7 @@ export class RunStore {
   checkpoint(value, state, options) {
     const record = { ...value, at: new Date().toISOString(), actualState: snapshot(state.cwd, value.files, options) };
     const name = `checkpoint-${Date.now()}-${randomUUID().slice(0, 8)}.json`;
-    atomicJson(join(this.dir, name), record);
+    atomicJson(join(this.#writeDir(), name), record);
     const update = { checkpoint: record, checkpointFile: name };
     this.save({ ...state, ...update });
     Object.assign(state, update);

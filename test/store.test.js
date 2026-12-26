@@ -72,9 +72,17 @@ test('managed task locking seeds private ignore rules and never edits existing r
   assert.doesNotMatch(add.stdout, /\.soft-landing/);
   lock.release();
   writeFileSync(privateRules, 'custom rules\n');
-  acquireLock(cwd).release();
+  const second = acquireLock(cwd);
+  const other = new RunStore(cwd);
+  other.event('start', { text: 'private' });
+  other.checkpoint(cp, { cwd });
+  second.release();
   assert.equal(readFileSync(privateRules, 'utf8'), 'custom rules\n');
   assert.equal(readFileSync(projectRules, 'utf8'), 'other.tmp\n');
+  const custom = git('add', '--dry-run', '.');
+  assert.equal(custom.status, 0, custom.stderr);
+  assert.doesNotMatch(custom.stdout, /state\.json|events\.jsonl|checkpoint-.*\.json/);
+  assert.equal(readFileSync(join(other.dir, '.gitignore'), 'utf8'), '*\n');
 });
 
 test('portable records stay out of routine Git adds even with custom parent rules', t => {
@@ -278,8 +286,13 @@ test('a torn journal retains every byte and isolates the next events with one re
   fs.appendFileSync(file, Buffer.from('{"type":"item/completed","data":"€').subarray(0, -1));
   const before = readFileSync(file);
   const reopened = new RunStore(cwd, store.id);
+  const rules = join(store.dir, '.gitignore');
+  const rule = readFileSync(rules);
   const reads = t.mock.method(fs, 'readSync');
-  const wholeFile = t.mock.method(fs, 'readFileSync', () => assert.fail('Read the entire journal'));
+  const wholeFile = t.mock.method(fs, 'readFileSync', path => {
+    assert.equal(path, rules, 'Only the private ignore rule may be read in full');
+    return rule;
+  });
   syncBuiltinESMExports();
   try {
     reopened.event('resume-inspection', { head: null });
