@@ -13,6 +13,7 @@ import { codexEnv } from './profile.js';
 import { RunStore } from './store.js';
 
 const unsafeInput = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/;
+const readlineEdits = new Set(['a', 'b', 'd', 'e', 'f', 'k', 'l', 'n', 'p', 'u', 'w', 'y']);
 
 async function ask(text, { multiline = false } = {}) {
   if (stdin.readableEnded) return null;
@@ -20,18 +21,24 @@ async function ask(text, { multiline = false } = {}) {
   const bracketedPaste = terminal && multiline && process.env.TERM !== 'dumb';
   const rl = createInterface({ input: stdin, output: stdout, terminal, prompt: text, crlfDelay: Infinity });
   const lines = [];
-  let answer, invalid = false, pasting = false;
-  // Readline keeps an unfinished line private for redirected input.
+  let answer, invalid = false, pasting = false, singleKey = false;
   function onData(chunk) {
-    if (answer !== undefined && !/[\r\n]$/.test(chunk)) invalid = true;
+    // A standalone editing shortcut is normal. Reject controls embedded
+    // in a paste even on terminals without paste markers.
+    if (terminal) singleKey = chunk.length === 1;
+    // Readline keeps an unfinished line private for redirected input.
+    else if (answer !== undefined && !/[\r\n]$/.test(chunk)) invalid = true;
   }
   function onKey(_, key) {
     if (key.name === 'paste-start') pasting = true;
     else if (key.name === 'paste-end') pasting = false;
+    else if (!pasting && singleKey && key.ctrl && readlineEdits.has(key.name)) return;
     else if (unsafeInput.test(key.sequence) && (pasting || (key.ctrl && !key.code) || !key.name || key.name === 'undefined')) invalid = true;
   }
-  if (terminal) stdin.on('keypress', onKey);
-  else stdin.on('data', onData);
+  if (terminal) {
+    stdin.prependListener('data', onData);
+    stdin.on('keypress', onKey);
+  } else stdin.on('data', onData);
   rl.on('SIGTSTP', () => rl.close());
   try {
     // Supporting terminals mark pasted text, so a literal dot inside it is safe.

@@ -236,7 +236,7 @@ test('Desktop live check uses the saved profile once and returns without resumin
 const taskPrompt = 'What should Codex do in this project? ';
 const startPrompt = 'Start this task? (y/N): ';
 
-async function startTask(t, { configChoice = () => '', projectChoice = path => path, steps } = {}) {
+async function startTask(t, { configChoice = () => '', projectChoice = path => path, steps, terminal = false } = {}) {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), "Editor's $ menu start ")));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   // A project config would warn immediately if it were implicitly loaded.
@@ -252,6 +252,7 @@ async function startTask(t, { configChoice = () => '', projectChoice = path => p
   const launchMarker = join(cwd, 'fixture-launched');
   const guard = join(cwd, 'fixture.cjs');
   writeFileSync(guard, `
+    if (${terminal}) process.stdin.isTTY = process.stdout.isTTY = true;
     const assert = require('node:assert/strict');
     const child = require('node:child_process');
     const spawn = child.spawn;
@@ -288,6 +289,36 @@ test('Desktop start with a blank config uses defaults even when a project config
   assert.equal(Object.hasOwn(runs[0].config, 'weekdayThresholds'), false);
   assert.deepEqual(runs[0].warnings, []);
 });
+
+test('Desktop readline edits keep the corrected task, including its final constraints', async t => {
+  const { stderr, runs } = await startTask(t, { terminal: true, steps: [
+    [taskPrompt, Buffer.from('Discard this')],
+    ['Discard this', Buffer.from('\x15')], // Ctrl+U redraws the empty prompt.
+    [taskPrompt, Buffer.from('Do not delete')],
+    ['Do not delete', Buffer.from('\x17')], // Ctrl+W removes one word.
+    ['Do not ', 'edit any files.\nCheck\tthe draft.\n.'],
+    [configPrompt, ''], [startPrompt, 'y'],
+  ] });
+  assert.equal(stderr, '');
+  assert.equal(runs[0].goal, 'Do not edit any files.\nCheck\tthe draft.');
+});
+
+for (const [label, terminal, input] of [
+  ['bracketed paste', true, [
+    [taskPrompt, Buffer.from('\x1b[200~Do not edit')],
+    ['Do not edit', Buffer.from('\x15')],
+    [taskPrompt, 'Edit\x1b[201~\n.'],
+  ]],
+  ['unmarked paste', true, [[taskPrompt, 'Do not edit\x15Edit\n.']]],
+  ['redirected input', false, [[taskPrompt, 'Do not edit\x15Edit\n.']]],
+]) {
+  test('Desktop start rejects editing controls in ' + label, async t => {
+    const { stderr, launched, runs } = await startTask(t, { terminal, steps: input });
+    assert.match(stderr, /Unexpected input/);
+    assert.equal(launched, false);
+    assert.deepEqual(runs, []);
+  });
+}
 
 test('Desktop start previews and sends all pasted lines, including constraints and blank lines', async t => {
   const task = '--review the draft\n\n  Compare versions\tA and B\nDo not change any files.';
