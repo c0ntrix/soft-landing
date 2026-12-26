@@ -235,15 +235,21 @@ export class Controller extends EventEmitter {
       this.creatingThread = true;
       try {
         session = await this.rpc.request('thread/start', { ...options, ephemeral: false });
-        if (this.finished) throw this.cancelled || new Error(this.state.error || 'Controller stopped');
         if (typeof session?.thread?.id !== 'string' || !session.thread.id.trim()) {
           throw new Error('Codex did not return a thread ID. Inspect Codex history before starting a new run.');
         }
         this.state.threadId = session.thread.id; this.state.model = session.model;
+        // A disconnect can run between receipt and this continuation.
+        // Save the confirmed identity without starting any work.
+        if (this.finished) {
+          this.state.status = 'needs-attention';
+          this.persist();
+          throw this.cancelled || new Error(this.state.error || 'Controller stopped');
+        }
       } catch (error) {
         // Explicit JSON-RPC rejections can be corrected on manual resume.
         // Timeouts or transport loss still require inspection first.
-        if (!this.finished && rejected(error)) {
+        if (!this.state.threadId && rejected(error)) {
           this.state.status = 'created'; this.state.error = error.message; this.persist();
         }
         throw error;
@@ -325,13 +331,13 @@ export class Controller extends EventEmitter {
       this.earlyEvents = [];
       this.turnRequested = true;
       const { turn } = await this.rpc.request('turn/start', params);
-      if (!this.finished) this.activateTurn(turn?.id, previous);
+      this.activateTurn(turn?.id, previous);
     } catch (error) {
       // A definite rejection did not create a turn. Keep the last actual
       // turn's evidence available for manual retry.
       const refused = rejected(error) && !this.state.turnId;
       if (refused) Object.assign(this.state, previous);
-      this.fail(error, { saveAfterFinish: refused });
+      this.fail(error, { saveAfterFinish: refused || Boolean(this.state.turnId) });
     }
     await completion;
     await this.queue;
@@ -367,8 +373,14 @@ export class Controller extends EventEmitter {
     }
     this.previousTurns = null;
     this.state.turnId = id;
-    this.state.status = 'running';
     confirmTurn(this.state, previous);
+    if (this.finished) {
+      // Keep the failure and provisional actions. This ID lets the next
+      // resume inspect exactly the interrupted turn, even in a long thread.
+      this.persist();
+      return;
+    }
+    this.state.status = 'running';
     this.state.needsAttention = this.unsupportedRequest ?? null;
     const early = this.earlyEvents;
     // Drop provisional observations from other turns. Keep matching actions

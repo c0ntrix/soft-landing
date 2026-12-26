@@ -1299,6 +1299,51 @@ test('a budget escalation during turn startup supersedes the queued warning for 
   await running;
 });
 
+test('a disconnect after a thread receipt preserves the decision to resume or create', async t => {
+  for (const accepted of [true, false]) {
+    const { c, rpc, store } = create();
+    t.after(() => c.close());
+    const start = holdRequest(rpc, 'thread/start');
+    const preparing = c.prepare({ goal: 'Verify the draft' });
+    await start.started;
+    if (accepted) start.reply({ thread: { id: 'existing' } });
+    else start.reject(Object.assign(new Error('rejected'), { code: -32000 }));
+    rpc.emit('disconnect', new Error('lost connection'));
+    await assert.rejects(preparing, /lost connection|rejected/);
+    assert.equal(store.state.threadId, accepted ? 'existing' : null);
+    assert.equal(store.state.status, accepted ? 'needs-attention' : 'created');
+    assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false);
+    const next = new FakeRpc();
+    const resumed = reopen(t, c, next);
+    if (accepted) {
+      const request = holdRequest(next, 'thread/resume');
+      request.reply({ thread: { id: 'existing', status: { type: 'idle' }, turns: [] } });
+    }
+    await resumed.prepare({ resume: true });
+    assert.deepEqual(next.calls.filter(x => x.method.startsWith('thread/')).map(x => x.method),
+      [accepted ? 'thread/resume' : 'thread/start']);
+  }
+});
+
+test('a received turn ID survives a disconnect before the controller resumes work', async t => {
+  const { c, rpc, store } = create();
+  t.after(() => c.close());
+  await c.prepare({ goal: 'Review the draft' });
+  const start = holdRequest(rpc, 'turn/start');
+  const running = c.run({ resumePrompt: 'Keep my edits.' });
+  await start.started;
+  start.reply({ turn: { id: 'confirmed' } });
+  rpc.emit('disconnect', new Error('lost connection'));
+  await running;
+  assert.equal(store.state.status, 'needs-attention');
+  assert.equal(store.state.error, 'lost connection');
+  assert.equal(store.state.turnId, 'confirmed');
+  assert.equal(store.state.startPending, undefined);
+  assert.equal(store.state.priorGuidance, 'Keep my edits.');
+  assert.equal(store.state.unconfirmedResumePrompt, undefined);
+  assert.equal(rpc.calls.some(x => x.method === 'turn/steer'), false);
+});
+
 test('manual retry is available only for an explicitly rejected thread creation', async t => {
   for (const uncertain of [false, true]) {
     const { c, rpc, store } = create();
