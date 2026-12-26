@@ -51,6 +51,7 @@ export class AppServer extends EventEmitter {
       if (this.child.stdout.readableEnded && (this.child.exitCode !== null || this.child.signalCode !== null)) disconnected();
       else this.disconnectTimer ??= setTimeout(disconnected, 250);
     };
+    this.child.stdout.on('end', ending);
     this.child.stdout.on('close', ending);
     this.child.on('exit', ending);
   }

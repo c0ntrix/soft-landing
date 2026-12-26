@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline';
 import { spawn } from 'node:child_process';
+import { closeSync } from 'node:fs';
 const lines = createInterface({ input: process.stdin });
 lines.on('line', line => {
   const m = JSON.parse(line);
@@ -21,7 +22,8 @@ lines.on('line', line => {
     }).unref();
     process.exit(18);
   }
-  if (m.method === 'stdout-end') process.stdout.end();
+  // Ending Node's process.stdout stream need not close the OS handle on Windows.
+  if (m.method === 'stdout-end') closeSync(1);
   if (m.method === 'ignore-term') {
     process.on('SIGTERM', () => {});
     setInterval(() => {}, 60000);
