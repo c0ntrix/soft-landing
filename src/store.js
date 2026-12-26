@@ -109,12 +109,20 @@ function outsideWorkspace(cwd, path) {
   return rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel);
 }
 
+function checkpointPath(cwd, file) {
+  // POSIX resolves links before '..', including inside a link's own target.
+  // Preserve the original spelling until the native filesystem lookup.
+  if (process.platform === 'win32') return resolve(cwd, file);
+  return isAbsolute(file) ? file : cwd + sep + file;
+}
+
 function fileFingerprint(cwd, path) {
   if (outsideWorkspace(cwd, path)) return 'outside workspace; inspect manually';
   try {
-    const actualPath = realpathSync(path);
+    const actualPath = realpathSync.native(path);
     if (outsideWorkspace(cwd, actualPath)) return 'symlink outside workspace; inspect manually';
-    const stat = statSync(actualPath);
+    // macOS realpath can drop an invalid trailing slash on a regular file.
+    const stat = statSync(path);
     if (!stat.isFile() || stat.size > maxCheckpointFileBytes) return 'directory or >5 MB; inspect manually';
     const file = readFileSync(actualPath, { flag: readFlags });
     if (file.length > maxCheckpointFileBytes) return 'directory or >5 MB; inspect manually';
@@ -133,7 +141,7 @@ function missingInsideWorkspace(cwd, path) {
       if (error.code === 'ENOENT') continue;
       return false;
     }
-    try { return !outsideWorkspace(cwd, realpathSync(ancestor)); }
+    try { return !outsideWorkspace(cwd, realpathSync.native(ancestor)); }
     catch { return false; }
   }
   return true;
@@ -141,7 +149,7 @@ function missingInsideWorkspace(cwd, path) {
 
 export function inspectCheckpointFiles(cwd, checkpoint) {
   if (!Array.isArray(checkpoint?.files)) return null;
-  cwd = realpathSync(cwd);
+  cwd = realpathSync.native(cwd);
   const saved = checkpoint.actualState?.files;
   return checkpoint.files.map((file, index) => {
     const unchecked = reason => ({ file, status: 'unchecked', reason });
@@ -150,7 +158,7 @@ export function inspectCheckpointFiles(cwd, checkpoint) {
     if (typeof previous?.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(previous.sha256)) {
       return unchecked('no saved fingerprint');
     }
-    const path = resolve(cwd, file);
+    const path = checkpointPath(cwd, file);
     const current = fileFingerprint(cwd, path);
     if (current === 'missing' && missingInsideWorkspace(cwd, path)) return { file, status: 'missing' };
     if (typeof current === 'string') {
@@ -182,9 +190,11 @@ function gitSnapshot(cwd) {
   if (probe.error?.code === 'ENOBUFS') {
     const text = probe.stdout?.subarray(0, maxGitStatusBytes).toString() || '';
     git = text.slice(0, text.lastIndexOf('\n') + 1) + '[Git status truncated. Inspect the full git status before continuing.]';
-  } else {
-    git = probe.status === 0 ? probe.stdout.toString() : 'unavailable (not a Git worktree or git failed)';
-  }
+  } else if (probe.status === 0 && !probe.error) {
+    git = probe.stdout.toString();
+    // Git can exit successfully after skipping unreadable directories.
+    if (probe.stderr?.length) git += '[Git status may be incomplete. Check Git warnings before continuing.]';
+  } else git = 'unavailable (not a Git worktree or git failed)';
   const timeout = Math.floor(deadline - performance.now());
   const head = timeout > 0 && spawnSync('git', ['rev-parse', 'HEAD'], { ...options, timeout, encoding: 'utf8', maxBuffer: 1024 });
   if (!head || head.error?.code === 'ETIMEDOUT') {
@@ -197,10 +207,10 @@ function gitSnapshot(cwd) {
 export function snapshot(cwd, files = []) {
   // macOS /var and user-selected symlink paths may alias the real workspace.
   // Compare canonical roots so an in-project file is not rejected as outside.
-  cwd = realpathSync(cwd);
+  cwd = realpathSync.native(cwd);
   const result = { at: new Date().toISOString(), ...gitSnapshot(cwd) };
   result.files = Object.fromEntries(files.slice(0, maxCheckpointFiles).map(file =>
-    [file, fileFingerprint(cwd, resolve(cwd, file))]));
+    [file, fileFingerprint(cwd, checkpointPath(cwd, file))]));
   return result;
 }
 

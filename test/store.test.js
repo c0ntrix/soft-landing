@@ -63,6 +63,20 @@ test('large git snapshots end after a complete path and flag truncation for resu
   assert.ok(Buffer.byteLength(git) < 17 * 1024);
 });
 
+test('a successful Git status with warnings cannot look clean or expose raw diagnostics', t => {
+  const cwd = workspace(t);
+  const probe = t.mock.method(childProcess, 'spawnSync', (_, args) => args.includes('status')
+    ? { status: 0, stdout: Buffer.alloc(0), stderr: Buffer.from('warning: could not open directory private/') }
+    : { status: 0, stdout: 'abc123\n' });
+  syncBuiltinESMExports();
+  try {
+    const { git, head } = snapshot(cwd);
+    assert.match(git, /Git status.*incomplete/);
+    assert.doesNotMatch(git, /private/);
+    assert.equal(head, 'abc123');
+  } finally { probe.mock.restore(); syncBuiltinESMExports(); }
+});
+
 test('Git probes share a deadline and timeouts preserve file fingerprints and completed observations', t => {
   const cwd = workspace(t);
   writeFileSync(join(cwd, 'file.txt'), 'saved');
@@ -346,6 +360,28 @@ test('stale lock can be explicitly removed; run path traversal refused', () => {
 });
 test('checkpoints do not read outside paths', () => {
   assert.equal(snapshot(process.cwd(), ['../outside.txt']).files['../outside.txt'], 'outside workspace; inspect manually');
+});
+
+test('checkpoint paths follow POSIX symlinks before evaluating parent segments', { skip: process.platform === 'win32' }, t => {
+  const cwd = workspace(t), outside = workspace(t);
+  mkdirSync(join(cwd, 'src', 'bin'), { recursive: true });
+  mkdirSync(join(outside, 'bin'));
+  writeFileSync(join(cwd, 'draft'), 'unrelated');
+  writeFileSync(join(cwd, 'src', 'draft'), 'original');
+  writeFileSync(join(outside, 'draft'), 'external');
+  symlinkSync('src/bin', join(cwd, 'bin'));
+  symlinkSync('bin/../draft', join(cwd, 'link'));
+  symlinkSync(join(outside, 'bin'), join(cwd, 'external'));
+  symlinkSync('external/../draft', join(cwd, 'outside-link'));
+  const files = ['bin/../draft', 'link', 'outside-link', 'draft/'];
+  const actualState = snapshot(cwd, files);
+  assert.equal(actualState.files['outside-link'], 'symlink outside workspace; inspect manually');
+  assert.equal(actualState.files['draft/'], 'unreadable');
+  writeFileSync(join(cwd, 'src', 'draft'), 'revised');
+  assert.deepEqual(compareCheckpointFiles(cwd, { files, actualState }), [
+    'changed "bin/../draft"', 'changed "link"',
+    'unchecked "outside-link" (no saved fingerprint)', 'unchecked "draft/" (no saved fingerprint)',
+  ]);
 });
 
 test('workspace aliases preserve file hashes while links escaping the workspace remain excluded', () => {

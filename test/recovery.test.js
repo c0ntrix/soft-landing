@@ -61,9 +61,25 @@ test('file and remote tool identities survive recovery without embedding the pat
   }
 });
 
+test('new tool types remain uncertain after a crash while context markers leave the checkpoint intact', () => {
+  const state = { lastTurnId: 'old', tools: {}, toolActivitySinceCheckpoint: false };
+  const context = ['agentMessage', 'hookPrompt', 'contextCompaction', 'enteredReviewMode', 'functionCallOutput']
+    .map(type => ({ id: 'action', type }));
+  for (const item of context) assert.equal(observeTool(state, item), undefined);
+  assert.equal(state.toolActivitySinceCheckpoint, false);
+  const reads = ['imageView', 'webSearch', 'sleep'].map(type => ({ id: type, type }));
+  const future = { type: 'futureAction', id: 'action', arguments: { secret: 'private' } };
+  const records = recoverActions(state, [{ id: 'old', items: [...context, ...reads, future] }]);
+  assert.deepEqual(records, [{ turnId: 'old', items: ['action'] }]);
+  assert.equal(state.tools.action.status, 'outcome-unknown');
+  assert.equal(state.tools.action.type, 'futureAction');
+  assert.equal(state.toolActivitySinceCheckpoint, true);
+  assert.doesNotMatch(continuationPrompt(state), /private/);
+});
+
 test('missing or partial history cannot confirm all interrupted actions were recovered', () => {
   for (const turns of [[], [{ id: 'other', items: [] }], [{ id: 'old', itemsView: 'notLoaded', items: [] }],
-    [{ id: 'old', itemsView: 'summary', items: [] }]]) {
+    [{ id: 'old', itemsView: 'summary', items: [] }], [{ id: 'old', items: [null] }]]) {
     const state = { id: 'run', tools: {}, historyIncomplete: true, lastTurnId: 'old' };
     recoverActions(state, turns);
     assert.match(continuationPrompt(state), /history for the interrupted turn is incomplete/);

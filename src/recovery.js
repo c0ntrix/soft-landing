@@ -61,8 +61,15 @@ function actionTarget(item) {
   if (item.type === 'imageGeneration') return item.savedPath;
 }
 
+// Messages and lifecycle markers are context, even when they share an ID
+// with an action. Treat unfamiliar tools conservatively in both streams.
+const contextItems = new Set(['agentMessage', 'userMessage', 'plan', 'reasoning', 'hookPrompt',
+  'functionCallOutput', 'subAgentActivity', 'enteredReviewMode', 'exitedReviewMode', 'contextCompaction']);
+const readOnlyTools = new Set(['imageView', 'webSearch', 'sleep']);
+const isTool = item => item && !contextItems.has(item.type);
+
 export function observeTool(state, item) {
-  if (!item || ['agentMessage', 'userMessage', 'plan', 'reasoning'].includes(item.type)) return;
+  if (!isTool(item)) return;
   state.toolActivitySinceCheckpoint = true;
   if (typeof item.id !== 'string' || !item.id) throw new Error('Codex reported a tool without an ID. Verify its outcome before resuming.');
   const previous = Object.hasOwn(state.tools, item.id) ? state.tools[item.id] : undefined;
@@ -102,7 +109,9 @@ export function recoverActions(state, turns = []) {
     if (full) missing.delete(turn.id);
     else if (turn.id === state.turnId && ['interrupted', 'failed'].includes(turn.status)) missing.add(turn.id);
     for (const item of Array.isArray(turn.items) ? turn.items : []) {
-      if (!['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall', 'imageGeneration'].includes(item?.type)) continue;
+      if (!item?.type) { missing.add(turn.id); continue; }
+      // A missed view, search or wait has no lasting effect to verify.
+      if (!isTool(item) || readOnlyTools.has(item.type)) continue;
       if (typeof item.id !== 'string' || !item.id) { missing.add(turn.id); continue; }
       if (Object.hasOwn(state.tools, item.id)) continue;
       // Even a completed history entry is not proof of the external outcome.
