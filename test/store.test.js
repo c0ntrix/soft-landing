@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs, { mkdtempSync, mkdirSync, symlinkSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
-import { devNull, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RunStore, acquireLock, unlock, atomicJson, snapshot, parseCheckpoints, compareCheckpointFiles } from '../src/store.js';
 import { listRuns } from '../src/runs.js';
@@ -16,7 +16,11 @@ function workspace(t) {
 }
 
 function gitFixture(t, cwd) {
-  const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull };
+  // Git for Windows cannot read Node's device path for the null device.
+  const env = {
+    PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
+    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(cwd, 'absent.gitconfig'),
+  };
   const git = (...args) => spawnSync('git', args, { cwd, env, windowsHide: true, encoding: 'utf8', timeout: 10000 });
   const init = git('init', '--quiet', '--template=');
   if (init.error?.code === 'ENOENT') { t.skip('Git unavailable'); return; }
