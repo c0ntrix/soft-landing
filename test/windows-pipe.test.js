@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { checkpointTools } from '#app/portable.js';
+
+const windowsOnly = { skip: process.platform !== 'win32' };
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), "Soft Landing [test] $work O'Brien 東京 "));
+  t.after(() => rmSync(root, { force: true, recursive: true, maxRetries: 3 }));
+  for (const name of ['soft-landing.ps1', 'src/cli.js', 'package.json',
+    'skills/soft-landing/app/src', 'skills/soft-landing/app/package.json']) {
+    cpSync(new URL('../' + name, import.meta.url), join(root, name), { recursive: true });
+  }
+  const script = join(root, 'soft-landing.ps1');
+  const project = join(root, 'Dossier & résumé');
+  mkdirSync(project);
+  const notes = { goal: "Review $draft in 東京 🪂", files: ['Résumé 中文.md'], nextStep: "Check O'Brien’s edits" };
+  writeFileSync(join(project, notes.files[0]), 'Draft');
+  const shell = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+  const env = {
+    SystemRoot: process.env.SystemRoot, PATH: dirname(process.execPath), PATHEXT: '.EXE',
+    PSModulePath: join(dirname(shell), 'Modules'), HOME: root, USERPROFILE: root,
+    TMP: root, TEMP: root, APPDATA: root, LOCALAPPDATA: root, CODEX_BIN: join(root, 'absent.exe'),
+    TEST_SCRIPT: script, TEST_PROJECT: project, TEST_NOTES: join(root, 'notes.json'),
+  };
+  function run(args, input, expected = 0) {
+    const result = spawnSync(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', ...args], {
+      cwd: root, env, input, encoding: 'utf8', windowsHide: true, timeout: 15000,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, expected, result.stderr);
+    return result;
+  }
+  function checkSave(output) {
+    const { id, uncheckedCount } = JSON.parse(output);
+    assert.equal(uncheckedCount, 0);
+    // Read through the offline API so console output encoding cannot mask a bad save.
+    const review = JSON.parse(checkpointTools(project).call('review_checkpoint', { id }));
+    assert.equal(review.checkpoint.goal, notes.goal);
+    assert.equal(review.checkpoint.nextStep, notes.nextStep);
+    assert.deepEqual(review.files, [{ file: notes.files[0], status: 'unchanged' }]);
+  }
+  return { run, script, project, notes, file: env.TEST_NOTES, checkSave };
+}
+
+test('Windows PowerShell forwards piped text in UTF-8 without changing the caller encoding', windowsOnly, t => {
+  const { run, notes, file, checkSave } = fixture(t);
+  // Keep the command ASCII and decode the fixture explicitly, independent of the console code page.
+  const command = ['-Command', `
+    $OutputEncoding = [Text.Encoding]::ASCII
+    [IO.File]::ReadAllText($env:TEST_NOTES, [Text.Encoding]::UTF8) | & $env:TEST_SCRIPT save --json --cwd $env:TEST_PROJECT
+    $code = $LASTEXITCODE
+    if ($OutputEncoding.CodePage -ne 20127) { exit 99 }
+    exit $code`];
+  writeFileSync(file, JSON.stringify(notes, null, 2));
+  checkSave(run(command).stdout);
+  writeFileSync(file, 'invalid');
+  assert.match(run(command, '', 1).stderr, /JSON object/);
+});
+
+test('Windows PowerShell leaves raw stdin and the CLI exit code intact without a pipeline', windowsOnly, t => {
+  const { run, notes, script, project, checkSave } = fixture(t);
+  checkSave(run(['-File', script, 'save', '--json', '--cwd', project], JSON.stringify(notes)).stdout);
+  const result = run(['-File', script, 'doctor', '--json'], '', 2);
+  assert.equal(JSON.parse(result.stdout).ok, false);
+});
