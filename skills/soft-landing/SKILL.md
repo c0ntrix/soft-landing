@@ -64,7 +64,7 @@ Use `review --run ID` for a `portable-` ID. With no ID, use `review`
 for a single portable save or `review --latest` only if the user
 requested the newest. One call returns the notes and live file checks.
 If the choice is unclear, use `status --list` for IDs, dates and statuses,
-then ask the user. Never silently substitute an older checkpoint.
+then ask the user. Never silently substitute an older save.
 
 For managed tasks, use `status --run ID --summary` and
 `status --run ID --files`. Avoid unscoped `status` and raw state.
@@ -73,7 +73,7 @@ uncertain effects before repeating any action. Other files may have
 changed too. Report missing, unchecked or outdated evidence.
 
 For a review, describe changes and the first thing to verify, then stop.
-When asked to continue a `portable-` checkpoint, work here under the
+When asked to continue a `portable-` save, work here under the
 current instructions. Never pass a portable ID to `resume` or `limits`.
 
 ## Codex only

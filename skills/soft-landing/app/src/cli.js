@@ -21,42 +21,49 @@ import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns, taskHead
 import { agentText, liveQuota, plain, quotaNotice, statusLabel, statusRow, taskResult } from './terminal.js';
 
 const help = `Soft Landing ${version}
+With the skill, add this to your prompt
+  Use Soft Landing. Save my place at each milestone.
+  For automatic quota checks, see github.com/c0ntrix/soft-landing#install
+
 Usage:
   Installed from a ZIP? Replace --help with a command below.
-  From a source checkout, run node src/cli.js followed by a command.
+  From source, run node src/cli.js followed by a command.
+  Select a project with --cwd DIRECTORY. Defaults to the current folder.
 
+Save and review offline
+  save [--cwd DIRECTORY] [--json]
+  review [--run ID | --latest] [--cwd DIRECTORY]
+  status --list
+  status [--run ID] [--json]
+  status --run ID --summary
+  status --run ID --files
+
+  Pass one UTF-8 JSON object to save on stdin. Include goal and nextStep.
+  Optional lists are completed, open, tests, uncertain and files.
+  Omit secrets. Project MCP clients can read portable saves.
+  Review returns notes and file checks as JSON. Pick an ID with status --list.
+
+Codex quota and separate supervised tasks
   doctor [--json]
   limits [--plugin | --thresholds WARN/PAUSE | --config FILE | --run ID]
   start --prompt "TASK" [--thresholds WARN/PAUSE | --config FILE]
   start --prompt-file FILE [--thresholds WARN/PAUSE | --config FILE]
-  save [--cwd DIRECTORY] [--json]
-  review [--run ID | --latest] [--cwd DIRECTORY]
-  status [--run ID] [--json]
-  status --list
-  status --run ID --summary
-  status --run ID --files
-  status --run ID --share-preview
-  mcp --cwd DIRECTORY [--share REFERENCE]
-  claude [--thresholds WARN/PAUSE] [--resume UUID]
   resume --run ID [--prompt "GUIDANCE" | --prompt-file FILE] [--config FILE]
   unlock
 
-By default, warn at ${defaults.warningRemaining}% remaining and request a pause at ${defaults.handoffRemaining}%.
-Use --thresholds 30/15 to warn at 30% and request a pause at 15%.
-Use limits --plugin to check quota with your Codex plugin thresholds.
-Use --cwd DIRECTORY to select a project. The current folder is the default except for mcp.
-The save command reads one UTF-8 JSON object from stdin and stores a portable checkpoint offline.
-Include goal and nextStep strings. Optional lists are completed, open, tests, uncertain and files.
-Omit secrets. MCP clients connected to this project can read all its portable checkpoints.
-The review command prints one portable checkpoint and current file checks as JSON. It works offline.
-With several portable checkpoints, choose an ID from status --list or use --latest for the newest.
-Use --share-preview to review one managed checkpoint offline before sharing it.
-The experimental claude command opens an interactive POSIX session. Quota appears only when reported.
-Status works offline. Use status --list for IDs, dates and statuses without task text.
-Use --version to check your installation.
-Start and resume need Codex signed in with ChatGPT.
-For managed Codex tasks, press Ctrl+C once to request a checkpoint and pause, twice to interrupt.
-Only tasks started through Soft Landing are managed. Resume is manual.`;
+  Sign in to Codex with ChatGPT. Use limits --plugin to preview your policy.
+  Defaults warn at ${defaults.warningRemaining}% left and request a pause at ${defaults.handoffRemaining}%. Try --thresholds 30/15.
+  Press Ctrl+C once to request a save and pause, twice to interrupt.
+  Resume is manual and only works for supervised Codex tasks.
+
+Other integrations
+  status --run ID --share-preview
+  mcp --cwd DIRECTORY [--share REFERENCE]
+  claude [--thresholds WARN/PAUSE] [--resume UUID]
+
+  MCP requires --cwd. Use --share-preview before sharing supervised work.
+  The experimental claude command launches an interactive POSIX session.
+  Use --version to check your installation.`;
 
 const string = { type: 'string' };
 const flag = { type: 'boolean' };

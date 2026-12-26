@@ -114,9 +114,9 @@ test('Desktop menu previews a paused example offline without opening a project o
   assert.match(stdout, /6  View a paused example \(offline\)/);
   assert.match(stdout, /Simulated pause · 10% quota left/);
   const [first, example] = stdout.split('Choose: ');
-  assert.match(first, /With the skill in your current chat\n    Soft Landing, save my place\.\n    Soft Landing, review my last save\./);
+  assert.match(first, /With the skill in your current chat\n    Use Soft Landing\.\n    Save my place at each milestone\./);
   assert.doesNotMatch(first, /INSTALL\./);
-  assert.match(first, /3  Start a new monitored Codex task\n  4  Review saves or resume Codex tasks/);
+  assert.match(first, /3  Start a separate Codex task\n  4  Review saves or resume Codex tasks/);
   assert.match(first, /7  Set up MCP \(Claude Code, OpenCode\)/);
   assert.match(first, /Try 6 offline\. No sign-in needed/);
   const end = 'Enter to return: ';
@@ -498,7 +498,8 @@ test('Desktop start checks the installed profile before task entry and accepts a
   const installer = process.platform === 'win32' ? 'INSTALL.cmd' : 'INSTALL.command';
   for (const screen of [first, empty.slice(empty.indexOf('No tasks'))]) {
     assert.ok(screen.includes(installer + ' adds the Codex skill.'), screen);
-    assert.match(screen, /Soft Landing, save my place\./);
+    if (screen === first) assert.match(screen, /Use Soft Landing\.\n    Save my place at each milestone\./);
+    else assert.match(screen, /Soft Landing, save my place\./);
     assert.ok(screen.trimStart().split('\n').length <= 16, screen);
     for (const line of (screen + 'Choose: ').split('\n')) assert.ok(line.length < 40, line);
   }

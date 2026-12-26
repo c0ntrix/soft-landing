@@ -124,6 +124,9 @@ test('CLI version and help use the package version without starting Codex', t =>
   assert.ok(help.startsWith('Soft Landing ' + version + '\n'));
   assert.match(help, /replace --help with a command/i);
   assert.match(help, /node src\/cli\.js/);
+  assert.match(help, /Use Soft Landing\. Save my place at each milestone\./);
+  assert.ok(help.indexOf('  save [') < help.indexOf('  start --prompt'));
+  assert.doesNotMatch(help, /checkpoint/i);
   assert.match(help, /--thresholds 30\/15/);
   assert.match(help, /\n  status --run ID --files/);
 });

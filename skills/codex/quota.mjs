@@ -60,7 +60,7 @@ function notice(event, level, window) {
       hookEventName: event,
       additionalContext: summary + ' For this turn only. ' + action +
         ' Only if there is project progress to preserve and local writes are allowed, use the Soft Landing skill ' +
-        'to save one concise checkpoint. Skip an unchanged save. Keep secrets out. Report the ID only on success. ' +
+        'to save progress once. Skip an unchanged save. Keep secrets out. Report the ID only on success. ' +
         'If a save is denied, fails or is unconfirmed, summarize progress, uncertain actions and the next step here. ' +
         'Do not retry blindly or start a separate task.' +
         (critical ? ' Do no further project work this turn.' : ''),

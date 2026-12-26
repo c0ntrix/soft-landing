@@ -181,10 +181,12 @@ async function chooseTask(runs) {
 const portableZip = existsSync(new URL('../runtime/portable.txt', import.meta.url));
 const installer = process.platform === 'win32' ? 'INSTALL.cmd' : 'INSTALL.command';
 
-function showChatHelp({ review = false } = {}) {
+function showChatHelp({ firstPrompt = false } = {}) {
   console.log('  With the skill in your current chat');
-  console.log('    Soft Landing, save my place.');
-  if (review) console.log('    Soft Landing, review my last save.');
+  if (firstPrompt) {
+    console.log('    Use Soft Landing.');
+    console.log('    Save my place at each milestone.');
+  } else console.log('    Soft Landing, save my place.');
   if (portableZip) console.log(`  ${installer} adds the Codex skill.`);
 }
 
@@ -313,7 +315,7 @@ async function openClaude() {
 
 const options = [
   '1  Check setup (Codex)', '2  Show live quota (defaults)', '',
-  '3  Start a new monitored Codex task', '4  Review saves or resume Codex tasks', '',
+  '3  Start a separate Codex task', '4  Review saves or resume Codex tasks', '',
   '5  Sign in with ChatGPT', '6  View a paused example (offline)',
   '7  Set up MCP (Claude Code, OpenCode)',
   ...(process.platform !== 'win32' ? ['8  Run Claude Code (quota preview)'] : []),
@@ -321,7 +323,7 @@ const options = [
 ];
 const menu = options.map(line => line && '  ' + highlight(line[0], ['bold', 'cyan']) + line.slice(1));
 console.log(`\n  ${highlight('SOFT LANDING')}   ${version}`);
-showChatHelp({ review: true });
+showChatHelp({ firstPrompt: true });
 console.log('  Try 6 offline. No sign-in needed.');
 while (true) {
   // Keep the last result or session ID visible when menu lines wrap or space is short.
