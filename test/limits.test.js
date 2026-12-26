@@ -354,6 +354,32 @@ test('an update with usage alone cannot hide five-hour thresholds in the full re
   assert.equal(result.windows[0].resetsAt, resetsAt);
 });
 
+test('a delayed expired window cannot give inherited durations priority over the full reply', () => {
+  const end = monday / 1000, current = end + 3600;
+  for (const slot of ['primary', 'secondary']) {
+    const data = (usedPercent, resetsAt, windowDurationMins) => ({ rateLimits: { [slot]: { usedPercent, resetsAt, windowDurationMins } } });
+    for (const [prior, reply] of [[10080, 300], [300, 10080]]) {
+      for (const explicit of [false, true]) {
+        const undated = explicit ? data(76, null, prior) : data(76);
+        const expired = data(2, end - 1, explicit ? reply : prior);
+        for (const events of [[undated, data(2, end - 1)], [undated, expired], [expired, undated], [undated, expired, data(5, current)]]) {
+          const m = make(berlin({ mon: stricter })), updates = new Map();
+          m.ingest(data(10, null, prior), monday - 1, true);
+          events.forEach((event, i) => m.ingest(event, monday + i, false, updates));
+          const result = m.ingest(data(75, current, reply), monday + 3, true, updates);
+          const expected = explicit ? prior : reply;
+          assert.equal(result.windows[0].usedPercent, 76);
+          assert.equal(result.windows[0].resetsAt, current);
+          assert.equal(result.windows[0].windowDurationMins, expected);
+          assert.equal(result.windows[0].profiled, expected === 300);
+          assert.equal(result.windows[0].severity, expected === 300 ? 'handoff' : null);
+          assert.equal(result.canStart, expected !== 300);
+        }
+      }
+    }
+  }
+});
+
 test('only an explicit 300-minute duration gets the override, in either slot', () => {
   const resetsAt = monday / 1000 + 1000;
   for (const short of ['primary', 'secondary']) {

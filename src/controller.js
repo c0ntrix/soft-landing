@@ -50,7 +50,7 @@ export class Controller extends EventEmitter {
   persist() {
     // A disconnect can finish the controller before the pending quota
     // request rejects. Preserve an early denial once login is verified.
-    if (this.readUpdates && containsDenial(this.initialUpdates)) this.monitor.ordinaryUsageBlocked = true;
+    if (this.readUpdates && containsDenial(this.initialUpdates)) this.monitor.recordDenial();
     this.state.updatedAt = new Date().toISOString();
     this.state.monitor = this.monitor.saved();
     this.store.save(this.state);
@@ -98,7 +98,7 @@ export class Controller extends EventEmitter {
       this.initialUpdates = null;
       // Check the whole verified batch before replay. A billing change can
       // stop processing before we reach a denial later in the same batch.
-      if (data?.ordinaryUsageAllowed === false || containsDenial(early)) this.monitor.ordinaryUsageBlocked = true;
+      if (data?.ordinaryUsageAllowed === false || containsDenial(early)) this.monitor.recordDenial();
       if (this.finished) { this.persist(); return; }
       const received = this.now();
       for (const { message, at, updates } of early || []) this.onNotification(message, at, updates);
@@ -416,7 +416,7 @@ export class Controller extends EventEmitter {
       // it for the next start without steering a turn that already ended.
       if (!this.initialUpdates && method === 'account/rateLimits/updated' &&
           p?.ordinaryUsageAllowed === false && !this.monitor.ordinaryUsageBlocked) {
-        this.monitor.ordinaryUsageBlocked = true;
+        this.monitor.recordDenial(this.readUpdates);
         this.persist();
       }
       return;
