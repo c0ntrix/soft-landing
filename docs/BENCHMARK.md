@@ -22,6 +22,9 @@ new random receipt. We counted all five attempts.
 All five runs read both values back, wrote the correct verification file
 and saved a new checkpoint. The test compared file contents, modification
 times and inode numbers to check that the receipt and edit stayed intact.
+We also checked the creation time of each verification file against the
+journal. In every run, it came after the successful read of both values.
+The current script includes that extra check.
 
 | Trial | Write to observed disconnect¹ | Receipts after resume | Edit preserved |
 | --- | ---: | ---: | --- |

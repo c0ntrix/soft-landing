@@ -133,7 +133,13 @@ setTimeout(() => {}, 6000);\n`); // Bounded wait, no further effects if the help
     const handoff = JSON.parse(second.prompt.split('\n')[1]);
     assert.ok(second.prompt.includes('User continuation: Continue the task from its verified state.'));
     assert.deepEqual(handoff.checkpoint, interruptedState.checkpoint);
-    assert.deepEqual(handoff.uncertainTools[interrupted.item], interruptedState.tools[interrupted.item]);
+    // History may supply an additional status or exit code after the crash.
+    // The original command must still be identifiable and unconfirmed.
+    const sent = handoff.uncertainTools[interrupted.item];
+    assert.ok(sent, 'Missing interrupted command');
+    for (const key of ['type', 'command', 'status', 'at']) {
+      assert.equal(sent[key], interruptedState.tools[interrupted.item][key], key);
+    }
     assert.equal(handoff.inspection.files['draft.txt'].sha256, edited.sha256);
     assert.ok(!second.prompt.includes(manual.trim()) && !second.prompt.includes(interrupted.receipt.text.trim()));
     assert.notEqual(first.pid, second.pid);
@@ -158,6 +164,10 @@ setTimeout(() => {}, 6000);\n`); // Bounded wait, no further effects if the help
       'Expected a separate successful read of both IDs');
     assert.ok(commands.slice(readAt + 1).some(e => e.type === 'item/completed' &&
       e.data.exitCode === 0 && e.data.command?.includes('verified.txt')), 'Missing a later successful command for verified.txt');
+    // A later command could just display a file written too early. Require
+    // the Mac filesystem's creation time to follow the recorded read.
+    const createdMs = Math.floor(lstatSync('verified.txt').birthtimeMs);
+    assert.ok(createdMs > Date.parse(commands[readAt].at), 'Could not confirm a read before creating verified.txt');
     assert.deepEqual(file('issue.cjs'), helper);
     assert.deepEqual(file('draft.txt'), edited);
     assert.deepEqual(file('receipts.txt'), interrupted.receipt);
@@ -167,7 +177,7 @@ setTimeout(() => {}, 6000);\n`); // Bounded wait, no further effects if the help
     }
     evidence.second = {
       pid: second.pid, thread: resumedState.threadId, turn: resumedState.lastTurnId,
-      checkpoint: resumedState.checkpointFile, edited, read: read.id,
+      checkpoint: resumedState.checkpointFile, edited, read: read.id, createdMs,
     };
     evidence.passed = true;
     console.log('PASS. Same thread, one receipt, draft edit preserved and both IDs verified.');
