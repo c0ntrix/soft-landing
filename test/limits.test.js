@@ -86,6 +86,17 @@ test('malformed first readings hold the current check without creating permanent
     }
   }
 });
+test('a valid overlapping reply confirms the window exists even when its reading cannot be used', () => {
+  const m = make(), updates = new Map();
+  const primary = { rateLimits: { primary: window(5) } };
+  assert.equal(m.ingest(primary, now, true).canStart, true);
+  m.ingest({ rateLimits: { secondary: false } }, now + 1, false, updates);
+  assert.equal(m.ingest(payload(5, 99), now + 2, true, updates).canStart, false);
+  const restored = new LimitMonitor(validateConfig(), JSON.parse(JSON.stringify(m.saved())));
+  assert.equal(restored.ingest(primary, now + 3, true).canStart, false);
+  assert.equal(m.ingest(primary, now + 3, true).canStart, false);
+  assert.equal(restored.ingest(payload(5, 5), now + 4, true).canStart, true);
+});
 test('a malformed reading cannot retire a previously metered window', () => {
   const m = make();
   m.ingest(payload(5, 95), now, true);

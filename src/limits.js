@@ -16,6 +16,11 @@ export function validateSavedMonitor(saved = {}) {
   }
 }
 
+function validReading({ usedPercent, resetsAt }) {
+  return Number.isFinite(usedPercent) && usedPercent >= 0 && usedPercent <= 100 &&
+    (resetsAt == null || (Number.isFinite(resetsAt) && Number.isFinite(new Date(resetsAt * 1000).getTime())));
+}
+
 // A full read normally starts clean. Its only prior observations are events
 // received during that request. Never refresh their age with an older reply.
 function mergeWindow(previous, incoming, now, full, explicitFields) {
@@ -42,8 +47,7 @@ function mergeWindow(previous, incoming, now, full, explicitFields) {
     });
     return reading;
   };
-  const badReset = reset != null && (!Number.isFinite(reset) || Number.isNaN(new Date(reset * 1000).getTime()));
-  if (badReset || !Number.isFinite(used) || used < 0 || used > 100) {
+  if (!validReading(incoming)) {
     // Keep the last valid usage and period. A later sparse reading in the
     // same period must not look like a fresh allowance after bad data.
     return recordFields({ ...previous, invalid: true, at: now });
@@ -140,12 +144,12 @@ export class LimitMonitor {
           usedPercent: typeof raw.remainingPercent === 'number' ? 100 - raw.remainingPercent : NaN,
           resetsAt: raw.resetsAt, windowDurationMins: null,
         } : raw;
+        // A valid reading establishes the window even if an overlapping
+        // malformed event keeps this check on hold. Bad data alone cannot.
+        if (validReading(w)) this.expected[`${id}/${key}`] = true;
         const previous = bucket.windows[key];
         const reading = mergeWindow(previous, w, now, full, full ? bucket.explicitFields : changed?.explicitFields);
         if (reading === previous) continue;
-        // A corrupt first observation blocks this check, but cannot prove
-        // the account has that window. Never drop one confirmed earlier.
-        if (!reading.invalid) this.expected[`${id}/${key}`] = true;
         bucket.windows[key] = reading;
         if (changed) changed.windows[key] = reading;
       }
