@@ -24,11 +24,9 @@ function fixture(t) {
   writeFileSync(join(project, notes.files[0]), 'Draft');
   const shell = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
   const env = {
-    SystemRoot: process.env.SystemRoot, WINDIR: process.env.SystemRoot, SystemDrive: process.env.SystemDrive,
-    ComSpec: process.env.ComSpec, PATH: [dirname(process.execPath), join(process.env.SystemRoot, 'System32'),
-      dirname(shell)].join(delimiter), PATHEXT: '.COM;.EXE;.BAT;.CMD',
-    HOME: root, USERPROFILE: root,
-    TMP: root, TEMP: root, APPDATA: root, LOCALAPPDATA: root, CODEX_BIN: join(root, 'absent.exe'),
+    SystemRoot: process.env.SystemRoot, PATHEXT: '.EXE',
+    PATH: [dirname(process.execPath), join(process.env.SystemRoot, 'System32')].join(delimiter),
+    TMP: root, TEMP: root, CODEX_HOME: root, CODEX_BIN: join(root, 'absent.exe'),
     TEST_SCRIPT: script, TEST_PROJECT: project, TEST_NOTES: join(root, 'notes.json'),
   };
   function run(args, input, expected = 0) {
