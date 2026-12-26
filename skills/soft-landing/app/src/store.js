@@ -150,7 +150,7 @@ const maxCheckpointFiles = 200;
 const maxCheckpointFileBytes = 5 * 1024 * 1024;
 const maxGitStatusBytes = 16 * 1024;
 // Older snapshots used "missing" for any ENOENT, including dangling links.
-const verifiedAbsence = 'absent inside workspace';
+export const verifiedAbsence = 'absent inside workspace';
 
 function outsideWorkspace(cwd, path) {
   const rel = relative(cwd, path);
@@ -226,9 +226,7 @@ export function inspectCheckpointFiles(cwd, checkpoint) {
       return unchecked('no saved fingerprint');
     }
     const current = fileFingerprint(cwd, checkpointPath(cwd, file), wasAbsent);
-    if (current === verifiedAbsence) {
-      return wasAbsent ? unchecked('no saved fingerprint') : { file, status: 'missing' };
-    }
+    if (current === verifiedAbsence) return { file, status: wasAbsent ? 'absent' : 'missing' };
     if (typeof current === 'string') return unchecked(current);
     // Two different edits can have the same status. Confirm the exact contents.
     const status = wasAbsent ? 'created' : current.sha256 === previous.sha256 ? 'unchanged' : 'changed';

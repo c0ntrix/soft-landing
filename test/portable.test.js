@@ -165,8 +165,9 @@ test('portable file comparisons stay inside the project and preserve missing evi
   writeFileSync(join(external, 'draft.md'), 'Private');
   symlinkSync(external, join(cwd, 'outside'), process.platform === 'win32' ? 'junction' : 'dir');
   const files = ['./draft.md', 'missing.txt', 'outside/draft.md'];
-  const { id, unchecked } = call('save_checkpoint', { ...notes, files });
-  assert.deepEqual(unchecked, files.slice(1));
+  const { id, absent, unchecked } = call('save_checkpoint', { ...notes, files });
+  assert.deepEqual(absent, ['missing.txt']);
+  assert.deepEqual(unchecked, ['outside/draft.md']);
   assert.equal(call('review_checkpoint', { id }).files[0].status, 'unchanged');
   rmSync(join(cwd, 'draft.md'));
   writeFileSync(join(cwd, 'missing.txt'), 'Later');

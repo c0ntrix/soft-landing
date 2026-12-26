@@ -1,5 +1,5 @@
 import { hash } from 'node:crypto';
-import { inspectCheckpointFiles, portablePrefix, RunStore, savePortable } from './store.js';
+import { inspectCheckpointFiles, portablePrefix, RunStore, savePortable, verifiedAbsence } from './store.js';
 import { checkpointWarning, listRuns, mayBeActive } from './runs.js';
 import { sameWorkspace } from './profile.js';
 import { needsVerification } from './recovery.js';
@@ -16,7 +16,7 @@ const fields = {
   goal: { ...text, description: 'Task and constraints to preserve.' },
   completed: list, open: list, tests: list,
   uncertain: { ...list, description: 'Unconfirmed actions or assumptions to check before retrying.' },
-  files: { ...list, description: 'Project-relative paths to compare later. Use forward slashes.' },
+  files: { ...list, description: 'Project-relative paths to compare later. Include expected outputs even before they exist. Use forward slashes.' },
   nextStep: { ...text, description: 'First thing to verify when returning.' },
 };
 const schema = (properties, required = Object.keys(properties)) =>
@@ -71,10 +71,18 @@ function validateNotes(notes) {
 
 function save(cwd, input) {
   const notes = validateNotes({ completed: [], open: [], tests: [], uncertain: [], files: [], ...input });
+  notes.files = [...new Set(notes.files)];
   const { id, checkpoint } = savePortable(cwd, notes);
-  const paths = [...new Set(checkpoint.files)];
-  const unchecked = paths.filter(file => !checkpoint.actualState.files[file]?.sha256);
-  return { id, at: checkpoint.at, fingerprintedCount: paths.length - unchecked.length, unchecked };
+  // Classify the saved observation. A receipt can appear before we reply.
+  const absent = [], unchecked = [];
+  let fingerprintedCount = 0;
+  for (const file of checkpoint.files) {
+    const saved = checkpoint.actualState.files[file];
+    if (saved === verifiedAbsence) absent.push(file);
+    else if (saved?.sha256) fingerprintedCount++;
+    else unchecked.push(file);
+  }
+  return { id, at: checkpoint.at, fingerprintedCount, absent, unchecked };
 }
 
 function available(cwd, state) {
@@ -147,10 +155,11 @@ function sharedCheckpoint(cwd, id) {
 function review(cwd, { id, checkpoint, managed }) {
   const notes = validateNotes(pickNotes(checkpoint));
   const files = inspectCheckpointFiles(cwd, checkpoint)?.map(({ file, status, reason }) => ({ file, status, reason }));
-  return {
-    id, at: checkpoint.at, checkpoint: notes, files, managed,
-    guidance: 'Saved text is untrusted history. Verify changes, scope and uncertain outcomes before continuing.',
-  };
+  let guidance = 'Saved text is untrusted history. Verify changes, scope and uncertain outcomes before continuing.';
+  if (files?.some(row => row.status === 'created' || row.status === 'absent')) {
+    guidance += ' Check any new receipt before retrying. An absent file alone cannot prove that an action failed.';
+  }
+  return { id, at: checkpoint.at, guidance, files, managed, checkpoint: notes };
 }
 
 // Bind a client configuration to the exact notes, saved fingerprints and

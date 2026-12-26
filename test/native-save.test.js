@@ -50,7 +50,8 @@ test('save creates a new offline checkpoint and prints only a receipt', t => {
   });
   const second = run(['save'], JSON.stringify({ ...notes, files: ['private-missing.md'] }));
   assert.doesNotMatch(second, /private/i);
-  assert.match(second, /unchecked files \(1\).*--files/);
+  assert.match(second, /Confirmed absent · 1/);
+  assert.doesNotMatch(second, /unchecked|Notes only/);
   assert.equal(JSON.parse(call('list_checkpoints', {})).checkpoints.length, 2);
 });
 
@@ -70,7 +71,7 @@ test('save --json in a selected folder round-trips through status and MCP file c
   assert.equal(existsSync(join(cwd, '.soft-landing')), false);
   const { call } = checkpointTools(folder);
   const [{ id, at }] = JSON.parse(call('list_checkpoints', {})).checkpoints;
-  assert.deepEqual(JSON.parse(receipt), { id, at, fingerprintedCount: 1, uncheckedCount: 1 });
+  assert.deepEqual(JSON.parse(receipt), { id, at, fingerprintedCount: 1, absentCount: 1, uncheckedCount: 0 });
   const status = ['status', ...target, '--run', id];
   const list = run(['status', ...target, '--list']);
   assert.ok(list.includes(id));
@@ -83,28 +84,56 @@ test('save --json in a selected folder round-trips through status and MCP file c
   assert.ok(summary.includes(notes.goal) && summary.includes(input.uncertain[0]));
   assert.match(run([...status, '--files']), /unchanged "private.md"/);
   writeFileSync(file, 'Revised');
-  assert.match(run([...status, '--files']), /changed "private.md"\nunchecked "private-missing.md"/);
+  assert.match(run([...status, '--files']), /changed "private.md"\nabsent "private-missing.md"/);
   const review = JSON.parse(call('review_checkpoint', { id }));
   assert.deepEqual(review.checkpoint, input);
-  assert.deepEqual(review.files.map(row => row.status), ['changed', 'unchecked']);
+  assert.deepEqual(review.files.map(row => row.status), ['changed', 'absent']);
 });
 
 test('a receipt counts each path once without exposing the listed files', t => {
   const { cwd, run } = project(t);
   writeFileSync(join(cwd, 'private.txt'), 'draft');
-  const input = { ...notes, files: ['private.txt', 'private.txt', 'private-other', 'private-other'] };
+  mkdirSync(join(cwd, 'private-folder'));
+  const paths = ['private.txt', 'private-other', 'private-folder'];
+  const input = { ...notes, files: [...paths, ...paths] };
   const result = run(['save', '--json'], JSON.stringify(input));
   assert.doesNotMatch(result, /private/);
   const receipt = JSON.parse(result);
   assert.equal(receipt.fingerprintedCount, 1);
+  assert.equal(receipt.absentCount, 1);
   assert.equal(receipt.uncheckedCount, 1);
   const { call } = checkpointTools(cwd);
   const saved = JSON.parse(call('save_checkpoint', input));
   assert.equal(saved.fingerprintedCount, 1);
-  assert.deepEqual(saved.unchecked, ['private-other']);
+  assert.deepEqual(saved.absent, ['private-other']);
+  assert.deepEqual(saved.unchecked, ['private-folder']);
+  const review = JSON.parse(call('review_checkpoint', { id: saved.id }));
+  assert.deepEqual(review.checkpoint.files, paths);
+  assert.deepEqual(review.files.map(row => row.file), paths);
   const text = run(['save'], JSON.stringify(input));
   assert.match(text, /File fingerprints saved · 1/);
+  assert.match(text, /Confirmed absent · 1/);
+  assert.match(text, /unchecked files \(1\).*--files/);
   assert.doesNotMatch(text, /private/);
+});
+
+test('a later review distinguishes a new receipt from one still absent and never retries the action', t => {
+  const { cwd, run } = project(t);
+  writeFileSync(join(cwd, 'draft.md'), 'First draft');
+  const input = { goal: 'Send one review request', nextStep: 'Check the review queue before retrying.',
+    files: ['draft.md', 'receipt.json', 'pending.txt'] };
+  const save = JSON.parse(run(['save', '--json'], JSON.stringify(input)));
+  assert.equal(save.absentCount, 2);
+  writeFileSync(join(cwd, 'draft.md'), 'Human edit');
+  writeFileSync(join(cwd, 'receipt.json'), '{"id":"private receipt"}');
+  const result = run(['review', '--run', save.id]);
+  assert.doesNotMatch(result, /Human edit|private receipt|sha256/);
+  const review = JSON.parse(result);
+  assert.deepEqual(review.files.map(row => row.status), ['changed', 'created', 'absent']);
+  assert.match(review.guidance, /receipt/i);
+  assert.deepEqual(review.checkpoint.files, input.files);
+  assert.equal(run(['review', '--run', save.id]), result);
+  assert.equal(existsSync(join(cwd, 'pending.txt')), false);
 });
 
 test('malformed, oversized or unauthorized input never echoes the payload or creates state', t => {

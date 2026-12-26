@@ -22,10 +22,11 @@ test('portable review and CLI flag a newly created file without disclosing its c
   const cwd = workspace(t);
   const file = './reports/new/report.md';
   const { call } = checkpointTools(cwd);
-  const { id, unchecked } = JSON.parse(call('save_checkpoint', { ...notes, files: [file] }));
-  assert.deepEqual(unchecked, [file]);
+  const { id, absent, unchecked } = JSON.parse(call('save_checkpoint', { ...notes, files: [file] }));
+  assert.deepEqual(absent, [file]);
+  assert.deepEqual(unchecked, []);
   const review = () => JSON.parse(call('review_checkpoint', { id })).files;
-  assert.equal(review()[0].status, 'unchecked');
+  assert.deepEqual(review(), [{ file, status: 'absent' }]);
   mkdirSync(join(cwd, 'reports/new'), { recursive: true });
   writeFileSync(join(cwd, file), 'Private report');
   assert.deepEqual(review(), [{ file, status: 'created' }]);

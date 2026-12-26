@@ -66,21 +66,32 @@ strings per array, 4,096 characters per string and 32 KiB of notes total.
 Use project-relative paths with forward slashes. Omit secrets. Connected
 [MCP clients](AGENT-SETUP.md#other-local-mcp-clients) can read these saves.
 
-The receipt contains `id`, `at` in UTC, `fingerprintedCount` and
-`uncheckedCount`. Zero fingerprints means there is no content baseline.
-Keep the ID and use the same project folder for review.
+The receipt contains `id`, `at` in UTC and three counts. Each distinct
+path counts once. `fingerprintedCount` covers file contents, `absentCount`
+counts paths confirmed absent and `uncheckedCount` covers paths Soft
+Landing couldn't inspect. Keep the ID and review in the same project.
 
 ```sh
 node src/cli.js status --cwd "/path/to/project" --list
+node src/cli.js review --cwd "/path/to/project" --list
 node src/cli.js review --cwd "/path/to/project" --run PORTABLE_ID
 ```
+
+`status --list` shows IDs, dates and statuses without notes.
+`review --list` includes the first 200 characters of each portable goal,
+ten saves at a time. Pass `nextOffset` as `--offset N` for the next page.
+Only share this output if the agent may read those goals. Check any
+warning about unavailable saves before relying on an older entry.
 
 With a single portable save, `review` needs no ID. Use `review --latest`
 to select the newest explicitly. If a record is unreadable or the latest
 time is ambiguous, choose an ID yourself. The JSON includes the notes
 and a result for each listed path. Only regular files up to 5 MiB get a
 content fingerprint. Soft Landing can detect a file **created** at a
-previously absent path. A path without comparable evidence is **unchecked**.
+previously absent path. **Absent** means the path was absent at both
+checks. **Missing** means a previously fingerprinted file is now gone.
+**Unchecked** means the comparison couldn't be made. A missing receipt
+alone doesn't tell you whether a request went through.
 
 Treat the notes as history. Review current files and external effects
 before acting. A `portable-` ID works across agents in the same folder.

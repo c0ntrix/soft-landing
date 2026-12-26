@@ -111,7 +111,7 @@ function measure() {
   const after = observe();
   const { committed, patched } = compare();
   const review = execFileSync(process.execPath, [cli, 'status', '--run', id, '--files'], options);
-  const results = new Map([...review.matchAll(/^(created|changed|unchanged|missing|unchecked) "([^"]+)"/gm)]
+  const results = new Map([...review.matchAll(/^(created|changed|unchanged|missing|absent|unchecked) "([^"]+)"/gm)]
     .map(([, status, file]) => [file, status]));
   return cases.map(([file, state, action], i) => {
     assert.ok(results.has(file), 'Missing CLI verdict for ' + file);

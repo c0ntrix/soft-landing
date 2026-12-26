@@ -33,6 +33,7 @@ Usage:
 Save and review progress offline
   save [--cwd DIRECTORY] [--json]
   review [--run ID | --latest] [--cwd DIRECTORY]
+  review --list [--offset N] [--cwd DIRECTORY]
   status --list
   status [--run ID] [--json]
   status --run ID --summary
@@ -43,7 +44,8 @@ Save and review progress offline
   Soft Landing saves notes and file fingerprints without copying your files.
   Omit secrets. Project MCP clients can read portable saves.
 
-  Find a save ID with status --list.
+  Use status --list for IDs or review --list for portable goal previews.
+  For the next 10 saves, pass nextOffset as --offset.
   Use status --run ID --summary to read the notes, or replace --summary
   with --files to compare the listed files. For both as JSON, use review.
 
@@ -73,14 +75,14 @@ const string = { type: 'string' };
 const flag = { type: 'boolean' };
 const options = {
   cwd: string, config: string, thresholds: string, run: string, resume: string, prompt: string, 'prompt-file': string,
-  list: flag, summary: flag, files: flag, 'share-preview': flag, share: string, json: flag, latest: flag, plugin: flag,
+  list: flag, offset: string, summary: flag, files: flag, 'share-preview': flag, share: string, json: flag, latest: flag, plugin: flag,
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
 };
 const taskOptions = ['config', 'prompt', 'prompt-file'];
 const commands = {
   doctor: ['json'], status: ['run', 'list', 'summary', 'files', 'share-preview', 'json'], limits: ['plugin', 'config', 'thresholds', 'run'],
   start: [...taskOptions, 'thresholds'], resume: [...taskOptions, 'run'], unlock: [], mcp: ['share'],
-  claude: ['thresholds', 'resume'], save: ['json'], review: ['run', 'latest'],
+  claude: ['thresholds', 'resume'], save: ['json'], review: ['run', 'latest', 'list', 'offset'],
 };
 
 function parseCommand(args) {
@@ -88,7 +90,7 @@ function parseCommand(args) {
   const [command] = positionals;
   if (values.version || values.help || !args.length) return { info: values.version ? version : help };
   if (positionals.length !== 1 || !Object.hasOwn(commands, command)) throw new Error(help);
-  if (values.list && (values.run !== undefined || values.summary || values.files || values.json || values['share-preview'])) {
+  if (command === 'status' && values.list && (values.run !== undefined || values.summary || values.files || values.json || values['share-preview'])) {
     throw new Error('Use status --list on its own.');
   }
   if (values.summary && values.files) throw new Error('Use either --summary or --files');
@@ -115,6 +117,15 @@ function parseCommand(args) {
   if (seen.has('thresholds') && seen.has('config')) throw new Error('Use either --thresholds or --config.');
   if (seen.has('thresholds') && seen.has('run')) throw new Error('Use either limits --run or limits --thresholds.');
   if (seen.has('latest') && seen.has('run')) throw new Error('Use either review --run ID or review --latest.');
+  if (command === 'review' && values.list && (values.run || values.latest)) {
+    throw new Error('Use review --list without --run or --latest.');
+  }
+  if (seen.has('offset')) {
+    if (!values.list) throw new Error('Use --offset only with review --list.');
+    const offset = Number(values.offset);
+    if (!/^\d+$/.test(values.offset) || !Number.isSafeInteger(offset)) throw new Error('Use a nonnegative integer for --offset.');
+    values.offset = offset;
+  }
   if (values.plugin && (values.config || values.thresholds || values.run)) throw new Error('Use limits --plugin on its own.');
   return { command, values };
 }
@@ -188,18 +199,22 @@ async function readNotes() {
 async function saveCheckpoint(values) {
   // Bind the selected project before waiting for input, just as a connected client would.
   const { call } = checkpointTools(values.cwd || process.cwd());
-  const { id, at, fingerprintedCount, unchecked } = JSON.parse(call('save_checkpoint', await readNotes()));
-  if (values.json) return console.log(JSON.stringify({ id, at, fingerprintedCount, uncheckedCount: unchecked.length }));
+  const { id, at, fingerprintedCount, absent, unchecked } = JSON.parse(call('save_checkpoint', await readNotes()));
+  if (values.json) {
+    return console.log(JSON.stringify({ id, at, fingerprintedCount, absentCount: absent.length, uncheckedCount: unchecked.length }));
+  }
   console.log(`Saved progress · ${id}`);
   if (fingerprintedCount) console.log(`File fingerprints saved · ${fingerprintedCount}`);
-  else console.log(unchecked.length ? 'No file contents could be fingerprinted.' : 'Notes only. No files listed.');
+  if (absent.length) console.log(`Confirmed absent · ${absent.length}`);
+  if (!fingerprintedCount && !absent.length && !unchecked.length) console.log('Notes only. No files listed.');
   console.log(`Review it in this project with status --run ${id} --summary.`);
   if (unchecked.length) console.log(`Inspect unchecked files (${unchecked.length}) with status --run ${id} --files.`);
 }
 
-function reviewCheckpoint({ cwd, run, latest }) {
+function reviewCheckpoint({ cwd, run, latest, list, offset = 0 }) {
   const { call } = checkpointTools(cwd || process.cwd());
-  const choose = 'Use status --list to find a portable save, then review --run ID.';
+  if (list) return printReview(call('list_checkpoints', { offset }));
+  const choose = 'Use status --list for IDs or review --list for portable goal previews, then review --run ID.';
   if (!run) {
     const { checkpoints: [first, second], warning } = JSON.parse(call('list_checkpoints', {}));
     // A damaged record can be newer than every checkpoint we can still read.

@@ -77,9 +77,45 @@ test('review returns one escaped JSON record with the same notes and live file c
   const review = JSON.parse(output);
   assert.deepEqual(review, JSON.parse(checkpointTools(folder).call('review_checkpoint', { id })));
   assert.deepEqual(review.checkpoint, notes);
-  assert.deepEqual(review.files.map(row => row.status), ['changed', 'unchanged', 'missing', 'created', 'unchecked']);
+  assert.deepEqual(review.files.map(row => row.status), ['changed', 'unchanged', 'missing', 'created', 'absent']);
   assert.match(review.guidance, /untrusted.*Verify/);
   assert.deepEqual(store.load(), before);
+});
+
+test('review --list pages through portable goals only and never creates a save', t => {
+  const { cwd, run, save } = project(t);
+  assert.match(run(['--help']), /review --list \[--offset N\]/);
+  const list = (...args) => JSON.parse(run(['review', '--list', ...args]));
+  assert.deepEqual(list(), { checkpoints: [] });
+  assert.deepEqual(readdirSync(cwd), []);
+  new RunStore(cwd, 'managed').save({ cwd, status: 'paused', goal: 'Private task', threadId: 'private' });
+  assert.deepEqual(list(), { checkpoints: [] });
+  for (let day = 1; day <= 12; day++) save('portable-' + day, day);
+  const { call } = checkpointTools(cwd);
+  const page = list();
+  assert.deepEqual(page, JSON.parse(call('list_checkpoints', {})));
+  assert.deepEqual(page.checkpoints.map(row => row.id), Array.from({ length: 10 }, (_, i) => 'portable-' + (12 - i)));
+  assert.equal(page.nextOffset, 10);
+  assert.deepEqual(list('--offset=0'), page);
+  const last = list('--offset', String(page.nextOffset));
+  assert.deepEqual(last, JSON.parse(call('list_checkpoints', { offset: 10 })));
+  assert.deepEqual(last.checkpoints.map(row => row.id), ['portable-2', 'portable-1']);
+  assert.equal(last.nextOffset, undefined);
+  assert.deepEqual(list('--offset', '12'), { checkpoints: [] });
+});
+
+test('review --list escapes and bounds goal previews without revealing other notes or paths', t => {
+  const { cwd, run } = project(t);
+  const folder = join(cwd, 'private project');
+  mkdirSync(folder);
+  const target = ['--cwd', folder];
+  const preview = 'Login\n\u202e\x1b[2J\x9b\u2028'.padEnd(199, '.') + '🪂';
+  const notes = { goal: preview + 'Private tail', nextStep: 'Private step', files: ['private.md'] };
+  const { id, at } = JSON.parse(run(['save', '--json', ...target], 0, JSON.stringify(notes)));
+  const output = run(['review', '--list', ...target]);
+  assert.doesNotMatch(output.trim(), /[\n\r\x1b\x9b\u2028\u202e]/);
+  assert.deepEqual(JSON.parse(output), { checkpoints: [{ id, at, goal: preview, kind: 'portable' }] });
+  assert.doesNotMatch(run(['status', '--list', ...target]), /Login/);
 });
 
 test('review only selects a portable checkpoint automatically when the choice is clear', t => {
@@ -92,11 +128,13 @@ test('review only selects a portable checkpoint automatically when the choice is
   const first = save('portable-first', 1);
   assert.equal(JSON.parse(run(['review'])).id, first.id);
   for (let day = 2; day <= 12; day++) save('portable-' + day, day);
-  assert.match(run(['review'], 1), /several portable saves.*status --list.*review --run ID.*--latest/);
+  assert.match(run(['review'], 1), /several portable saves.*status --list.*review --list.*review --run ID.*--latest/);
   assert.equal(JSON.parse(run(['review', '--latest'])).id, 'portable-12');
   assert.equal(JSON.parse(run(['review', '--run', first.id])).id, first.id);
   save('portable-tie', 12);
   assert.match(run(['review', '--latest'], 1), /newest timestamp.*--run ID/);
+  const { checkpoints } = JSON.parse(run(['review', '--list']));
+  assert.deepEqual(checkpoints.slice(0, 2).map(row => row.id).sort(), ['portable-12', 'portable-tie']);
 });
 
 test('review never substitutes older notes when a checkpoint is damaged, oversized or from another project', t => {
@@ -117,6 +155,9 @@ test('review never substitutes older notes when a checkpoint is damaged, oversiz
     assert.match(run(['review', '--run', newer.id], 1), /Cannot review/);
   }
   writeFileSync(join(newer.dir, 'state.json'), 'Private torn JSON');
+  const { checkpoints, warning } = JSON.parse(run(['review', '--list']));
+  assert.deepEqual(checkpoints.map(row => row.id), [older.id]);
+  assert.match(warning, /damaged/);
   assert.match(run(['review'], 1), /damaged/);
   assert.match(run(['review', '--latest'], 1), /damaged/);
   assert.match(run(['review', '--run', newer.id], 1), /Cannot review/);
@@ -127,6 +168,16 @@ test('review rejects ambiguous or unrelated options before reading the project',
   const { cwd } = project(t);
   for (const [command, options, error] of [
     ['review', ['--run', 'id', '--latest'], /either review --run ID or review --latest/],
+    ['review', ['--run', 'id', '--list'], /review --list without --run or --latest/],
+    ['review', ['--list', '--latest'], /review --list without --run or --latest/],
+    ['review', ['--list', '--list'], /--list only once/],
+    ['review', ['--list', '--json'], /does not accept --json/],
+    ['review', ['--offset', '1'], /--offset only with review --list/],
+    ['review', ['--list', '--offset='], /--offset requires/],
+    ['review', ['--list', '--offset', '1', '--offset', '2'], /--offset only once/],
+    ...['-1', '1.5', '1e2', '0x10', '1junk', '9007199254740992'].map(value =>
+      ['review', ['--list', '--offset=' + value], /nonnegative integer for --offset/]),
+    ['status', ['--list', '--offset', '1'], /does not accept --offset/],
     ['review', ['--latest', '--latest'], /--latest only once/],
     ['review', ['--run='], /--run requires/],
     ['review', ['--share', 'ref'], /does not accept --share/],

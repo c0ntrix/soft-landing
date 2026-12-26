@@ -379,6 +379,14 @@ Giving the ID lets the skill go directly to that save. It uses
 interpret the result uses your account. Choose **4** in Soft Landing for
 an offline review without a model.
 
+If you lost the ID, you can ask for a task by name.
+
+> Use Soft Landing. Find my save about the login timeout. What changed?
+> Leave the files alone.
+
+This lets your agent see short goal previews from other portable saves in
+the same project. If several match, choose one before continuing.
+
 ## Other local MCP clients
 
 Use Node.js as the executable. Pass each argument separately. For example,
@@ -392,11 +400,15 @@ node /path/to/soft-landing/src/cli.js mcp --cwd /path/to/project
 - `save_checkpoint` needs a `goal` and a `nextStep`. Optional lists are
   `completed`, `files`, `tests`, `open` and `uncertain`. Use project-relative
   paths with forward slashes. Each save gets a new ID. Limits are 32 KiB of
-  JSON, 50 entries per list and 4,096 characters per string.
+  JSON, 50 entries per list and 4,096 characters per string. The receipt
+  separates `absent` paths from `unchecked` paths. Include a known output
+  path to see whether a new file appears there.
 - `list_checkpoints` returns ten entries at a time. Pass `nextOffset` as
   `offset` to see the next page. This sends goal previews to the client.
 - `review_checkpoint` takes the `id` from the list. It compares current files
-  with the saved fingerprints. **Unchecked** means the comparison could
+  with the saved fingerprints. **Created** means a file appeared at a
+  previously absent path. **Absent** means neither check found a file
+  there. **Unchecked** means the comparison could
   not be made. Files larger than 5 MiB and links outside the project are
   skipped. Changes to unlisted files won't appear.
 

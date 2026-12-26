@@ -1,6 +1,6 @@
 ---
 name: soft-landing
-description: Save progress in the current coding chat before a usage limit or break. Check what changed, pick up saved work, switch agents or check Codex quota. Use for Soft Landing requests.
+description: Save your place before a coding agent hits a usage limit. Use for Soft Landing requests to find a saved task, review changes, resume after a quota reset or hand off work to another agent.
 license: MIT
 ---
 
@@ -49,14 +49,14 @@ PowerShell use a local script block, set
 and pipe a single-quoted here-string. Don't put notes in arguments
 or commit the records. Respect read-only requests.
 
-Report the returned ID and how many files were fingerprinted
-(`fingerprintedCount`). If no files were listed, say "notes only".
-If `uncheckedCount` is positive, use `status --run ID --files` to name
-the paths without fingerprints. A save records notes
-and file fingerprints in `.soft-landing/`. It doesn't copy or restore
-working files. If the user asked to pause, stop after the save. If the
-result is unclear, check for the record before retrying. If a save fails,
-give the user the short handoff here and say it was not confirmed.
+When saving before a command with a known local output, include that
+path even if it doesn't exist yet. Record how to verify the result.
+Report the ID, `fingerprintedCount` and any paths confirmed absent
+(`absentCount`). Say "notes only" if no files were listed. For a nonzero
+`uncheckedCount`, use `status --run ID --files` to identify unchecked paths.
+Saves in `.soft-landing/` can't restore working files. Stop after a requested
+pause. If the result is unclear, check for the record before retrying.
+If saving fails, summarize progress here and say the save was unconfirmed.
 
 ## Pick up here
 
@@ -72,12 +72,16 @@ an interrupted action before retrying it. Explain what you verified and
 what remains uncertain. If the task or a consequential side effect is
 still ambiguous, ask before acting.
 
-Use `review --run ID` for a `portable-` ID. It returns notes and live
-file checks. For an explicit request to find a save, `review` works
-with a single save and `review --latest` selects the newest. Use the
-latter only when asked for the newest. If the choice is unclear, use
-`status --list` for IDs, dates and statuses, then ask the user. Never
-silently substitute an older save.
+Use `review --run ID` for a `portable-` ID. Run it on its own and read
+the file checks before opening files. A `created` receipt needs inspection.
+An `absent` or `missing` receipt doesn't prove a request failed.
+
+When asked to find a save by task, use `review --list` for portable goal
+previews in this project. Follow `nextOffset` with `review --list --offset N`.
+Keep unrelated goals private. If several saves match, ask which to review.
+Use `review --latest` only for an explicit request for the newest save.
+Never silently substitute an older save. For IDs without goals use
+`status --list`.
 
 For managed tasks, use `status --run ID --summary` and
 `status --run ID --files`. Avoid unscoped `status` and raw state.
