@@ -21,19 +21,26 @@ async function ask(text, { multiline = false } = {}) {
   const bracketedPaste = terminal && multiline && process.env.TERM !== 'dumb';
   const rl = createInterface({ input: stdin, output: stdout, terminal, prompt: text, crlfDelay: Infinity });
   const lines = [];
-  let answer, invalid = false, pasting = false, singleKey = false;
+  let answer, pastedTail, invalid = false, pasting = false;
+  let singleKey, typed, erased;
   function onData(chunk) {
-    // A standalone editing shortcut is normal. Reject controls embedded
-    // in a paste even on terminals without paste markers.
-    if (terminal) singleKey = chunk.length === 1;
+    if (terminal) {
+      singleKey = chunk.length === 1;
+      typed = erased = false;
+    }
     // Readline keeps an unfinished line private for redirected input.
     else if (answer !== undefined && !/[\r\n]$/.test(chunk)) invalid = true;
   }
-  function onKey(_, key) {
+  function onKey(character, key) {
     if (key.name === 'paste-start') pasting = true;
-    else if (key.name === 'paste-end') pasting = false;
-    else if (!pasting && singleKey && key.ctrl && readlineEdits.has(key.name)) return;
+    else if (key.name === 'paste-end') {
+      pasting = false;
+      // Enter can arrive after the paste marker, completing a literal "." or "/cancel".
+      pastedTail = rl.line;
+    } else if (!pasting && singleKey && key.ctrl && readlineEdits.has(key.name)) return;
     else if (unsafeInput.test(key.sequence) && (pasting || (key.ctrl && !key.code) || !key.name || key.name === 'undefined')) invalid = true;
+    else if (key.name === 'backspace' || key.name === 'delete' || (key.meta && key.name === 'd')) erased = true;
+    else if (character && key.name !== 'return' && key.name !== 'enter') typed = true;
   }
   if (terminal) {
     stdin.prependListener('data', onData);
@@ -47,10 +54,15 @@ async function ask(text, { multiline = false } = {}) {
       rl.once('close', resolve);
       // A single paste can emit many lines before readline yields to the next question.
       rl.on('line', line => {
-        if (answer !== undefined || unsafeInput.test(line)) invalid = true;
+        const literal = pasting || line === pastedTail;
+        pastedTail = undefined;
+        // Keep fast corrections, but reject unmarked input that also submits
+        // the edited answer in the same read (e.g. "n", Backspace, "y", Enter).
+        if (answer !== undefined || unsafeInput.test(line) || (typed && erased)) invalid = true;
+        typed = erased = false;
         if (!multiline) answer = line.trim();
-        else if (!pasting && line === '.') answer = lines.join('\n').trim();
-        else if (!pasting && line === '/cancel') answer = null;
+        else if (!literal && line === '.') answer = lines.join('\n').trim();
+        else if (!literal && line === '/cancel') answer = null;
         else {
           lines.push(line);
           rl.setPrompt('');

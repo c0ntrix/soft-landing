@@ -317,12 +317,26 @@ test('Desktop readline edits keep the corrected task, including its final constr
     ['Discard this', Buffer.from('\x15')], // Ctrl+U redraws the empty prompt.
     [taskPrompt, Buffer.from('Do not delete')],
     ['Do not delete', Buffer.from('\x17')], // Ctrl+W removes one word.
-    ['Do not ', 'edit any files.\nCheck\tthe draft.\n.'],
+    ['Do not ', Buffer.from('edti\x7f\x7fit')], // Fast corrections can arrive together.
+    ['it', ' any files.\nCheck\tthe draft.\n.'],
     [configPrompt, ''], [startPrompt, 'y'],
   ] });
   assert.equal(stderr, '');
   assert.equal(runs[0].goal, 'Do not edit any files.\nCheck\tthe draft.');
 });
+
+for (const command of ['.', '/cancel']) {
+  test('Desktop start keeps a pasted final ' + command + ' literal when Enter follows the paste', async t => {
+    const goal = 'Review 日本語 🎨\n\n.\n/cancel\n' + command;
+    const { runs, stderr } = await startTask(t, { terminal: true, steps: [
+      [taskPrompt, Buffer.from('\x1b[200~' + goal.replaceAll('\n', '\r\n') + '\x1b[201~')],
+      ['日本語', '\n.'],
+      [configPrompt, ''], [startPrompt, 'y'],
+    ] });
+    assert.equal(stderr, '');
+    assert.equal(runs[0].goal, goal);
+  });
+}
 
 for (const [label, terminal, input] of [
   ['bracketed paste', true, [
@@ -331,6 +345,9 @@ for (const [label, terminal, input] of [
     [taskPrompt, 'Edit\x1b[201~\n.'],
   ]],
   ['unmarked paste', true, [[taskPrompt, 'Do not edit\x15Edit\n.']]],
+  ['submitted text with backspaces', true, [[taskPrompt, 'Do not\x08\x08\x08\x08 edit files.\n.']]],
+  ['a confirmation with Backspace', true, [[taskPrompt, 'Draft\n.'], [configPrompt, ''], [startPrompt, 'n\x7fy']]],
+  ['a confirmation with Delete', true, [[taskPrompt, 'Draft\n.'], [configPrompt, ''], [startPrompt, 'n\x1b[H\x1b[3~y']]],
   ['redirected input', false, [[taskPrompt, 'Do not edit\x15Edit\n.']]],
 ]) {
   test('Desktop start rejects editing controls in ' + label, async t => {
