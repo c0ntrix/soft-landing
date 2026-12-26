@@ -35,16 +35,41 @@ def move_used_installation(installed, backup):
                 raise
             time.sleep(0.1)
 
-def verify_source_rebuild(base):
-    # Keep this source-only regression offline and out of release artifacts.
-    runpy.run_path(str(ROOT / 'scripts/build-release.py'))['source'](base)
-    archive = base / f'soft-landing-{VERSION}-source.zip'
+def verify_checksum(archive):
     # This runs on Windows too. macOS shasum reads a CR as part of the filename.
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     assert archive.with_suffix('.zip.sha256').read_bytes() == f'{digest}  {archive.name}\n'.encode('ascii')
-    with zipfile.ZipFile(archive) as zipped:
+
+def verify_source_rebuild(base, node, offline):
+    # Keep both archives out of dist on platform-only jobs.
+    runpy.run_path(str(ROOT / 'scripts/build-release.py'))['source'](base)
+    source = base / f'soft-landing-{VERSION}-source.zip'
+    skill = base / f'soft-landing-{VERSION}-skill.zip'
+    with zipfile.ZipFile(source) as zipped:
         zipped.extractall(base)
-    tree = base / archive.stem
+    tree = base / source.stem
+    expected = {p.relative_to(tree / 'skills').as_posix(): p
+                for p in (tree / 'skills/soft-landing').rglob('*') if p.is_file()}
+    expected['soft-landing/LICENSE'] = tree / 'LICENSE'
+    with zipfile.ZipFile(skill) as zipped:
+        assert sorted(zipped.namelist()) == sorted(expected)
+        for name, path in expected.items():
+            assert zipped.read(name) == path.read_bytes(), name
+        zipped.extractall(base)
+
+    # Use only the bundled executable, with the standalone CLI outside a plain project.
+    project = base / 'plain project with spaces'
+    project.mkdir()
+    cli = [node, base / 'soft-landing/app/src/cli.js']
+    draft = project / 'draft.md'
+    draft.write_text('First')
+    notes = {'goal': 'Draft a note', 'files': [draft.name], 'nextStep': 'Review it'}
+    saved = json.loads(offline([*cli, 'save', '--json'], cwd=project, input=json.dumps(notes)))
+    draft.write_text('Revised')
+    review = json.loads(offline([*cli, 'review', '--run', saved['id']], cwd=project))
+    assert review['id'] == saved['id'] and review['checkpoint']['goal'] == notes['goal']
+    assert review['files'][0]['status'] == 'changed'
+
     for name in ('docs/private-notes.md', 'skills/soft-landing/app/src/local.js', 'packaging/soft-landing/notes.txt'):
         (tree / name).write_text('local only')
     for name in ('packaging/OPEN.cmd', 'packaging/INSTALL.cmd', 'packaging/open.ps1', 'packaging/install.ps1'):
@@ -52,14 +77,20 @@ def verify_source_rebuild(base):
         script.write_bytes(script.read_bytes().replace(b'\r\n', b'\n'))
     command = [sys.executable, tree / 'scripts/build-release.py', '--platform', 'source']
     run(command, cwd=tree)
-    assert (tree / 'dist' / archive.name).read_bytes() == archive.read_bytes()
+    for archive in (source, skill):
+        rebuilt = tree / 'dist' / archive.name
+        assert rebuilt.read_bytes() == archive.read_bytes()
+        verify_checksum(archive)
+        verify_checksum(rebuilt)
     def rejected(reason):
         result = subprocess.run(command, cwd=tree, capture_output=True, text=True, timeout=60)
         assert result.returncode == 1 and reason in result.stderr, result.stderr
+    instructions = tree / 'skills/soft-landing/SKILL.md'
+    instructions.write_bytes(b'truncated')
+    rejected('SKILL.md')
     if os.name != 'nt':
-        readme = tree / 'README.md'
-        readme.unlink()
-        readme.symlink_to(tree / 'docs/private-notes.md')
+        instructions.unlink()
+        instructions.symlink_to(tree / 'docs/private-notes.md')
         rejected('without links')
     (tree / 'SOURCE-FILES.json').unlink()
     rejected('Git checkout')
@@ -73,11 +104,9 @@ def verify(target, codex_check=False):
         raise SystemExit('Run this check on a supported Windows x64 or macOS machine.')
     assert target == native, f'Run {target} package on its native OS/architecture, not {native}'
     archive = ROOT / 'dist' / f'soft-landing-{VERSION}-{target}.zip'
-    expected = hashlib.sha256(archive.read_bytes()).hexdigest()
-    assert archive.with_suffix('.zip.sha256').read_text(encoding='ascii') == f'{expected}  {archive.name}\n'
+    verify_checksum(archive)
     with tempfile.TemporaryDirectory(prefix='soft landing package ') as tmp:
         base = Path(tmp)
-        verify_source_rebuild(base)
         with zipfile.ZipFile(archive) as zipped:
             for member in zipped.infolist():
                 relative = Path(member.filename)
@@ -163,6 +192,7 @@ def verify(target, codex_check=False):
             f"  return import({json.dumps(fixture)});\n"
             "});\n", encoding='utf-8')
         runtime = 'node.exe' if os.name == 'nt' else 'node'
+        verify_source_rebuild(base, payload / 'app/runtime' / runtime, offline)
         simulated = dict(env, CODEX_BIN=str(payload / 'app/runtime' / runtime))
         # A deliberate setup check uses the inherited profile and never saves it into the ZIP.
         output = offline(open_menu, input='1\n', env=simulated, cwd=base)
@@ -257,6 +287,7 @@ def verify(target, codex_check=False):
         assert not observed.exists() and 'Checking Codex setup' not in output
         assert f'Installed Soft Landing {VERSION}' in output and 'Check setup' in output
         assert 'View a paused example (offline)' in output
+        assert '$soft-landing save my place.' in output
         assert (installed / 'SKILL.md').exists()
         assert not (installed / 'local-file.txt').exists()
         app = installed / 'app'

@@ -1,6 +1,6 @@
-"""Build self-contained ZIPs from an explicit file list and checksum-pinned Node.
+"""Build platform, source and standalone skill ZIPs from an explicit file list.
 
-Maintainer tool only; end users need neither Python nor a system Node install.
+Platform ZIPs bundle checksum-pinned Node. The standalone skill uses Node.js 22+.
 """
 import argparse
 from functools import lru_cache
@@ -201,7 +201,19 @@ def source(out):
         names = sorted(p.relative_to(stage).as_posix() for p in stage.rglob('*') if p.is_file())
         (stage / SOURCE_LIST).write_bytes((json.dumps(names, indent=2) + '\n').encode())
         normalize_text(stage)
+        skill = stage / 'skills/soft-landing'
+        for name in ('SKILL.md', 'agents/openai.yaml', 'app/package.json', 'app/src/cli.js', 'references/managed.md'):
+            if not (skill / name).is_file() or not (skill / name).stat().st_size:
+                raise SystemExit(f'Missing or empty skill file: {name}')
+        metadata, _, body = (skill / 'SKILL.md').read_text(encoding='utf-8').partition('\n---\n')
+        if 'name: soft-landing' not in metadata.splitlines() or not body.strip():
+            raise SystemExit('Missing or damaged skill instructions: SKILL.md')
+        if (skill / 'app/runtime').exists():
+            raise SystemExit('The standalone skill must not include app/runtime.')
         write_zip(stage, out / (stage.name + '.zip'))
+        # Reuse the normalized, listed files. Add the license only to the standalone copy.
+        shutil.copyfile(stage / 'LICENSE', skill / 'LICENSE')
+        write_zip(skill, out / f'soft-landing-{VERSION}-skill.zip')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
