@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { mkdtempSync, mkdirSync, symlinkSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync, statSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import childProcess, { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,6 +61,46 @@ test('large git snapshots end after a complete path and flag truncation for resu
   const { git } = snapshot(cwd);
   assert.match(git, /^(\?\? part-\d+-x{84}\.txt\r?\n)+\[Git status truncated/);
   assert.ok(Buffer.byteLength(git) < 17 * 1024);
+});
+
+test('Git probes share a deadline and timeouts preserve file fingerprints and completed observations', t => {
+  const cwd = workspace(t);
+  writeFileSync(join(cwd, 'file.txt'), 'saved');
+  const timedOut = { error: { code: 'ETIMEDOUT' }, stdout: Buffer.from('partial data') };
+  let now = 0, elapsed = 500, status = timedOut;
+  t.mock.method(performance, 'now', () => now);
+  const git = t.mock.method(childProcess, 'spawnSync', (command, args, options) => {
+    assert.equal(command, 'git');
+    assert.equal(options.killSignal, 'SIGKILL');
+    if (args.includes('status')) {
+      assert.equal(options.timeout, 1500);
+      now += elapsed;
+      return status;
+    }
+    assert.deepEqual(args, ['rev-parse', 'HEAD']);
+    assert.equal(options.timeout, 1000);
+    return timedOut;
+  });
+  syncBuiltinESMExports();
+  try {
+    const first = snapshot(cwd, cp.files);
+    assert.equal(git.mock.callCount(), 1);
+    assert.match(first.git, /Git status timed out/);
+    assert.doesNotMatch(first.git, /partial data/);
+    assert.equal(first.head, null);
+    assert.match(first.files['file.txt'].sha256, /^[a-f0-9]{64}$/);
+
+    status = { status: 0, stdout: Buffer.from('?? file.txt\n') };
+    const second = snapshot(cwd, cp.files);
+    assert.equal(git.mock.callCount(), 3);
+    assert.match(second.git, /^\?\? file\.txt\n\[Git snapshot timed out.*HEAD/);
+    assert.equal(second.head, null);
+    assert.deepEqual(second.files, first.files);
+
+    elapsed = 1500;
+    assert.equal(snapshot(cwd, cp.files).git, second.git);
+    assert.equal(git.mock.callCount(), 4, 'zero timeout would disable the deadline');
+  } finally { git.mock.restore(); syncBuiltinESMExports(); }
 });
 
 test('lock setup cleans up after errors and stays exclusive on volumes without hard links', t => {

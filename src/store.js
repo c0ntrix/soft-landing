@@ -166,25 +166,39 @@ export function compareCheckpointFiles(cwd, checkpoint) {
     `${status} ${JSON.stringify(file)}${reason ? ` (${reason})` : ''}`);
 }
 
-function gitStatus(cwd) {
+function gitSnapshot(cwd) {
+  // Synchronous Git probes delay quota checks and pause requests. Share
+  // one deadline and stop a stuck Git process even if it ignores SIGTERM.
+  const options = { cwd, windowsHide: true, timeout: 1500, killSignal: 'SIGKILL' };
+  const deadline = performance.now() + options.timeout;
   // Both the previous and current observations travel in the resume prompt.
-  const git = spawnSync('git', [
+  const probe = spawnSync('git', [
     '--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=normal', '--', '.', ':(exclude).soft-landing/',
-  ], { cwd, windowsHide: true, timeout: 10000, maxBuffer: maxGitStatusBytes });
-  if (git.error?.code === 'ENOBUFS') {
-    const text = git.stdout?.subarray(0, maxGitStatusBytes).toString() || '';
-    return text.slice(0, text.lastIndexOf('\n') + 1) + '[Git status truncated. Inspect the full git status before continuing.]';
+  ], { ...options, maxBuffer: maxGitStatusBytes });
+  if (probe.error?.code === 'ETIMEDOUT') {
+    return { git: '[Git status timed out. Inspect status and HEAD before continuing.]', head: null };
   }
-  return git.status === 0 ? git.stdout.toString() : 'unavailable (not a Git worktree or git failed)';
+  let git;
+  if (probe.error?.code === 'ENOBUFS') {
+    const text = probe.stdout?.subarray(0, maxGitStatusBytes).toString() || '';
+    git = text.slice(0, text.lastIndexOf('\n') + 1) + '[Git status truncated. Inspect the full git status before continuing.]';
+  } else {
+    git = probe.status === 0 ? probe.stdout.toString() : 'unavailable (not a Git worktree or git failed)';
+  }
+  const timeout = Math.floor(deadline - performance.now());
+  const head = timeout > 0 && spawnSync('git', ['rev-parse', 'HEAD'], { ...options, timeout, encoding: 'utf8', maxBuffer: 1024 });
+  if (!head || head.error?.code === 'ETIMEDOUT') {
+    if (git && !git.endsWith('\n')) git += '\n';
+    return { git: git + '[Git snapshot timed out. Inspect HEAD before continuing.]', head: null };
+  }
+  return { git, head: head.status === 0 && !head.error ? head.stdout.trim() : null };
 }
 
 export function snapshot(cwd, files = []) {
   // macOS /var and user-selected symlink paths may alias the real workspace.
   // Compare canonical roots so an in-project file is not rejected as outside.
   cwd = realpathSync(cwd);
-  const result = { at: new Date().toISOString(), git: gitStatus(cwd) };
-  const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8', windowsHide: true, timeout: 10000 });
-  result.head = head.status === 0 ? head.stdout.trim() : null;
+  const result = { at: new Date().toISOString(), ...gitSnapshot(cwd) };
   result.files = Object.fromEntries(files.slice(0, maxCheckpointFiles).map(file =>
     [file, fileFingerprint(cwd, resolve(cwd, file))]));
   return result;
