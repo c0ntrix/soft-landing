@@ -1,6 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentText, liveQuota, plain, quotaNotice, taskResult } from '../src/terminal.js';
+import { agentText, liveQuota, plain, quotaNotice, shortGoal, taskResult } from '../src/terminal.js';
+
+test('goal previews fit terminal cells without breaking graphemes', () => {
+  for (const glyph of ['界', '。', 'ア', 'ㄅ', '한', 'Ａ', '👩🏿‍💻', '🏳️‍🌈', '🇯🇵', '❤️']) {
+    assert.equal(shortGoal({ goal: glyph.repeat(2) }, 4), glyph.repeat(2));
+    assert.equal(shortGoal({ goal: glyph.repeat(100) }, 6), glyph.repeat(2) + '…');
+  }
+  assert.equal(shortGoal({ goal: 'Cafe\u0301 noir' }, 5), 'Cafe\u0301…');
+  assert.equal(shortGoal({ goal: 'A界B' }, 3), 'A…');
+  assert.equal(shortGoal({ goal: '界' }, 1), '…');
+  assert.equal(shortGoal({ goal: '界' }, 0), '');
+});
+
+test('goal previews clean controls before measuring and preserve exact fits', () => {
+  const run = { goal: ' \x1b[31mReview\x1b[0m\t\r\n\u202ethe draft\x07 ' };
+  assert.equal(shortGoal(run, 16), 'Review the draft');
+  assert.equal(shortGoal(run, 8), 'Review…');
+  assert.equal(shortGoal({ error: 'Cannot read' }, 6), 'Canno…');
+  assert.equal(shortGoal({ id: 'task-01' }, 7), 'task-01');
+});
 
 test('agent messages keep prose and code without replaying checkpoint transport or terminal controls', () => {
   const block = '<soft-landing-checkpoint>\n{"goal":"do not display"}\n</soft-landing-checkpoint>';

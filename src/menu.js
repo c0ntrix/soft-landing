@@ -133,21 +133,29 @@ async function chooseTask(runs) {
   const pageSize = Math.max(3, Math.min(8, Math.floor(((stdout.rows || 24) - 6) / 2)));
   let first = 0;
   while (true) {
+    const width = (stdout.columns || 80) - 1;
+    const compact = width < 40;
     const end = Math.min(first + pageSize, runs.length);
-    const range = runs.length > pageSize ? `   ·   ${first + 1}–${end} of ${runs.length}` : '';
-    console.log('\nSaved tasks   ·   Most recent first' + range + '\n');
+    const range = runs.length > pageSize ? `${first + 1}–${end} of ${runs.length}` : '';
+    const heading = ['Saved tasks', 'Most recent first', range].filter(Boolean).join('   ·   ');
+    const brief = ['Saved tasks', range].filter(Boolean).join(compact ? '\n' : '   ·   ');
+    console.log('\n' + (heading.length <= width ? heading : brief) + '\n');
     for (let i = first; i < end; i++) {
       const run = runs[i];
-      const prefix = `${i + 1}  ${statusLabel(run.status)} | `;
-      const width = Math.max(12, (stdout.columns || 80) - prefix.length - 1);
-      console.log(prefix + shortGoal(run, width));
-      const date = localTime(lastActivity(run));
+      const status = statusLabel(run.status);
+      const prefix = `${i + 1}  ` + (compact ? '' : status + ' | ');
+      console.log(prefix + shortGoal(run, width - prefix.length));
+      const detail = compact ? status : localTime(lastActivity(run));
       const id = runs.length > 1 ? plain(run.id).slice(-8) : '';
-      if (date || id) console.log('   ' + [date, id].filter(Boolean).join('   ·   '));
+      const info = [detail, id].filter(Boolean).join(compact ? ' · ' : '   ·   ');
+      if (info) console.log('   ' + (info.length + 3 <= width ? info : shortGoal({ goal: detail }, width - 3)));
     }
     const next = end < runs.length ? 'n = next, ' : '';
     const previous = first ? 'p = previous, ' : '';
-    const answer = (await ask(`Task number (${next}${previous}0 = back): `))?.toLowerCase();
+    const options = `${next}${previous}0 = back`;
+    const prompt = `Task number (${options}): `;
+    if (prompt.length > width) console.log(options.replaceAll(', ', '\n'));
+    const answer = (await ask(prompt.length <= width ? prompt : 'Task number: '))?.toLowerCase();
     if (!answer || answer === '0') return;
     if (next && answer === 'n') { first += pageSize; continue; }
     if (previous && answer === 'p') { first -= pageSize; continue; }

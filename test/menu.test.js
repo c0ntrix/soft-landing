@@ -38,9 +38,10 @@ async function selectRun(t, prepare, canResume, answer = 'n', drive = offlineMen
   return result;
 }
 
-async function offlineMenu(root, cwd, steps) {
+async function offlineMenu(root, cwd, steps, columns) {
   const guard = join(root, 'guard.cjs');
   writeFileSync(guard, `
+    process.stdout.columns = ${columns};
     const fs = require('node:fs');
     const child = require('node:child_process');
     child.spawn = child.spawnSync = () => {
@@ -184,6 +185,26 @@ test('Desktop menu explains when no checkpoint was saved', async t => {
   const [beforeResume] = stdout.split(resumePrompt);
   assert.match(beforeResume, /No valid agent checkpoint has been saved yet/);
   assert.match(beforeResume, /Files +File list not recorded\./);
+});
+
+test('Desktop history fits long status labels and wide goals to narrow windows', async t => {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'soft landing narrow ')));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  for (let i = 0; i < 10; i++) {
+    new RunStore(cwd, 'task-' + i).save({ cwd, status: 'creating-thread', goal: '界'.repeat(100) });
+  }
+  for (const [columns, prompt, row] of [
+    [24, 'Task number: ', '1  ' + '界'.repeat(9) + '…\n   Check thread creati…'],
+    [50, 'Task number (n = next, 0 = back): ', '1  Check thread creation | ' + '界'.repeat(10) + '…'],
+  ]) {
+    const { stdout, stderr } = await offlineMenu(cwd, cwd, [
+      ['Choose: ', '4'], ['Project folder (paste its full path): ', cwd], [prompt, '0'],
+    ], columns);
+    assert.equal(stderr, '');
+    const history = stdout.slice(stdout.indexOf('Saved tasks'), stdout.indexOf(prompt));
+    assert.ok(history.includes(row), history);
+    for (const line of history.split('\n')) assert.ok(line.replaceAll('界', 'xx').length < columns, line);
+  }
 });
 
 for (const [scenario, error] of [

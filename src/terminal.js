@@ -33,10 +33,20 @@ export function localTime(when) {
   });
 }
 
+const graphemes = new Intl.Segmenter();
+// Estimate two cells for CJK text, fullwidth forms and emoji, including joined emoji.
+const wide = /[\p{Script=Han}\p{Script=Hangul}\u2e80-\u33ff\uff01-\uff60\uffe0-\uffe6\p{Emoji_Presentation}\ufe0f]/u;
+
 export function shortGoal(run, width) {
+  if (width < 1) return '';
   const text = plain(run.goal || run.error || run.id).replace(/\s+/g, ' ').trim();
-  const chars = Array.from(text.slice(0, width * 2 + 1));
-  return chars.length <= width ? text : chars.slice(0, width - 1).join('') + '…';
+  for (const { index, segment } of graphemes.segment(text)) {
+    width -= wide.test(segment) ? 2 : 1;
+    if (width < 0 || (width === 0 && index + segment.length < text.length)) {
+      return text.slice(0, index).trimEnd() + '…';
+    }
+  }
+  return text;
 }
 
 export function taskPreview(cwd, state) {
