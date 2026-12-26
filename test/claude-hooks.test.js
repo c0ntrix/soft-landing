@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +27,81 @@ function fixture(t, thresholds = {}) {
     claudeEvent(dir, 'hook', { ...session, hook_event_name, ...extra }, now, project);
   return { dir, session, status, hook, advance(seconds) { now += seconds * 1000; } };
 }
+
+// Run a second event at a precise point in the first, without timing sleeps.
+function interleave(t, method, event) {
+  const original = fs[method];
+  const mock = t.mock.method(fs, method, (...args) => {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+    return event(() => original(...args));
+  });
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+}
+
+test('a late status publication cannot erase a pause from another process', t => {
+  const { dir, session } = fixture(t);
+  const reset = Math.floor(Date.now() / 1000) + 3600;
+  const input = used => ({ ...session, rate_limits: { five_hour: meter(used, reset) } });
+  interleave(t, 'renameSync', publish => {
+    const later = spawnSync(process.execPath, [script, dir, 'status'], {
+      input: JSON.stringify(input(95)), encoding: 'utf8', timeout: 5000,
+    });
+    assert.equal(later.status, 0, later.stderr);
+    assert.match(later.stdout, /pause.*5h 5% left/);
+    return publish();
+  });
+  assert.match(claudeEvent(dir, 'status', input(45)), /pause.*5h 5% left/);
+  const hook = hook_event_name => claudeEvent(dir, 'hook', { ...session, hook_event_name });
+  assert.equal(hook('UserPromptSubmit').decision, 'block');
+  assert.equal(hook('PostToolBatch').continue, false);
+  assert.match(claudeEvent(dir, 'status', input(46)), /pause.*last reported 5h 5% left/);
+});
+
+test('overlapping updates preserve resets, independent windows and their original ages', t => {
+  const { dir, status, hook, advance } = fixture(t);
+  status({ five_hour: meter(30) });
+  interleave(t, 'renameSync', publish => {
+    advance(10);
+    status({ five_hour: meter(5, epoch + 7200) });
+    return publish();
+  });
+  status({ five_hour: meter(99), seven_day: meter(93) });
+  assert.match(hook('PostToolBatch').stopReason, /7d 7% left/);
+  advance(169);
+  assert.match(status({ spend_limit: meter(2) }), /pause.*7d 7% left/);
+  assert.equal(readdirSync(dir).length, 2, 'one policy and one merged snapshot');
+  advance(1);
+  assert.deepEqual(hook('UserPromptSubmit'), {});
+  assert.match(status(), /5h 95% left.*stale/);
+});
+
+test('a reader retries when a concurrent update retires the whole listing', t => {
+  const { status, hook } = fixture(t);
+  status({ five_hour: meter(40) });
+  interleave(t, 'readdirSync', list => {
+    const files = list();
+    status({ five_hour: meter(95) });
+    return files;
+  });
+  assert.equal(hook('UserPromptSubmit').decision, 'block');
+});
+
+test('merging concurrent redraws keeps an existing warning claim and the original age', t => {
+  const { status, hook, advance } = fixture(t);
+  const warning = { five_hour: meter(85) };
+  interleave(t, 'renameSync', publish => {
+    advance(10);
+    status(warning);
+    assert.ok(hook('UserPromptSubmit').hookSpecificOutput);
+    return publish();
+  });
+  status(warning);
+  assert.deepEqual(hook('PostToolBatch'), {});
+  advance(170);
+  assert.match(status(warning), /stale.*no automatic pause/);
+});
 
 test('absent, invalid and expired meters never become quota estimates or prompt blocks', t => {
   const { dir, status, hook } = fixture(t);

@@ -1,4 +1,5 @@
-import { constants, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { constants, lstatSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { validateConfig } from './config.js';
@@ -7,6 +8,7 @@ import { sameWorkspace } from './profile.js';
 import { atomicJson } from './store.js';
 
 const labels = { five_hour: '5h', seven_day: '7d', spend_limit: 'spend' };
+const quotaFile = name => /^quota-[a-f0-9-]{36}\.json$/.test(name);
 // The longest supported spend period is a month. Reject millisecond timestamps.
 const maxWindowMs = 32 * 24 * 60 * 60 * 1000;
 const unavailable = 'Soft Landing | quota unavailable | no automatic pause';
@@ -53,15 +55,35 @@ function isNewer(old, next) {
   return next.apiMs > old.apiMs;
 }
 
-function observe(file, policy, config, status, now) {
+// A concurrent status process may have merged and removed a listed snapshot.
+// Retry the whole read so a missing file cannot silently drop a window.
+function snapshots(dir) {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const names = readdirSync(dir);
+    const files = names.filter(quotaFile).map(name => join(dir, name));
+    try {
+      const records = files.map(readJson);
+      if (!records.includes(undefined)) return { files, records, names };
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+  throw new Error('Quota changed during read');
+}
+
+function observe(dir, policy, config, status, timestamp) {
   const { sessionId, cwd } = policy;
-  const previous = readJson(file);
-  const same = previous?.sessionId === sessionId && previous.cwd === cwd;
+  const { files, records, names } = snapshots(dir);
+  const previous = records.filter(record => record?.sessionId === sessionId && record.cwd === cwd);
+  // A snapshot published during the read must not look future-dated.
+  const now = timestamp ?? Date.now();
   const progress = { at: now, requests: status?.prompt_cache?.requests, apiMs: status?.cost?.total_api_duration_ms };
   const windows = {};
-  let updated = false, continued = false, stale = false, limiting;
+  let updated = false, episode, stale = false, limiting;
   for (const key of Object.keys(labels)) {
-    const old = reading(key, same && previous.windows?.[key], now);
+    // Replay in time order so identical redraws retain the first observation.
+    const prior = previous.map(record => ({ value: reading(key, record.windows?.[key], now), episode: record.episode }))
+      .filter(item => item.value).sort((a, b) => a.value.at - b.value.at);
+    let old;
+    for (const { value: candidate } of prior) if (isNewer(old, candidate)) old = candidate;
     const reported = reading(key, status?.rate_limits?.[key], now, progress);
     const fresh = isNewer(old, reported);
     const value = fresh ? reported : old;
@@ -70,7 +92,11 @@ function observe(file, policy, config, status, now) {
     // Keep stale readings only to recognize later redraws, never to block.
     windows[key] = value;
     if (now - value.at >= config.staleSeconds * 1000) { stale = true; continue; }
-    if (old?.resets_at === value.resets_at && old.used_percentage + config.warningRemaining >= 100) continued = true;
+    for (const { value: before, episode: id } of prior) {
+      if (before.resets_at !== value.resets_at || before.used_percentage + config.warningRemaining < 100 ||
+          !Number.isSafeInteger(id)) continue;
+      if (episode === undefined || names.includes(`warned-${id}`)) episode = id;
+    }
     if (!limiting || value.used_percentage > limiting.used) {
       limiting = { key, used: value.used_percentage, cached: !fresh };
     }
@@ -78,8 +104,18 @@ function observe(file, policy, config, status, now) {
   if (!limiting) return { stale };
   const warning = limiting.used + config.warningRemaining >= 100;
   const pause = limiting.used + config.handoffRemaining >= 100;
-  const episode = continued && Number.isSafeInteger(previous.episode) ? previous.episode : now;
-  if (updated) atomicJson(file, { sessionId, cwd, windows, episode: warning ? episode : undefined });
+  episode ??= now;
+  if (updated) {
+    // Publish before retiring only the snapshots we merged. Overlapping writers
+    // leave both results visible until the next update, even after a crash.
+    const name = `quota-${randomUUID()}.json`;
+    atomicJson(join(dir, name), { sessionId, cwd, windows, episode: warning ? episode : undefined });
+    for (const file of files) rmSync(file, { force: true });
+    // Keep the delayed status line consistent with the next hook.
+    if (readdirSync(dir).some(other => other !== name && quotaFile(other))) {
+      return observe(dir, policy, config, null, timestamp);
+    }
+  }
   const detail = `${labels[limiting.key]} ${percentage(100 - limiting.used)} left`;
   return { detail, pause, warning, episode, stale, cached: limiting.cached };
 }
@@ -94,7 +130,7 @@ function requestCheckpoint(dir, episode, hookEventName, detail) {
   return { hookSpecificOutput: { hookEventName, additionalContext } };
 }
 
-export function claudeEvent(dir, mode, input, now = Date.now(), hookProject) {
+export function claudeEvent(dir, mode, input, now, hookProject) {
   if (!isAbsolute(dir) || !lstatSync(dir).isDirectory()) throw new Error('Invalid session folder');
   const policy = readJson(join(dir, 'policy.json'));
   const { sessionId, cwd, ...thresholds } = policy;
@@ -106,7 +142,7 @@ export function claudeEvent(dir, mode, input, now = Date.now(), hookProject) {
       input.agent_id != null || !inProject(cwd, input.cwd, projectDir)) return status ? unavailable : {};
   if (!status && (mode !== 'hook' || !['PostToolBatch', 'UserPromptSubmit'].includes(event))) return {};
 
-  const quota = observe(join(dir, 'quota.json'), policy, config, status ? input : null, now);
+  const quota = observe(dir, policy, config, status ? input : null, now);
   const { detail, pause, warning, cached, episode, stale } = quota;
   if (status) {
     if (!detail) return stale ? 'Soft Landing | quota unavailable (stale) | no automatic pause' : unavailable;
@@ -135,7 +171,7 @@ async function main(dir, mode) {
       chunks.push(chunk);
     }
     const input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
-    const output = claudeEvent(dir, mode, input, Date.now(), process.env.CLAUDE_PROJECT_DIR);
+    const output = claudeEvent(dir, mode, input, undefined, process.env.CLAUDE_PROJECT_DIR);
     console.log(mode === 'status' ? output : JSON.stringify(output));
   } catch {
     console.log(mode === 'status' ? unavailable : JSON.stringify({ systemMessage: 'Soft Landing could not check quota for this event.' }));
