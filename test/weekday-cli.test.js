@@ -105,6 +105,26 @@ test('limits --plugin uses the same profile file and environment override as the
   assert.equal(requests(), before);
 });
 
+test('limits --plugin separates missing data from the action a trusted plugin would take', t => {
+  const { cwd, run, env, setQuota } = fixture(t);
+  env.CODEX_HOME = cwd;
+  for (const [data, status, message] of [
+    [{ rateLimits: { spendControlReached: true } }, 2, /Hold the prompt/],
+    [{ rateLimits: { rateLimitReachedType: 'primary' } }, 2, /Hold the prompt/],
+    [{ ordinaryUsageAllowed: false }, 2, /Hold the prompt/],
+    [{}, 1, /No automatic pause/],
+    [{ rateLimitsByLimitId: { unknown: {}, some: quota.rateLimits } }, 1, /No automatic pause/],
+    [{ rateLimits: { primary: { usedPercent: 82 } } }, 0, /ask Codex to save progress/],
+    [quota, 0, /Allow the prompt\./],
+  ]) {
+    setQuota(data);
+    const check = run(monday, 'limits', '--plugin');
+    assert.equal(check.status, status, check.stderr);
+    assert.match(check.stdout, message);
+    assert.match(check.stdout, /If checks are active/);
+  }
+});
+
 test('the CLI checks custom thresholds before a turn and saves them for resume', t => {
   const { cwd, run, setQuota, requests } = fixture(t);
   const pair = ['--thresholds', '35/25'];

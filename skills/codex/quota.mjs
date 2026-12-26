@@ -2,10 +2,11 @@ import { hash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { pluginThresholds } from '../soft-landing/app/src/config.js';
-import { readQuotaOnce } from '../soft-landing/app/src/doctor.js';
-import { LimitMonitor, percentage } from '../soft-landing/app/src/limits.js';
-import { AppServer } from '../soft-landing/app/src/rpc.js';
+import { percentage } from '../soft-landing/app/src/limits.js';
+import { assess, checkProfile } from '../soft-landing/app/src/plugin-quota.js';
 import { beginCheck } from './checks.mjs';
+
+export { checkProfile };
 
 const failure = { systemMessage: 'Soft Landing could not check the default Codex profile. No automatic pause for this event.' };
 const maxEvent = 4 * 1024 * 1024;
@@ -26,33 +27,6 @@ async function turnKey(event, input) {
   if (ids.every(id => typeof id === 'string' && id.length > 0 && id.length < 256)) {
     return hash('sha256', JSON.stringify(ids));
   }
-}
-
-export async function checkProfile(config, rpc = new AppServer({
-  args: ['--disable', 'plugins', '--disable', 'hooks', '--disable', 'apps'], timeoutMs: 4500,
-})) {
-  // Bound the whole check, including initialization, below the hook timeout.
-  const timeout = setTimeout(() => rpc.fail(new Error('Quota check timed out')), 5000);
-  const monitor = new LimitMonitor(config);
-  try {
-    return await readQuotaOnce(rpc, monitor, { excludeResetCreditDetails: true });
-  } catch (error) {
-    // Keep an explicit denial or observed pause threshold even if the RPC
-    // fails next. A partial healthy update cannot confirm that all is well.
-    const observed = monitor.evaluate(Date.now());
-    if (assess(observed).level === 'pause') return observed;
-    throw error;
-  } finally { clearTimeout(timeout); await rpc.close(); }
-}
-
-function assess(status) {
-  if (status.blocked || status.health === 'blocked') return { level: 'pause' };
-  const windows = status.windows.toSorted((a, b) => a.remaining - b.remaining);
-  const critical = windows.find(w => w.severity === 'handoff');
-  if (critical) return { level: 'pause', window: critical };
-  const warning = windows.find(w => w.severity === 'warning');
-  if (warning) return { level: 'warning', window: warning };
-  return { level: windows.length && status.health === 'fresh' ? 'ok' : 'unknown' };
 }
 
 function describe(window) {

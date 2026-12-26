@@ -16,6 +16,7 @@ import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy, percentage, validateSavedMonitor } from './limits.js';
 import { RunStore, acquireLock, inspectCheckpointFiles, unlock, validRunId } from './store.js';
 import { doctor, readQuotaOnce } from './doctor.js';
+import { assess, checkProfile } from './plugin-quota.js';
 import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns, taskHeading } from './runs.js';
 import { agentText, liveQuota, plain, quotaNotice, statusLabel, statusRow, taskResult } from './terminal.js';
 
@@ -107,7 +108,7 @@ function parseCommand(args) {
   return { command, values };
 }
 
-export function displayLimits(result) {
+export function displayLimits(result, { plugin = false } = {}) {
   console.log(`Limit data: ${result.health}`);
   for (const w of result.windows) {
     const reset = Number.isFinite(w.resetsAt) ? new Date(w.resetsAt * 1000).toLocaleString() : 'unknown';
@@ -116,7 +117,7 @@ export function displayLimits(result) {
     console.log(`${name}: ${percentage(w.remaining)} remaining | ${minutes} min | reset ${reset}`);
   }
   for (const issue of result.issues) console.log(plain(issue).replace(/\s+/g, ' '));
-  if (result.health === 'fresh' && !result.canStart) console.log('Pause threshold reached. New turns are on hold.');
+  if (!plugin && result.health === 'fresh' && !result.canStart) console.log('Pause threshold reached. New turns are on hold.');
   const policy = formatFiveHourPolicy(result.fiveHourPolicy);
   if (policy) {
     const reading = result.windows.some(w => w.profiled);
@@ -262,6 +263,24 @@ function savedSettings(cwd, state, configFile) {
   return configFile ? loadConfig(configFile) : validateConfig(saved);
 }
 
+async function checkPluginLimits(config) {
+  console.log(`Codex plugin thresholds | warn at ${config.warningRemaining}% | pause at ${config.handoffRemaining}%`);
+  const result = await checkProfile(config, new AppServer());
+  displayLimits(result, { plugin: true });
+  // This is a policy preview. Hook trust and chat activation belong to Codex.
+  const { level } = assess(result);
+  const decisions = {
+    pause: 'Hold the prompt until quota recovers.',
+    warning: 'Allow the prompt and ask Codex to save progress.',
+    ok: 'Allow the prompt.',
+    unknown: 'No automatic pause. Check quota manually.',
+  };
+  console.log('If checks are active | ' + decisions[level]);
+  if (level === 'pause') process.exitCode = 2;
+  if (level === 'unknown') process.exitCode = 1;
+  return result;
+}
+
 async function checkLimits(config, state, menu) {
   // Keep the run's known windows and account denial without loading its warning history.
   const { expected, ordinaryUsageBlocked } = state?.monitor ?? {};
@@ -386,10 +405,7 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
   if (saved) config = savedSettings(cwd, saved, values.config);
   // Use the settings shown at confirmation even if the file has since changed.
   else if (reviewedConfig) config = validateConfig(reviewedConfig);
-  else if (values.plugin) {
-    config = pluginThresholds(codexEnv());
-    console.log(`Codex plugin thresholds | warn at ${config.warningRemaining}% | pause at ${config.handoffRemaining}%`);
-  }
+  else if (values.plugin) return checkPluginLimits(pluginThresholds(codexEnv()));
   else if (values.thresholds) config = thresholdConfig(values.thresholds);
   else config = loadConfig(values.config);
   if (command === 'limits') return checkLimits(config, saved, menu);
