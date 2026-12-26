@@ -235,6 +235,21 @@ export class Controller extends EventEmitter {
     if (this.cancelled) throw this.cancelled;
     this.ready = true;
   }
+  checkBeforeDispatch(previous) {
+    // Saving the start record can span a reset, midnight or system sleep.
+    // Re-evaluate the measured windows after each write, without another RPC.
+    while (true) {
+      const current = this.monitor.evaluate(this.now());
+      if (!current.canStart) {
+        Object.assign(this.state, previous, { status: 'waiting-for-budget' });
+        this.store.event('turn-start-withheld', { reason: 'Quota changed while saving the task' });
+        this.applyEvaluation(current);
+        throw new Error('Quota changed before turn start. Recheck limits and resume manually later.');
+      }
+      if (!current.actions.length && current.fiveHourPolicy?.weekday === this.state.limits.fiveHourPolicy?.weekday) return;
+      this.applyEvaluation(current);
+    }
+  }
   async run({ resumePrompt } = {}) {
     if (this.cancelled) throw this.cancelled;
     if (this.finished || !this.ready) throw new Error('Controller is not ready');
@@ -254,8 +269,8 @@ export class Controller extends EventEmitter {
     // Setup can cross the stop threshold and recover before this final read.
     // The next drop must still reach the new turn, including on first start.
     this.monitor.rearmHandoffs(this.state.limits.windows);
-    const completion = new Promise(resolve => { this.resolveCompletion = resolve; });
     const { lastTurnCheckpointSaved, startPending, pendingResumePrompt, unconfirmedResumePrompt } = this.state;
+    const previous = { lastTurnCheckpointSaved, startPending, pendingResumePrompt, unconfirmedResumePrompt };
     const prompt = this.resuming || resumePrompt !== undefined ? continuationPrompt(this.state) : this.state.goal;
     // Once the request may have left this process, its instructions are
     // evidence only. A definite RPC rejection restores them for manual retry.
@@ -268,11 +283,13 @@ export class Controller extends EventEmitter {
     this.state.lastTurnCheckpointSaved = false;
     this.state.status = 'starting';
     this.store.event('turn-start-requested', { threadId: this.state.threadId }); this.persist();
+    const params = { threadId: this.state.threadId, input: [{ type: 'text', text: `${prompt}\nCurrent observed quota: ${JSON.stringify(this.state.limits.windows.map(w => ({ key: w.key, remaining: w.remaining, resetsAt: w.resetsAt })))}. Mode: ${this.config.mode}.` }] };
+    if (this.config.effort) params.effort = this.config.effort;
+    this.beforeStart = { tools: { ...this.state.tools }, toolActivitySinceCheckpoint: this.state.toolActivitySinceCheckpoint };
+    this.checkBeforeDispatch(previous);
+    const completion = new Promise(resolve => { this.resolveCompletion = resolve; });
     try {
-      const params = { threadId: this.state.threadId, input: [{ type: 'text', text: `${prompt}\nCurrent observed quota: ${JSON.stringify(this.state.limits.windows.map(w => ({ key: w.key, remaining: w.remaining, resetsAt: w.resetsAt })))}. Mode: ${this.config.mode}.` }] };
-      if (this.config.effort) params.effort = this.config.effort;
       this.earlyEvents = [];
-      this.beforeStart = { tools: { ...this.state.tools }, toolActivitySinceCheckpoint: this.state.toolActivitySinceCheckpoint };
       this.turnRequested = true;
       const { turn } = await this.rpc.request('turn/start', params);
       if (!this.finished) this.activateTurn(turn?.id);
@@ -280,7 +297,7 @@ export class Controller extends EventEmitter {
       // A definite rejection did not create a turn. Keep the last actual
       // turn's evidence available for manual retry.
       if (!this.finished && rejected(error) && !this.state.turnId) {
-        Object.assign(this.state, { lastTurnCheckpointSaved, startPending, pendingResumePrompt, unconfirmedResumePrompt });
+        Object.assign(this.state, previous);
       }
       this.fail(error);
     }

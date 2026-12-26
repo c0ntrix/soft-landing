@@ -169,6 +169,42 @@ test('parallel quota consumption during setup blocks turn/start', async () => {
   await assert.rejects(c.run(), /before turn start/);
   assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false); await c.close();
 });
+for (const boundary of ['reset', 'stale reading', 'stricter weekday', 'new warning']) {
+  test(`recheck quota when saving a start crosses a ${boundary}`, async t => {
+    let now = Date.parse('2026-12-28T22:59:59.999Z');
+    const { c, rpc, store } = create({ weekdayThresholds: { timeZone: 'Europe/Berlin',
+      days: { tue: { warningRemaining: 35, handoffRemaining: 25 } } } });
+    t.after(() => c.close());
+    c.now = () => now;
+    rpc.used = boundary === 'stricter weekday' ? 75 : boundary === 'new warning' ? 70 : 5;
+    rpc.resetsAt = Math.ceil(now / 1000) + (boundary === 'reset' ? 0 : 18000);
+    const save = store.save.bind(store);
+    store.save = state => {
+      save(state);
+      if (state.status === 'starting') now += boundary === 'stale reading' ? 181000 : 1;
+    };
+    store.save({ ...c.state, status: 'paused', threadId: 'thread', lastTurnCheckpointSaved: true });
+    await c.prepare({ resume: true, resumePrompt: 'Keep my edits.' });
+    const running = c.run();
+    if (boundary === 'new warning') {
+      await settle();
+      await c.queue;
+      assert.equal(rpc.calls.filter(x => x.method === 'turn/steer').length, 1);
+      assert.equal(store.state.warnings[0].warnings[0].severity, 'warning');
+      complete(rpc);
+      await running;
+    } else {
+      await assert.rejects(running, /before turn start/);
+      assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false);
+      assert.equal(store.state.status, 'waiting-for-budget');
+      assert.equal(store.state.pendingResumePrompt, 'Keep my edits.');
+      assert.equal(store.state.unconfirmedResumePrompt, undefined);
+      assert.equal(store.state.lastTurnCheckpointSaved, true);
+      assert.ok(!store.state.startPending);
+    }
+    assert.equal(rpc.calls.filter(x => x.method === 'account/rateLimits/read').length, 2);
+  });
+}
 test('a critical update during the initial read blocks thread creation despite an older reply', async t => {
   const { c, rpc } = create();
   t.after(() => c.close());

@@ -18,6 +18,12 @@ export function validateSavedMonitor(saved = {}) {
 // received during that request. Never refresh their age with an older reply.
 function mergeWindow(previous, incoming, now, full, reported) {
   if (full && previous?.invalid) return previous;
+  // The new period clears dated usage from the expired window. Undated
+  // events received after expiry may already describe the new period.
+  if (full && reported?.afterExpiry && Number.isFinite(incoming.resetsAt) && incoming.resetsAt > previous.resetsAt) {
+    previous = reported.afterExpiry;
+    reported = { windowDurationMins: previous.windowDurationMins != null };
+  }
   // Metadata inherited from before the request cannot date a sparse event
   // or override an explicit duration in the reply.
   const comparable = (!full || reported?.resetsAt) && Number.isFinite(previous?.resetsAt) && Number.isFinite(incoming.resetsAt);
@@ -113,6 +119,11 @@ export class LimitMonitor {
           const reported = changed.reported[key] ??= {};
           reported.resetsAt ||= w.resetsAt != null;
           reported.windowDurationMins ||= w.windowDurationMins != null;
+          if (reported.resetsAt && w.resetsAt == null && reading.resetsAt * 1000 <= now) {
+            reported.afterExpiry = mergeWindow(reported.afterExpiry, w, now, false);
+          } else if (w.resetsAt > previous?.resetsAt) {
+            delete reported.afterExpiry;
+          }
         }
       }
       for (const key of ['spendControlReached', 'rateLimitReachedType']) {

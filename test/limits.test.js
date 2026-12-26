@@ -262,6 +262,33 @@ test('a sparse update cannot use a preflight reset to discard a critical overlap
   }
 });
 
+test('an expired reset cannot date a later usage-only event during a pending read', () => {
+  const expires = now / 1000 + 1;
+  for (const slot of ['primary', 'secondary']) {
+    const data = reading => ({ rateLimits: { [slot]: reading } });
+    for (const [old, recent, reply, expected] of [[5, 99, 5, 99], [99, 5, 5, 5], [99, 5, 95, 95]]) {
+      const m = make(), updates = new Map();
+      m.ingest(data(window(old, expires)), now, false, updates);
+      const pending = m.ingest(data({ usedPercent: recent }), now + 1000, false, updates);
+      assert.equal(pending.health, 'unknown', 'the event alone cannot establish a reset');
+      const result = m.ingest(data(window(reply)), now + 1001, true, updates);
+      assert.equal(result.windows[0].usedPercent, expected);
+      assert.equal(result.windows[0].at, now + 1000);
+      assert.equal(result.windows[0].resetsAt, reset);
+      assert.equal(result.canStart, expected < 90);
+    }
+  }
+});
+
+test('a late event explicitly tied to the old period cannot block a confirmed reset', () => {
+  const m = make(), updates = new Map(), expires = now / 1000 + 1;
+  m.ingest(payload(5, 5, expires), now, false, updates);
+  m.ingest(payload(99, 5, expires), now + 1001, false, updates);
+  const result = m.ingest(payload(5), now + 1002, true, updates);
+  assert.equal(result.canStart, true);
+  assert.equal(result.windows[0].at, now + 1002);
+});
+
 test('an overlapping full read cannot roll back a reset or erase an account block', () => {
   const m = make(), updates = new Map();
   m.ingest({ rateLimits: { primary: window(10, reset + 1000) } }, now, false, updates);
