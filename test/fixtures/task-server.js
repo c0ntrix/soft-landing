@@ -1,6 +1,7 @@
 // Account-free app-server fixture for native package tests. No model/network calls.
 import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { randomUUID } from 'node:crypto';
 let thread = 'package-thread';
 const emit = (method, params) => process.stdout.write(JSON.stringify({ method, params }) + '\n');
 createInterface({ input: process.stdin }).on('line', line => {
@@ -12,12 +13,13 @@ createInterface({ input: process.stdin }).on('line', line => {
   else if (m.method === 'account/rateLimits/read') reply({ rateLimits: { limitId: 'codex', primary: { usedPercent: process.env.TEST_QUOTA_LOG ? 25 : 0, windowDurationMins: 300, resetsAt: Date.now() / 1000 + 3600 } } });
   else if (m.method === 'thread/start' || m.method === 'thread/resume') reply({ thread: { id: thread, status: { type: 'idle' }, turns: [] } });
   else if (m.method === 'turn/start') {
-    reply({ turn: { id: 'package-turn' } });
-    emit('turn/started', { threadId: thread, turn: { id: 'package-turn' } });
+    const turn = { id: randomUUID() };
+    reply({ turn });
+    emit('turn/started', { threadId: thread, turn });
     setTimeout(() => {
       const checkpoint = { goal: 'package test', completed: ['fixture turn'], files: [], tests: ['fixture only'], open: [], uncertain: [], nextStep: 'verify package state' };
       emit('item/completed', { threadId: thread, item: { id: 'message', type: 'agentMessage', text: '<soft-landing-checkpoint>' + JSON.stringify(checkpoint) + '</soft-landing-checkpoint>' } });
-      emit('turn/completed', { threadId: thread, turn: { id: 'package-turn', status: 'completed' } });
+      emit('turn/completed', { threadId: thread, turn: { ...turn, status: 'completed' } });
     }, 25);
   } else if (m.id !== undefined) reply({});
 });

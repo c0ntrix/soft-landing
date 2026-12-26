@@ -131,8 +131,8 @@ export async function main(args = process.argv.slice(2)) {
     controller.on('notice', text => console.error(`[Soft Landing] ${text}`));
     controller.on('checkpoint', name => console.log(`[Checkpoint saved] ${name}`));
     console.log(`Run: ${controller.store.id}\nState: ${controller.store.dir}`);
-    await controller.prepare({ goal: prompt, resume });
     process.on('SIGINT', onSignal);
+    await controller.prepare({ goal: prompt, resume });
     const state = await controller.run(resume ? { resumePrompt: prompt } : {});
     console.log(`Run ${state.id}: ${state.status}. Resume manually with --run ${state.id}.`);
     if (!['turn-completed', 'paused'].includes(state.status)) process.exitCode = 2;

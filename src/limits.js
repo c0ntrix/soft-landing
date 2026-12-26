@@ -142,7 +142,7 @@ export class LimitMonitor {
     if (this.sent[key]?.reset === resetsAt) delete this.sent[key];
   }
   rearmHandoffs(windows) {
-    // Resume has confirmed recovery above the handoff threshold. Keep warning suppression for the same window.
+    // A safe preflight still keeps warning suppression for the same window.
     for (const { key } of windows) {
       if (this.sent[key]?.severity === 'handoff') this.sent[key].severity = 'warning';
     }

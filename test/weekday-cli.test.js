@@ -52,8 +52,9 @@ function fixture(t, finalRead) {
       }
       else if (method === 'thread/start' || method === 'thread/resume') reply({ thread: { id: 'synthetic', status: { type: 'idle' } } });
       else if (method === 'turn/start') {
-        reply({ turn: { id: 'turn' } });
-        send({ method: 'turn/completed', params: { threadId: 'synthetic', turn: { id: 'turn', status: 'completed' } } });
+        const turnId = require('node:crypto').randomUUID();
+        reply({ turn: { id: turnId } });
+        send({ method: 'turn/completed', params: { threadId: 'synthetic', turn: { id: turnId, status: 'completed' } } });
       }
     });
   `);
