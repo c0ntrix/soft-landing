@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.0-beta.1
+
+- **Keep the chat you’re in.** [Install the plugin](INSTALL.md) in Codex
+  or Claude Code. Check every chat by default or start selected prompts
+  with `Use Soft Landing.` Both thresholds are configurable.
+- **Save before a pause.** The plugins ask your agent to save useful
+  progress when quota runs low. At the pause threshold, new prompts
+  are held. During a turn Codex gets a request to finish and Claude Code
+  can stop after a batch of tools.
+- **Pick up in the same project.** The [standalone skill](INSTALLATION.md#install-the-skill)
+  works on request in Codex, Claude Code, OpenCode and Gemini CLI.
+  Use the skill ZIP with Node.js 22+ or install through `npx skills`.
+- **Check what changed.** A save reports how many files it could check.
+  `review` returns the notes and current file checks in one call. A path
+  that was absent at save time can now show up as newly created.
+- **Keep using existing tasks.** The optional desktop menu still runs
+  supervised Codex tasks and can review earlier saves. The new in-chat
+  plugins are a separate install.
+
 ## 0.3.0-beta.2
 
 - **Tell Codex what you verified.** In **4**, press `a` to draft a note

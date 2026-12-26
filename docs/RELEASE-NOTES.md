@@ -1,60 +1,65 @@
-## Soft Landing 0.3.0-beta.2
+## Soft Landing 0.4.0-beta.1
 
-The checkpoint says to request a review. You check the queue and find
-receipt #42. In **4**, press `a` and tell Codex “The review is already
-queued. Skip it.” Check the note, then press `y` to resume the same thread.
+Keep working in your usual coding chat. The new Codex and Claude Code
+plugins watch quota, ask your agent to save useful progress and hold new
+prompts when you’re close to a limit. You choose which chats to protect.
 
-### Changes since beta 1
+### Install in your chat
 
-- **Review before retrying.** Saved steps appear separately from current
-  files. Timeouts and broken pipes now flag possible partial writes.
-- **Safer restarts.** A corrected quota reset time can no longer hide a
-  critical update during the final check. Soft Landing stops if the
-  active task folder moves or the controller loses its lock.
-- **Narrower sharing.** `status --list` omits task text. A shared Codex
-  checkpoint expires when its notes or warnings change, even on an
-  open connection. Failed and interrupted turns carry a warning.
-- **Claude Code preview.** A newer critical reading can still request
-  a pause after the previous one expires. Look for a checkpoint ID
-  to confirm the save.
+Give your agent this request. Replace `for all my chats` with
+`only when I ask` to choose conversations individually.
 
-### Try it without an account
+```text
+Install Soft Landing for all my chats using
+https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
+```
 
-1. Under **Assets**, choose the ZIP ending in `macos-arm64.zip` for Apple
-   silicon, `macos-x64.zip` for Intel Macs or `windows-x64.zip` for
-   64-bit Intel or AMD PCs.
-2. [Verify the download](https://github.com/c0ntrix/soft-landing/blob/v0.3.0-beta.2/docs/PACKAGE-CHECK.md),
-   then extract the entire ZIP into an empty folder. Run **OPEN.command**
-   on Mac or **OPEN.cmd** on Windows. The ZIP includes Node.js.
-3. Choose **6**. Find the edited draft, missing outline and unconfirmed
-   request. Press `r` to check the simulated receipt.
+- **Codex** · Reopen your chat and review both commands in `/hooks`.
+  Checks start when you trust them. You need a local ChatGPT profile.
+- **Claude Code** · Check `/soft-landing-quota` after a response. The
+  plugin uses the last limits Claude Code reported.
+- **OpenCode or Gemini CLI** · The standalone skill supports saves and
+  reviews on request. Try “Use Soft Landing. Fix the login timeout and
+  run the tests. Save my place at each milestone.”
 
-**INSTALL** adds a desktop shortcut and the Codex skill.
-[Keep your saved tasks when updating](https://github.com/c0ntrix/soft-landing/blob/v0.3.0-beta.2/INSTALLATION.md#update).
-The launchers and installers are unsigned.
+The install request follows `main`. To pin a fresh install to this beta,
+use the [manual instructions](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.1/docs/AGENT-SETUP.md)
+with `c0ntrix/soft-landing@v0.4.0-beta.1` for the Codex marketplace or
+`c0ntrix/soft-landing#v0.4.0-beta.1` for Claude Code.
 
-### Use it with your agent
+### When quota runs low
 
-- **Codex** · Sign in with ChatGPT and start a task with **3**. Press
-  Enter to warn at 20% remaining and request a pause at 10%, or enter
-  your own pair such as `30/15`. Review and resume with **4**. Tasks keep
-  their settings. Existing chats can't be attached.
-- **Claude Code and OpenCode** · Choose **7** to save and review notes
-  in the same project through MCP. You can also share one reviewed Codex
-  checkpoint from **4**. Sharing alone does not monitor quota.
-- **Claude Code on Mac** · Choose **8** to try quota warnings and pause
-  requests in an interactive session. This preview needs recent status
-  line data. It can't check quota before launch. Events over 4 MiB can
-  skip the pause check. [Set up a client and review the limits](https://github.com/c0ntrix/soft-landing/blob/v0.3.0-beta.2/docs/AGENT-SETUP.md)
+At **20% left**, Soft Landing asks your agent to save progress at a
+safe point. At **10%**, it holds new prompts. During a turn it asks
+Codex to finish or stops Claude Code after a tool batch. Both percentages
+are configurable.
 
-Keep the window open. Warnings can arrive late. Verify uncertain actions
-before trying again. You decide when to resume.
+Checks can be late or unavailable. A held prompt never ran. A save
+requires permission and can use tokens. Look for its `portable-` ID.
+After the reset, open the same project and ask
 
-### What we tested
+> Use Soft Landing. Review my last save, check what changed and pick up where we left off.
 
-[Five interrupted Codex sessions](https://github.com/c0ntrix/soft-landing/blob/v0.3.0-beta.2/docs/BENCHMARK.md)
-preserved all five draft edits and produced no duplicate local receipts.
-We used a signed-in account on Apple silicon and forced each interruption.
-The Claude Code and OpenCode checks used real clients with simulated
-responses. We did not exhaust a subscription or test a live reset.
-[Full test report](https://github.com/c0ntrix/soft-landing/blob/v0.3.0-beta.2/docs/TEST-REPORT.md)
+A review checks the listed files for edits, creations and deletions.
+Verify uncertain actions before repeating them. Your files stay in
+your working folder. Soft Landing does not restore overwritten contents.
+
+### Downloads
+
+Choose an asset under **Assets** and [verify it](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.1/docs/PACKAGE-CHECK.md)
+with the matching `.sha256` file.
+
+| ZIP ending | Use it for |
+| --- | --- |
+| `-skill.zip` | All four agents on Mac, Linux or Windows with Node.js 22+. Includes the skill without quota hooks. |
+| `-macos-arm64.zip` | Optional desktop tools for Apple silicon |
+| `-macos-x64.zip` | Optional desktop tools for Intel Macs |
+| `-windows-x64.zip` | Optional desktop tools for 64-bit Intel or AMD PCs |
+| `-source.zip` | Source, tests and reproducible build instructions |
+
+Desktop packages include Node.js and unsigned launchers. Extract into
+an empty folder and run **OPEN** for the menu. Choose **6** for an offline
+demo. **INSTALL** adds a desktop shortcut and the Codex skill.
+
+[Upgrading from 0.3](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.1/INSTALLATION.md#update) ·
+[What we tested](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.1/docs/TEST-REPORT.md)

@@ -5,14 +5,14 @@ body:
     id: environment
     attributes:
       label: Your setup
-      description: OS, CPU architecture, Soft Landing version, coding agent and its version.
+      description: OS, CPU architecture, Soft Landing version, coding agent and its version. Mention the plugin, standalone skill or desktop download you used.
     validations:
       required: true
   - type: textarea
     id: reproduce
     attributes:
       label: What happened?
-      description: Include the menu option or command, expected result and actual result. Remove private paths, secrets and account details.
+      description: Include the prompt or command, expected result and actual result. For quota checks, mention whether you enabled all chats or selected chats. Remove private paths, secrets and account details.
     validations:
       required: true
   - type: textarea
