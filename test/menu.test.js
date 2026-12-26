@@ -605,7 +605,7 @@ test('Desktop MCP setup prints project JSON without opening clients or writing s
       ? { mcpServers: { 'soft-landing': { type: 'stdio', command: process.execPath, args } } }
       : { mcp: { servers: { soft_landing: { type: 'local', command: [process.execPath, ...args] } } } });
     assert.match(stdout, /No quota monitoring or automatic pause/);
-    assert.ok(stdout.includes((choice === '1' ? 'claude' : 'opencode') + ' mcp list'));
+    assert.ok(stdout.includes(choice === '1' ? 'claude mcp list' : 'soft_landing from mcp.servers'));
     assert.match(stdout, /all portable checkpoints/);
     assert.match(stdout, /model provider/);
     assert.deepEqual(readdirSync(cwd), []);

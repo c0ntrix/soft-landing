@@ -54,13 +54,13 @@ predates portable checkpoints.
 2. Copy the printed JSON into the matching file **in that project**. If
    the file already exists, merge just the new server entry. Keep local
    paths out of shared commits. The menu never edits your settings.
-3. Check the connection in that folder with `claude mcp list` or
-   `opencode mcp list`. Approve the local server if prompted.
+3. Reopen the agent in that folder. Approve the server only after checking
+   the executable and project paths. Try a [handoff](#try-a-handoff).
 
 | Agent | Project file | What to check |
 | --- | --- | --- |
-| [Claude Code](https://code.claude.com/docs/en/mcp) | `.mcp.json` | Check the command and folder. Select **Use this MCP server** if you trust them. |
-| [OpenCode](https://opencode.ai/docs/mcp-servers/) | `opencode.json` | Look for `soft_landing` under `mcp.servers`. OpenCode can group the tools in Code Mode. |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | `.mcp.json` | Run `claude mcp list` here. Check that the entry says **Connected**. |
+| [OpenCode](https://opencode.ai/docs/mcp-servers/) | `opencode.json` | Look for `soft_landing` under `mcp.servers`. Test with a saved ID. In OpenCode 2.6.7, `mcp list --standalone` can miss a working project server. |
 
 Repeat for the second agent, pointing it at the **same project**. The
 absolute path always points to that folder, even if you copy the settings

@@ -271,7 +271,8 @@ async function showMcpConfig() {
   console.log('\nKeep this copy of Soft Landing in place. If you move or install it, generate new settings.');
   console.log('This connects the agent to all portable checkpoints in the selected project.');
   console.log('The agent may send notes and file checks to its model provider.');
-  console.log('Check the connection with ' + (claude ? 'claude' : 'opencode') + ' mcp list.');
+  if (claude) console.log('Reopen Claude here, approve the server and check its status with claude mcp list.');
+  else console.log('Reopen OpenCode here to load soft_landing from mcp.servers.');
   console.log('To open one checkpoint, choose 4 here, then ask your agent to run review_checkpoint with its ID.');
   console.log('Checkpoints only. No quota monitoring or automatic pause.');
   await ask('\nPress Enter to return to the menu: ');
