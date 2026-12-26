@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Soft Landing</title>
+  <rect width="64" height="64" rx="14" fill="#fff1d2"/>
+  <path d="M7 29 27 47 22 28M57 29 37 47 42 28" stroke="#113c40" stroke-width="2.6" fill="none"/>
+  <path fill="#ef5432" d="M5 32C5 17 17 6 32 6S59 17 59 32Q53 28 48 31 43 27 38 30 32 26 26 30 21 27 16 31 11 28 5 32Z"/>
+  <path fill="#fff1d2" d="M16 31C17 16 25 6 32 6 28 6 26 16 26 30Q21 27 16 31ZM48 31C47 16 39 6 32 6 36 6 38 16 38 30Q43 27 48 31Z"/>
+  <g fill="#113c40">
+    <rect x="24" y="43" width="6" height="14" rx="1.5"/>
+    <rect x="34" y="43" width="6" height="14" rx="1.5"/>
+  </g>
+</svg>

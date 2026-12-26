@@ -1,14 +1,76 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1248" height="376" viewBox="0 0 1248 376" role="img" aria-labelledby="title description">
   <title id="title">Soft Landing</title>
-  <desc id="desc">A descending path lands on a saved checkpoint. Quota warnings, checkpoints and manual resume.</desc>
-  <rect width="1200" height="340" rx="24" fill="#101c2b"/>
-  <path d="M60 70H1140M60 135H1140M60 200H1140M60 265H1140" stroke="#203045" stroke-width="1"/>
-  <path d="M820 68C863 70 851 166 902 184S978 224 1040 224" fill="none" stroke="#88dfc2" stroke-width="6" stroke-linecap="round"/>
-  <path d="M808 57l30 12-28 15 5-15z" fill="#88dfc2"/>
-  <circle cx="1040" cy="224" r="10" fill="#88dfc2"/>
-  <path d="M986 250h108" stroke="#88dfc2" stroke-width="4" stroke-linecap="round"/>
-  <text x="74" y="91" font-family="Arial,Helvetica,sans-serif" font-size="15" letter-spacing="4" fill="#88dfc2">SAVE YOUR PLACE</text>
-  <text x="70" y="180" font-family="Arial,Helvetica,sans-serif" font-size="72" font-weight="700" letter-spacing="-2" fill="#f3f6f7">soft landing</text>
-  <text x="74" y="231" font-family="Arial,Helvetica,sans-serif" font-size="25" fill="#b6c4d3">Quota warnings, checkpoints and manual resume.</text>
-  <text x="74" y="295" font-family="Arial,Helvetica,sans-serif" font-size="15" fill="#8396ac">FOR CODEX  /  LOCAL CHECKPOINTS  /  OPEN SOURCE</text>
+  <desc id="description">A parachute carries a pause symbol down into a mountain valley.</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#f2efdd"/>
+      <stop offset=".76" stop-color="#ffe6bc"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1248" height="376" rx="22"/></clipPath>
+    <path id="fir" d="M0 0-5 24-2 23-10 42-5 40-14 60-7 58-19 82H19L8 59 13 61 5 41 10 43 2 23 5 25Z"/>
+    <g id="grove">
+      <use xlink:href="#fir" transform="translate(0 4) scale(.8)"/>
+      <use xlink:href="#fir" transform="translate(21 14) scale(.6)"/>
+      <use xlink:href="#fir" transform="translate(46 0) scale(.9)"/>
+      <use xlink:href="#fir" transform="translate(70 26) scale(.44)"/>
+    </g>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path fill="url(#sky)" d="M0 0H1248V376H0Z"/>
+    <circle cx="1041" cy="206" r="141" fill="#fff7d6"/>
+    <path fill="#fffbed" opacity=".8" d="M0 68Q30 57 56 61 85 48 121 60L182 68ZM617 80Q652 73 692 74 733 60 759 73L803 80ZM1095 135Q1141 126 1160 127 1198 115 1248 112V135Z"/>
+    <path fill="#aec2ac" d="M0 272 90 250 157 274 210 263 285 277 341 274 386 260 423 263 473 254 501 248 568 271 602 271 644 280 690 265 723 267 755 256 779 254 827 236 870 255 951 282 1044 265 1081 244 1111 241 1152 222 1175 224 1248 197V376H0Z"/>
+    <path d="M386 260 423 263 473 254 501 248 450 273ZM723 267 755 256 779 254 827 236 769 270ZM1044 265 1081 244 1111 241 1152 222 1091 259Z" fill="#809e8c" opacity=".52"/>
+    <path fill="#719e90" d="m0 226 66 17 58 26 39 5 92 32 91-8 92-13 27 3 44-7 117 20 66-13 18 2 39-2 27 6 107 11 67-6 69 14 55-4 214-43V376H0Z"/>
+    <g fill="#4a8d7f">
+      <use xlink:href="#grove" transform="translate(245 278) scale(.45)"/>
+      <use xlink:href="#grove" transform="translate(275 285) scale(.4)"/>
+      <use xlink:href="#grove" transform="translate(316 288) scale(.32)"/>
+      <use xlink:href="#grove" transform="translate(360 291) scale(.23)"/>
+      <use xlink:href="#grove" transform="translate(497 288) scale(.23)"/>
+      <use xlink:href="#grove" transform="translate(1145 239) scale(.66)"/>
+      <use xlink:href="#grove" transform="translate(1113 263) scale(.44)"/>
+      <use xlink:href="#grove" transform="translate(1080 271) scale(.36)"/>
+    </g>
+    <path fill="#307a70" d="M0 320C105 285 177 287 245 295S380 306 464 297 569 293 632 309 728 341 855 332 1021 305 1072 290 1127 273 1178 241L1248 194V376H0Z"/>
+    <path fill="#f3d9ac" d="M638 376C692 353 817 357 835 345 846 338 778 333 828 328 794 334 875 337 852 347 823 359 696 362 734 376Z"/>
+    <g fill="#0c3f40">
+      <path d="M0 281C97 266 169 311 266 318S445 324 531 357L595 376H0ZM843 376C983 334 1047 366 1135 314Q1202 264 1248 263V376Z"/>
+      <use xlink:href="#grove" transform="translate(12 229) scale(1.18)"/>
+      <use xlink:href="#grove" transform="translate(117 254) scale(.97)"/>
+      <use xlink:href="#grove" transform="translate(200 280) scale(.71)"/>
+      <use xlink:href="#grove" transform="translate(286 301) scale(.48)"/>
+      <use xlink:href="#grove" transform="translate(1160 230) scale(1.46)"/>
+      <use xlink:href="#grove" transform="translate(1128 275) scale(.92)"/>
+      <use xlink:href="#grove" transform="translate(1076 319) scale(.66)"/>
+    </g>
+    <path transform="translate(587 -38) scale(.72)" d="M754 170q9-2 16 6 6-12 14-13m-43 29q6 0 9 5 5-7 11-7m34-43q7-3 13 3 2-7 8-9" fill="none" stroke="#44796a" stroke-width="2.8" stroke-linecap="round"/>
+    <!-- A pair of pause bars hangs from the canopy. -->
+    <g transform="translate(940 39) rotate(9 0 174)">
+      <path d="M-109 105-14 188-65 101M-22 98-14 188M109 105 14 188 65 101M22 98 14 188" fill="none" stroke="#113c40" stroke-width="2.8" stroke-linejoin="round"/>
+      <path d="M-111 109C-111 48-64 0 0 0S111 48 111 109Q88 91 65 105 45 89 22 102 0 86-22 102-45 89-65 105-88 91-111 109Z" fill="#ef5432"/>
+      <path d="M-65 105C-61 40-28 0 0 0-13 0-24 43-22 102Q-45 89-65 105ZM65 105C61 40 28 0 0 0 13 0 24 43 22 102Q45 89 65 105Z" fill="#fff5dd"/>
+      <path d="M-111 109C-111 48-64 0 0 0-42 2-82 51-85 100Q-99 100-111 109Z" fill="#ff8652"/>
+      <path d="M70 27Q111 58 111 109 91 93 65 105 45 89 22 102 3 89-17 99 53 89 70 27Z" fill="#a7322a" opacity=".17"/>
+      <g fill="#113c40">
+        <rect x="-22" y="181" width="16" height="42" rx="4"/>
+        <rect x="6" y="181" width="16" height="42" rx="4"/>
+      </g>
+    </g>
+    <!-- Custom lettering keeps the title independent of installed fonts. -->
+    <g transform="translate(78 114) scale(1.04)" fill="#113c40" fill-rule="evenodd">
+      <path d="M56 12 47 21Q39 12 28 12C20 12 15 16 15 22 15 28 21 30 33 33 50 37 58 43 58 56 58 71 46 81 28 81 15 81 5 76-2 68L8 58Q16 68 29 68C38 68 44 64 44 58 44 52 38 49 25 46 8 42 1 36 1 23 1 9 12-1 29-1 41-1 50 4 56 12Z"/>
+      <path d="M93 21C110 21 123 34 123 51S110 81 93 81 63 68 63 51 76 21 93 21ZM93 33C83 33 77 41 77 51S83 69 93 69 109 61 109 51 103 33 93 33Z"/>
+      <path d="M134 80V34H125V22H134V18C134 4 142-3 155-3Q160-3 164-2V10Q161 9 157 9C150 9 148 12 148 18V22H161V34H148V80Z"/>
+      <path d="M173 60V34H165V22H173V6H187V22H201V34H187V59Q187 68 195 68 199 68 202 66V78Q198 81 191 81 173 81 173 60Z"/>
+      <path d="M230 0H245V67H280V80H230Z"/>
+      <path d="M310 21Q321 21 328 30V22H342V80H328V72Q321 81 310 81C294 81 282 68 282 51S294 21 310 21ZM312 33C303 33 296 41 296 51S303 69 312 69 329 61 329 51 322 33 312 33Z"/>
+      <path id="n" d="M352 80V22H366V30Q372 21 384 21C398 21 406 30 406 45V80H392V48Q392 34 380 34C371 34 366 40 366 49V80Z"/>
+      <path d="M441 21Q452 21 459 30V-2H473V80H459V72Q452 81 441 81C425 81 413 68 413 51S425 21 441 21ZM443 33C434 33 427 41 427 51S434 69 443 69 460 61 460 51 453 33 443 33Z"/>
+      <circle cx="490" cy="5" r="8.5"/>
+      <path d="M483 22H497V80H483Z"/>
+      <use xlink:href="#n" x="155"/>
+      <path d="M596 21Q607 21 614 30V22H628V75Q628 104 598 104 582 104 572 96L579 85Q586 92 598 92 614 92 614 76V70Q607 78 596 78C580 78 568 66 568 50S580 21 596 21ZM598 33C589 33 582 40 582 50S589 66 598 66 615 60 615 50 608 33 598 33Z"/>
+    </g>
+  </g>
 </svg>
