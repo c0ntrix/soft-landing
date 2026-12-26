@@ -170,7 +170,7 @@ test('portable file comparisons stay inside the project and preserve missing evi
   assert.equal(call('review_checkpoint', { id }).files[0].status, 'unchanged');
   rmSync(join(cwd, 'draft.md'));
   writeFileSync(join(cwd, 'missing.txt'), 'Later');
-  assert.deepEqual(call('review_checkpoint', { id }).files.map(f => f.status), ['missing', 'unchecked', 'unchecked']);
+  assert.deepEqual(call('review_checkpoint', { id }).files.map(f => f.status), ['missing', 'created', 'unchecked']);
 });
 
 test('portable writes reject extra authority, invalid paths and oversized notes before creating state', t => {

@@ -51,7 +51,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       assert.equal(readFileSync(receipt, 'utf8'), 'sample review recorded\n');
       assert.match(readFileSync(join(cwd, 'draft.md'), 'utf8'), /editor’s change/);
       assert.equal(existsSync(join(cwd, 'outline.md')), false);
-      assert.equal(handoff.inspection.files['outline.md'], 'missing');
+      assert.equal(handoff.inspection.files['outline.md'], 'absent inside workspace');
       finish({
         completed: ['Verified the edited draft and the existing review receipt.'],
         files: ['draft.md', 'review-receipt.txt'], tests: ['Draft and receipt checked'],

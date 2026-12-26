@@ -145,6 +145,8 @@ export function unlock(cwd) {
 const maxCheckpointFiles = 200;
 const maxCheckpointFileBytes = 5 * 1024 * 1024;
 const maxGitStatusBytes = 16 * 1024;
+// Older snapshots used "missing" for any ENOENT, including dangling links.
+const verifiedAbsence = 'absent inside workspace';
 
 function outsideWorkspace(cwd, path) {
   const rel = relative(cwd, path);
@@ -158,11 +160,14 @@ function checkpointPath(cwd, file) {
   return isAbsolute(file) ? file : cwd + sep + file;
 }
 
-function fileFingerprint(cwd, path) {
+function fileFingerprint(cwd, path, wasAbsent = false) {
   if (outsideWorkspace(cwd, path)) return 'outside workspace; inspect manually';
+  let actualPath;
   try {
-    const actualPath = realpathSync.native(path);
+    actualPath = realpathSync.native(path);
     if (outsideWorkspace(cwd, actualPath)) return 'symlink outside workspace; inspect manually';
+    // A replacement directory may lead outside and then link back inside.
+    if (wasAbsent && workspaceEntry(cwd, path) !== 'present') return 'unresolved path';
     // macOS realpath can drop an invalid trailing slash on a regular file.
     const stat = statSync(path);
     if (!stat.isFile() || stat.size > maxCheckpointFileBytes) return 'directory or >5 MB; inspect manually';
@@ -170,23 +175,37 @@ function fileFingerprint(cwd, path) {
     if (file.length > maxCheckpointFileBytes) return 'directory or >5 MB; inspect manually';
     return { sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length };
   } catch (error) {
-    return error.code === 'ENOENT' ? 'missing' : 'unreadable';
+    // Disappearance after a successful lookup is an inconclusive observation.
+    if (error.code !== 'ENOENT' || actualPath) return 'unreadable';
+    return workspaceEntry(cwd, path) === verifiedAbsence ? verifiedAbsence : 'unresolved path';
   }
 }
 
-// An absent target can also be reached through a dangling or external symlink.
-function missingInsideWorkspace(cwd, path) {
-  for (let ancestor = path; ancestor !== cwd; ancestor = dirname(ancestor)) {
-    try {
-      lstatSync(ancestor);
-    } catch (error) {
-      if (error.code === 'ENOENT') continue;
-      return false;
+// Find the first absent entry without following a dangling link. Resolve each
+// existing link before handling "..", as in the original filesystem lookup.
+function workspaceEntry(cwd, path) {
+  const root = cwd.endsWith(sep) ? cwd : cwd + sep;
+  if (!path.startsWith(root)) return;
+  const parts = path.slice(root.length).split(sep);
+  if (!parts.at(-1) || parts.at(-1) === '.') return;
+  let parent = cwd;
+  try {
+    for (const [i, part] of parts.entries()) {
+      if (!part || part === '.') continue;
+      parent = join(parent, part);
+      if (part === '..' && outsideWorkspace(cwd, parent)) return;
+      let entry = lstatSync(parent, { throwIfNoEntry: false });
+      // Creating a missing folder in "folder/../old" can reveal an existing file.
+      if (!entry) return parts.includes('..', i) ? undefined : verifiedAbsence;
+      if (entry.isSymbolicLink()) {
+        parent = realpathSync.native(parent);
+        if (outsideWorkspace(cwd, parent)) return;
+        entry = statSync(parent);
+      }
+      if (i === parts.length - 1) return 'present';
+      if (!entry.isDirectory()) return;
     }
-    try { return !outsideWorkspace(cwd, realpathSync.native(ancestor)); }
-    catch { return false; }
-  }
-  return true;
+  } catch { /* An unresolved entry is neither a verified absence nor a safe creation. */ }
 }
 
 /** @returns {{ file: string, status: string, reason?: string, sha256?: string }[] | null} */
@@ -197,18 +216,19 @@ export function inspectCheckpointFiles(cwd, checkpoint) {
   return checkpoint.files.map((file, index) => {
     const unchecked = reason => ({ file, status: 'unchecked', reason });
     if (index >= maxCheckpointFiles) return unchecked('200-file limit');
-    const previous = saved && Object.hasOwn(saved, file) ? saved[file] : null;
-    if (typeof previous?.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(previous.sha256)) {
+    const previous = saved && !Array.isArray(saved) && Object.hasOwn(saved, file) ? saved[file] : null;
+    const wasAbsent = previous === verifiedAbsence;
+    if (!wasAbsent && (typeof previous?.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(previous.sha256))) {
       return unchecked('no saved fingerprint');
     }
-    const path = checkpointPath(cwd, file);
-    const current = fileFingerprint(cwd, path);
-    if (current === 'missing' && missingInsideWorkspace(cwd, path)) return { file, status: 'missing' };
-    if (typeof current === 'string') {
-      return unchecked(current === 'missing' ? 'unresolved path' : current);
+    const current = fileFingerprint(cwd, checkpointPath(cwd, file), wasAbsent);
+    if (current === verifiedAbsence) {
+      return wasAbsent ? unchecked('no saved fingerprint') : { file, status: 'missing' };
     }
-    // Two different edits both appear as changed. Keep the exact observation for menu confirmation.
-    return { file, status: current.sha256 === previous.sha256 ? 'unchanged' : 'changed', sha256: current.sha256 };
+    if (typeof current === 'string') return unchecked(current);
+    // Two different edits can have the same status. Confirm the exact contents.
+    const status = wasAbsent ? 'created' : current.sha256 === previous.sha256 ? 'unchanged' : 'changed';
+    return { file, status, sha256: current.sha256 };
   });
 }
 
