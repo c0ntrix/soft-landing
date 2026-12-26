@@ -12,7 +12,7 @@ import { RunStore } from '../src/store.js';
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
 function project(t) {
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'soft landing CLI ')));
+  const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing CLI ')));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
   const saved = process.env.CODEX_BIN;
   process.env.CODEX_BIN = join(cwd, 'unavailable.exe');

@@ -18,7 +18,7 @@ const resumePrompt = 'Resume this task? (y/N, q = quota, s = preview sharing): '
 async function selectRun(t, prepare, canResume, answer = 'n', drive = offlineMenu) {
   const root = mkdtempSync(join(tmpdir(), 'soft-landing-menu-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const cwd = join(realpathSync(root), "Editor's $ draft");
+  const cwd = join(realpathSync.native(root), "Editor's $ draft");
   mkdirSync(cwd);
   prepare(cwd);
   const contents = () => readdirSync(cwd, { recursive: true, withFileTypes: true }).map(entry => {
@@ -168,7 +168,7 @@ test('Desktop menu displays the checkpoint summary and file preview before askin
 });
 
 test('Desktop menu pages through similar tasks by activity and reviews the selected number offline', async t => {
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'soft landing pages ')));
+  const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing pages ')));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
   for (let i = 1; i <= 10; i++) {
     new RunStore(cwd, 'task-' + String(i).padStart(3, '0')).save({
@@ -203,7 +203,7 @@ test('Desktop menu explains when no checkpoint was saved', async t => {
 });
 
 test('Desktop history fits long status labels and wide goals to narrow windows', async t => {
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'soft landing narrow ')));
+  const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing narrow ')));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
   for (let i = 0; i < 10; i++) {
     new RunStore(cwd, 'task-' + i).save({ cwd, status: 'creating-thread', goal: '界'.repeat(100) });
@@ -284,7 +284,7 @@ const startPrompt = 'Start this task? (y/N): ';
 
 async function startTask(t, { configChoice = () => '', projectChoice = path => path,
   afterConfig = [[startPrompt, 'y']], steps, terminal = false } = {}) {
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "Editor's $ menu start ")));
+  const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "Editor's $ menu start ")));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   // A project config would warn immediately if it were implicitly loaded.
   writeFileSync(join(cwd, 'soft-landing.json'), JSON.stringify({ warningRemaining: 100, mode: 'pause' }));
@@ -539,7 +539,7 @@ for (const [label, choice, notice] of [
 }
 
 async function reviewDraft(t, answers) {
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'soft landing edited draft ')));
+  const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing edited draft ')));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
   const store = new RunStore(cwd, 'saved');
   const draft = join(cwd, 'draft.md');
@@ -591,7 +591,7 @@ test('the menu requests confirmation again for each edit since the preview, even
 test('Desktop MCP setup prints project JSON without opening clients or writing settings', async t => {
   const root = mkdtempSync(join(tmpdir(), 'soft landing MCP '));
   t.after(() => rmSync(root, { force: true, recursive: true }));
-  const cwd = join(realpathSync(root), "Editor's $ draft 中文");
+  const cwd = join(realpathSync.native(root), "Editor's $ draft 中文");
   mkdirSync(cwd);
   for (const choice of ['1', '2']) {
     const { stdout, stderr } = await offlineMenu(root, cwd, [
@@ -617,7 +617,7 @@ test('Desktop MCP setup prints project JSON without opening clients or writing s
 test('menu sharing previews only the outgoing checkpoint before offering pinned settings', async t => {
   const root = mkdtempSync(join(tmpdir(), 'soft landing shared '));
   t.after(() => rmSync(root, { force: true, recursive: true }));
-  const cwd = join(realpathSync(root), 'project');
+  const cwd = join(realpathSync.native(root), 'project');
   mkdirSync(cwd);
   const store = new RunStore(cwd, 'example');
   store.checkpoint({ source: 'agent', goal: 'Edit draft', nextStep: 'Read the draft.', files: [] },

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 const fixture = new URL('../test/fixtures/demo-server.js', import.meta.url);
-const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'soft-landing-demo-')));
+const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft-landing-demo-')));
 const home = join(cwd, 'home');
 const editedDraft = '# Release note with an editor’s change\n';
 
