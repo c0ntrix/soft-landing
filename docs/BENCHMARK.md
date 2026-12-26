@@ -132,7 +132,7 @@ actual receipt before deciding whether to retry.
 
 ### What changed since 0.2?
 
-We ran the same seven cases against three releases. Both 0.3 versions
+We ran the same seven cases against four releases. The 0.3 and 0.4 builds
 also flagged one command that the 0.2 release missed. It wrote a receipt
 and then exited with code 130. The warning appeared offline and on resume.
 An exit code alone cannot establish what changed.
@@ -142,6 +142,7 @@ An exit code alone cannot establish what changed.
 | [0.2.0-beta.2](https://github.com/c0ntrix/soft-landing/tree/v0.2.0-beta.2) | 2 of 5 | 3 of 5 |
 | [0.3.0-beta.1](https://github.com/c0ntrix/soft-landing/tree/v0.3.0-beta.1) | 3 of 5 | 4 of 5 |
 | [0.3.0-beta.2](https://github.com/c0ntrix/soft-landing/tree/v0.3.0-beta.2) | 3 of 5 | 4 of 5 |
+| [0.4.0-beta.1](https://github.com/c0ntrix/soft-landing/tree/v0.4.0-beta.1) | 3 of 5 | 4 of 5 |
 
 ### Run the offline benchmark
 

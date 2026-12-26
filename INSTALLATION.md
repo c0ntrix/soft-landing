@@ -59,17 +59,17 @@ out. [What gets stored](SECURITY.md)
 
 ## 1. Download your ZIP
 
-For [Soft Landing releases](https://github.com/c0ntrix/soft-landing/releases),
-open **Assets** under the version you want. Download the ZIP and its
-matching `.zip.sha256` file. [Verify both](docs/PACKAGE-CHECK.md) before
-extracting. The skill ZIP is available from 0.4.0-beta.1 onward.
+Choose one [Soft Landing 0.4.0-beta.1](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.1)
+package. Download both files in its row and
+[verify the ZIP](docs/PACKAGE-CHECK.md) before extracting it.
 
-| Choose | Filename ending |
-| --- | --- |
-| [Standalone skill](#manual-installation) · Linux, Mac or Windows with Node.js 22+ | `-skill.zip` |
-| Desktop · Apple silicon Mac | `-macos-arm64.zip` |
-| Desktop · Intel Mac | `-macos-x64.zip` |
-| Desktop · Windows x64 | `-windows-x64.zip` |
+| Package | Download | Checksum |
+| --- | --- | --- |
+| [Standalone skill](#manual-installation) · Linux, Mac or Windows with Node.js 22+ | [skill.zip](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.1/soft-landing-0.4.0-beta.1-skill.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.1/soft-landing-0.4.0-beta.1-skill.zip.sha256) |
+| Desktop · Apple silicon Mac | [macos-arm64.zip](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.1/soft-landing-0.4.0-beta.1-macos-arm64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.1/soft-landing-0.4.0-beta.1-macos-arm64.zip.sha256) |
+| Desktop · Intel Mac | [macos-x64.zip](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.1/soft-landing-0.4.0-beta.1-macos-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.1/soft-landing-0.4.0-beta.1-macos-x64.zip.sha256) |
+| Desktop · Windows x64 | [windows-x64.zip](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.1/soft-landing-0.4.0-beta.1-windows-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.1/soft-landing-0.4.0-beta.1-windows-x64.zip.sha256) |
+| Source and tests | [source.zip](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.1/soft-landing-0.4.0-beta.1-source.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.1/soft-landing-0.4.0-beta.1-source.zip.sha256) |
 
 On a Mac, check **Apple menu → About This Mac**. On Windows, choose x64
 for a 64-bit Intel or AMD processor. The

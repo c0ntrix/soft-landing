@@ -64,11 +64,13 @@ After a reset, reopen the same project folder. Use the same chat or a
 different agent with the skill installed. Ask for a review before doing
 any more work.
 
-> Use Soft Landing. Review my last save. What changed and what should
-> I verify first?
+> Use Soft Landing. Review the save for the login fix. What changed and
+> what should I verify first?
 
-If several tasks could match, give the ID. When ready, ask your agent
-to continue. A different agent sees the saved notes and current files.
+Include the `portable-` ID from the original chat when you have it.
+The newest save can belong to another task. If no save matches, return
+to the original chat and check what actually ran. When ready, ask your
+agent to continue. A different agent sees the saved notes and current files.
 Your chat history and permissions stay with the original client.
 
 ## Codex plugin
@@ -96,6 +98,11 @@ installation needed to resume the same chat to see both hooks.
   At the warning threshold, Soft Landing asks Codex to save progress.
   At the pause threshold it asks Codex to save and end the turn.
   The running model can keep working. Parallel calls may already be in flight.
+
+In **Only when I ask** mode, a hook event larger than 4 MiB can’t
+identify the chat. The plugin warns and skips that check. If the
+invitation was part of a large paste, send a short prompt starting
+with `Use Soft Landing.` before continuing.
 
 To change the default 20/10 pair, create `~/.codex/soft-landing.json`
 or put the file in your custom `CODEX_HOME`. Keep your existing settings
@@ -142,12 +149,13 @@ your status line in place. If the command is missing, try `/reload-plugins`.
 | In your Claude Code chat | Effect |
 | --- | --- |
 | `/soft-landing-quota` | Show the last reported reading and thresholds. |
-| `/soft-landing-quota 30/15` | Warn at 30% and pause at 15% for this session. |
-| `/soft-landing-quota off` | Keep the skill and turn off quota checks for this session. |
+| `/soft-landing-quota 30/15` | Enable checks for this session, warn at 30% and pause at 15%. |
+| `/soft-landing-quota off` | Keep the skill and ignore invitations until you turn checks back on or start a new session. |
 | `/soft-landing-quota on` | Restore checks with this session’s thresholds. |
 
 For a lasting change, adjust the plugin’s two percentage settings in
 `/config`. A new conversation or `/clear` resets session overrides.
+Check `/soft-landing-quota` again after a reload or restart.
 
 The plugin reads the [windows Claude Code reports](https://github.com/anthropics/claude-code/blob/main/mods/types/claude-code.d.ts)
 from the last response. There is no live account preflight. It uses

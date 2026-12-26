@@ -1,7 +1,8 @@
 # Release procedure
 
-1. Match the root package version with `skills/soft-landing/app/package.json`
-   and both `plugin.json` files under `skills/`. Update the changelog,
+1. Match the root package version with `skills/soft-landing/app/package.json`,
+   both `plugin.json` files under `skills/` and
+   `packaging/soft-landing/.codex-plugin/plugin.json`. Update the changelog,
    release notes and [test report](TEST-REPORT.md). Link to the releases
    list while the new downloads are pending.
 2. Run the [offline suite and native installer checks](../CONTRIBUTING.md).

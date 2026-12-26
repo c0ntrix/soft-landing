@@ -28,9 +28,10 @@ codex plugin add soft-landing@soft-landing
 ```
 
 Verify the plugin appears enabled in `codex plugin list --marketplace soft-landing --json`.
-Ask the user to reopen this same chat, open `/hooks` and review the
-`UserPromptSubmit` and `PostToolUse` commands before trusting them.
-Leave trust to the user. Until then, report quota checks as pending.
+Ask the user to reopen this same chat and review the `UserPromptSubmit`
+and `PostToolUse` commands in `/hooks` (CLI) or **Settings → Hooks**
+(desktop, if available). Leave trust to the user. Until then, report
+quota checks as pending.
 Automatic checks require the default ChatGPT profile to report limits.
 
 **Only when I ask.** If the user wants to choose chats individually,

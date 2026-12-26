@@ -13,7 +13,7 @@ save progress at each milestone. Writing a short note was left for later.
 1. Codex set the timeout to 30,000 milliseconds. It saved the edit with
    the test still pending, ran the test, then saved the passing result.
 2. We added another field to the same file by hand.
-3. In a fresh chat we used the [README prompt](../README.md#pick-up-where-you-left-off).
+3. In a fresh chat we used the [original pickup prompt](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.1/README.md#pick-up-where-you-left-off).
    Codex reviewed the latest save, spotted the new field and wrote the
    note. The edited file, test and saved record were unchanged.
 
@@ -22,6 +22,13 @@ This was a live **Codex CLI 0.178.0** trial on Apple silicon with
 We requested the saves explicitly and simulated a break by closing the
 first conversation. The same model can make different decisions on
 another run.
+
+We also repeated the fix twice **without asking for a save**. One prompt
+began with `Use Soft Landing.` and one went straight to the task. Our test
+harness supplied the Codex hook’s warning for a simulated 15% remaining
+as developer context. In each live trial Codex fixed the timeout, ran the
+test and saved the passing result, a fingerprint of `login.json` and the
+unfinished note. We tested hook delivery separately below.
 
 In a separate trial, a read-only chat identified an edited draft, a
 missing outline and the unfinished migration review. It left the files
@@ -33,6 +40,7 @@ saved from the same running thread.
 | Client | What ran | How we checked it |
 | --- | --- | --- |
 | Codex CLI 0.178.0 | Plugin manager, terminal, app-server and both native hooks | Live account reads, separate scripted quota events and a local test provider |
+| Codex CLI 0.180.0 | Plugin manager, terminal, app-server and both native hooks | Scripted quota events and a local test provider |
 | Claude Code 2.1.358 | Plugin manager, interactive terminal, mod, commands and tool batches | Local scripted responses and synthetic usage windows |
 | OpenCode 2.6.7 | Standalone skill and shell tools | Local scripted responses |
 | Gemini CLI 0.74.1 | Standalone skill and shell tools over ACP | Local scripted responses |
@@ -43,6 +51,10 @@ controls. We did not use paid Claude, Gemini or OpenCode accounts.
 
 ### Codex
 
+- In both CLI versions we installed from the public tag, verified skill
+  discovery and removed the plugin. Both hooks awaited approval. In
+  0.180.0 we also reopened a thread from before installation, approved
+  the hooks and verified that a prompt was held at a simulated 9%.
 - A live Codex session received the install request from the README.
   A restricted terminal allowed the actual plugin commands in a disposable
   profile. Codex fetched the public guide, installed the plugin, verified
@@ -90,10 +102,22 @@ compatibility. The scripted clients did not choose when to save.
 
 ## Packages and upgrades
 
-The [package workflow](https://github.com/c0ntrix/soft-landing/actions/workflows/release.yml)
-runs offline tests, builds the desktop ZIPs and exercises both launchers
-in temporary profiles. See [package checks](PACKAGE-CHECK.md) for what
-runs on each platform.
+The [release workflow](https://github.com/c0ntrix/soft-landing/actions/runs/51978069474)
+passed the offline suite and [installer checks](PACKAGE-CHECK.md) on all
+three platforms.
+
+| Platform | Passed | Skipped | Failed |
+| --- | ---: | ---: | ---: |
+| Apple silicon Mac | 532 | 4 | 0 |
+| Intel Mac | 532 | 4 | 0 |
+| Windows x64 | 511 | 24 | 0 |
+
+We downloaded the [five public ZIPs](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.1)
+and verified the checksums and GitHub build attestations against the tag.
+On Apple silicon we rebuilt all five from the published source ZIP with
+the pinned runtime archives and network access disabled. The ZIPs and
+checksums matched byte for byte. The rebuilt Mac installer passed its
+checks with the bundled Node.js 24.24.0.
 
 In a Mac upgrade from 0.3.0-beta.2 we kept a paused thread and a portable
 save. With a scripted Codex server, wrong profiles and accounts blocked
