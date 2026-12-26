@@ -1,15 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findClaude, spawnAgent } from './environment.js';
 import { mcpConfig } from './mcp-config.js';
+import { RunStore } from './store.js';
 
 const hookScript = fileURLToPath(new URL('./claude-hooks.js', import.meta.url));
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-export const isClaudeSessionId = value => typeof value === 'string' && uuid.test(value);
+export function claudeSessionProblem(cwd, value) {
+  if (typeof value !== 'string' || !uuid.test(value)) return 'Use the Claude session UUID printed at launch. Review portable- IDs in menu 4.';
+  const task = new RunStore(cwd, value.toLowerCase());
+  if (lstatSync(task.dir, { throwIfNoEntry: false })) return 'That is a Codex task ID. Review it in menu 4.';
+}
+
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
 
 // Claude runs its status line in a shell. Only quote paths owned by the
@@ -25,7 +31,8 @@ function settings(dir) {
 
 export async function launchClaude(cwd, { warningRemaining, handoffRemaining }, { resume, menu = false } = {}) {
   if (process.platform === 'win32') throw new Error('The Claude quota preview needs a POSIX terminal. Use menu option 7 for portable checkpoints on Windows.');
-  if (resume !== undefined && !isClaudeSessionId(resume)) throw new Error('Use --resume with the Claude session UUID.');
+  const problem = resume !== undefined && claudeSessionProblem(cwd, resume);
+  if (problem) throw new Error(problem);
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('Run claude in an interactive terminal to see the quota indicator and permission prompts.');
   const executable = findClaude();
   const config = mcpConfig('claude', cwd);

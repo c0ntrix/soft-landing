@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -181,14 +181,31 @@ test('Desktop menu pages through similar tasks by activity and reviews the selec
   const last = 'Task number (p = previous, 0 = back): ';
   const { stdout, stderr } = await offlineMenu(cwd, cwd, [
     ['Choose: ', '4'], ['Project folder (paste its full path): ', cwd],
-    [first, 'n'], [last, 'P'], [first, 'N'], [last, '9'], [resumePrompt, ''],
+    [first, 'n'], [last, '1'], [last, 'P'], [first, 'N'], [last, '9'], [resumePrompt, ''],
   ]);
-  assert.equal(stderr, '');
+  assert.match(stderr, /number shown on this page/);
   const firstPage = stdout.split(first)[0];
   assert.match(firstPage, /1–8 of 10[\s\S]*1  Paused \| Review the draft\n.*task-010/);
   assert.doesNotMatch(firstPage, /task-002/);
   assert.match(stdout, /9–10 of 10[\s\S]*9  Paused \| Review the draft\n.*task-002/);
   assert.match(stdout, /Check receipt 2\n/);
+  assert.ok(stdout.includes('Project: ' + cwd + '\nTask ID: task-002'));
+  assert.doesNotMatch(stdout, /Check receipt 10\n/);
+});
+
+test('a project replaced during confirmation cannot receive the reviewed task', async t => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing changed ')));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const cwd = join(root, 'project');
+  mkdirSync(cwd);
+  const { stdout, stderr } = await offlineMenu(root, root, [
+    ['Choose: ', '3'], ['Project folder', cwd], [taskPrompt, 'Review this draft.\n.'], [configPrompt, ''],
+    [startPrompt, 'y', () => { renameSync(cwd, join(root, 'previous')); mkdirSync(cwd); }],
+  ]);
+  assert.match(stderr, /project folder changed/i);
+  assert.doesNotMatch(stdout, /Checking quota before starting/);
+  assert.deepEqual(readdirSync(cwd), []);
+  assert.equal(existsSync(join(root, 'unexpected-spawn')), false);
 });
 
 test('selecting a task reloads the record if Codex saved while the list was open', async t => {
@@ -704,6 +721,24 @@ test('the menu requests confirmation again for each edit since the preview, even
   assert.equal(readFileSync(draft, 'utf8'), 'Draft C');
 });
 
+test('ambiguous pasted folders require an exact quoted path before sharing', { skip: process.platform === 'win32' }, async t => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing aliases ')));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  for (const [literal, other] of [['Team ', 'Team'], ['Main\\ Folder', 'Main Folder']]) {
+    const cwd = join(root, literal);
+    mkdirSync(cwd);
+    mkdirSync(join(root, other));
+    const setup = [['Choose: ', '7'], ['Agent (', '1']];
+    const { stdout, stderr } = await offlineMenu(root, root, [
+      ...setup, ['Project folder', cwd], ...setup, ['Project folder', '"' + cwd + '"'], ['Press Enter to return', ''],
+    ]);
+    assert.match(stderr, /multiple paths.*double quotes/);
+    const settings = stdout.match(/^\{[\s\S]*?^\}$/gm);
+    assert.equal(settings.length, 1);
+    assert.equal(JSON.parse(settings[0]).mcpServers['soft-landing'].args.at(-1), cwd);
+  }
+});
+
 test('Desktop MCP setup prints project JSON without opening clients or writing settings', async t => {
   const root = mkdtempSync(join(tmpdir(), 'soft landing MCP '));
   t.after(() => rmSync(root, { force: true, recursive: true }));
@@ -723,6 +758,7 @@ test('Desktop MCP setup prints project JSON without opening clients or writing s
     assert.match(stdout, /No quota monitoring or automatic pause/);
     assert.ok(stdout.includes(choice === '1' ? 'claude mcp list' : 'soft_landing from mcp.servers'));
     assert.match(stdout, /all portable checkpoints/);
+    assert.ok(stdout.includes(join(cwd, choice === '1' ? '.mcp.json' : 'opencode.json')));
     assert.match(stdout, /model provider/);
     assert.match(stdout, /save_checkpoint[\s\S]+returned ID[\s\S]+review_checkpoint/);
     assert.deepEqual(readdirSync(cwd), []);
@@ -748,7 +784,11 @@ test('menu sharing previews only the outgoing checkpoint before offering pinned 
     const output = stdout.split('Offline preview.')[1];
     assert.match(output, /Edit draft[\s\S]+Read the draft.[\s\S]+Choose a format/);
     assert.doesNotMatch(output, /Private/);
-    if (!choice) assert.doesNotMatch(output, /--share/);
+    if (!choice) {
+      assert.doesNotMatch(output, /--share/);
+      assert.ok(output.includes('Project: ' + cwd + '\nTask ID: example'));
+      assert.match(output, /Press s to preview sharing/);
+    }
     else {
       const config = JSON.parse(output.match(/^\{[\s\S]*?^\}$/gm)[1]);
       const args = choice === '1' ? config.mcpServers['soft-landing'].args : config.mcp.servers.soft_landing.command;
@@ -821,6 +861,7 @@ test('Claude preview shows the selected policy and requires explicit confirmatio
   assert.equal(stderr, '');
   assert.match(stdout, /warn at 30%, pause at 15%/);
   assert.match(stdout, /replaces the status line/);
+  assert.match(stdout, /New Claude session/);
   assert.match(stdout, /over 4 MiB skips the pause check.*[\s\S]*Open Claude Code/);
   assert.doesNotMatch(stdout, /JSON file path/);
   assert.deepEqual(readdirSync(root), ['guard.cjs']);
@@ -830,12 +871,16 @@ test('a checkpoint ID can be corrected before confirming a Claude session', { sk
   const root = mkdtempSync(join(tmpdir(), 'soft landing Claude '));
   t.after(() => rmSync(root, { force: true, recursive: true }));
   const id = '1cbd091d-3714-45f6-b510-5d2fd2b19981';
+  const managed = new RunStore(root);
+  managed.save({ cwd: root, status: 'paused', goal: 'Edit draft' });
   const { stdout, stderr } = await offlineMenu(root, root, [
     ['Choose: ', '8'], ['Project folder (paste its full path): ', root],
-    ['Claude session ID', 'portable-' + id], ['Claude session ID', id],
+    ['Claude session ID', 'portable-' + id], ['Claude session ID', managed.id], ['Claude session ID', id],
     ['Warn/pause', '30/15'], ['Open Claude Code? (y/N): ', 'No'],
   ]);
   assert.match(stderr, /session UUID.*menu 4/);
+  assert.match(stderr, /Codex task ID/);
+  assert.ok(stdout.includes('Resume Claude session: ' + id));
   assert.equal(stdout.split('Warn/pause').length, 2);
-  assert.deepEqual(readdirSync(root), ['guard.cjs']);
+  assert.deepEqual(readdirSync(root).sort(), ['.soft-landing', 'guard.cjs']);
 });

@@ -4,14 +4,14 @@ import { hash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ask, confirm, discardInputWhile, unsafeInput } from './menu-input.js';
-import { isClaudeSessionId, launchClaude } from './claude.js';
+import { claudeSessionProblem, launchClaude } from './claude.js';
 import { mcpConfig } from './mcp-config.js';
 import { main, PreviewChanged, printSharePreview } from './cli.js';
 import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
 import { listRuns, taskHeading } from './runs.js';
 import { highlight, localTime, plain, quotaPreview, shortGoal, statusLabel, taskPreview } from './terminal.js';
 import { findCodex, spawnAgent, version } from './environment.js';
-import { projectFolder } from './inputs.js';
+import { bindProject } from './inputs.js';
 import { codexEnv, sameWorkspace } from './profile.js';
 import { RunStore, inspectCheckpointFiles } from './store.js';
 
@@ -21,22 +21,34 @@ function runCodex(args, context = {}) {
   return discardInputWhile(() => main(args, { ...context, menu: true }));
 }
 
-function pastedPath(value) {
+function pastedPath(input) {
+  const value = input?.trim();
   if (!value) return value;
   if (value.startsWith('"') && value.endsWith('"')) return value.slice(1, -1);
   if (value.startsWith("'") && value.endsWith("'")) {
     return value.slice(1, -1).replace(/'\\''|'"'"'|''/g, "'");
   }
-  // Terminal on macOS escapes shell punctuation when a folder is dragged in.
-  return value.startsWith('/') ? value.replace(/\\([\\ "'$&()*;<>?{}\[\]`!#|~])/g, '$1') : value;
+  if (!value.startsWith('/') || process.platform === 'win32') return value;
+  // Terminal escapes shell punctuation and may add a trailing space.
+  // Either spelling can also be the literal name of a different folder.
+  const dragged = value.replace(/\\([\\ "'$&()*;<>?{}\[\]`!#|~])/g, '$1');
+  if (input === dragged) return input;
+  const candidates = [...new Set([input, value, dragged])].filter(matchesPath);
+  if (candidates.length > 1) throw new Error('That matches multiple paths. Put the exact path in double quotes.');
+  return candidates[0] ?? dragged;
 }
 
 async function project() {
-  const raw = pastedPath(await ask('Project folder (paste its full path): '));
+  const raw = pastedPath(await ask('Project folder (paste its full path): ', { trim: false }));
   if (!raw) throw new Error('No project folder was provided.');
-  const cwd = projectFolder(raw);
-  if (unsafeInput.test(cwd) || /[\r\n]/.test(cwd)) throw new Error('Please select a folder with a plain-text path.');
-  return cwd;
+  const selected = bindProject(raw);
+  if (unsafeInput.test(selected.cwd) || /[\r\n]/.test(selected.cwd)) throw new Error('Please select a folder with a plain-text path.');
+  return selected;
+}
+
+function checkedFolder(selected) {
+  if (!selected.unchanged()) throw new Error('The project folder changed or is unavailable. Select it again.');
+  return selected.cwd;
 }
 
 function accessNotice(config) {
@@ -56,8 +68,9 @@ function matchesPath(answer) {
 async function taskSettings({ allowFile = true } = {}) {
   console.log(`\nDefaults: warn at ${defaults.warningRemaining}% remaining and request a pause at ${defaults.handoffRemaining}%.`);
   while (true) {
-    const answer = await ask('Warn/pause (e.g. 30/15)' + (allowFile ? ', JSON file path' : '') + ' or Enter for defaults: ');
-    if (answer === null || answer === '/cancel') return;
+    const input = await ask('Warn/pause (e.g. 30/15)' + (allowFile ? ', JSON file path' : '') + ' or Enter for defaults: ', { trim: false });
+    const answer = input?.trim();
+    if (input === null || answer === '/cancel') return;
     if (!answer) return { config: defaults };
     try {
       if (!allowFile || /^[+-]?\d[\d%+./ \t-]*$/.test(answer)) {
@@ -67,7 +80,7 @@ async function taskSettings({ allowFile = true } = {}) {
         }
         return { config };
       }
-      const file = pastedPath(answer);
+      const file = pastedPath(input);
       if (!file.trim()) throw new Error('Enter a JSON file path or press Enter for defaults.');
       return { file, config: loadConfig(file) };
     } catch (error) {
@@ -151,12 +164,14 @@ async function chooseTask(runs) {
     if (!answer || answer === '0') return;
     if (next && answer === 'n') { first += pageSize; continue; }
     if (previous && answer === 'p') { first -= pageSize; continue; }
-    if (/^[1-9]\d*$/.test(answer) && runs[Number(answer) - 1]) return runs[Number(answer) - 1];
-    console.error('Choose a number from the list.');
+    const index = Number(answer) - 1;
+    if (/^[1-9]\d*$/.test(answer) && index >= first && index < end) return runs[index];
+    console.error('Choose a number shown on this page.');
   }
 }
 
-async function savedTasks(cwd) {
+async function savedTasks(folder) {
+  const { cwd } = folder;
   const runs = listRuns(cwd, { select: taskHeading });
   if (!runs.length) {
     console.log('No tasks in this project yet. Choose 3 to start a Codex task.');
@@ -165,11 +180,12 @@ async function savedTasks(cwd) {
   const selected = await chooseTask(runs);
   if (!selected) return;
   // The controller may have saved a new checkpoint while the list was open.
-  const run = new RunStore(cwd, selected.id).load();
+  const run = new RunStore(checkedFolder(folder), selected.id).load();
   console.log();
   const reviewedFiles = showCheckpoint(cwd, run);
   const moved = run.cwd && !sameWorkspace(run.cwd, cwd);
   if (moved || run.kind === 'portable') {
+    console.log('Project: ' + cwd);
     if (run.kind === 'portable') console.log('Checkpoint ID: ' + plain(run.id));
     if (moved) console.log('Offline review only. Open the original project folder to continue or share this task.');
     else console.log('Ask a connected agent to call review_checkpoint with this ID.');
@@ -179,14 +195,16 @@ async function savedTasks(cwd) {
   const options = ['--cwd', cwd, '--run', run.id];
   const context = { reviewed: run, reviewedFiles };
   const share = run.checkpoint?.source === 'agent';
-  if (share) console.log('Press s to preview sharing this checkpoint.');
   while (true) {
-    console.log();
+    console.log('\nProject: ' + cwd + '\nTask ID: ' + run.id);
+    if (share) console.log('Press s to preview sharing this checkpoint.');
     const action = await confirm('Resume this task? (y/N, q = quota): ', share ? ['q', 's'] : ['q']);
+    if (!action) return;
+    checkedFolder(folder);
     if (action === 's') {
       const args = printSharePreview(cwd, run.id);
       console.log('\nCheck for private details before connecting an agent. Choose a format to see settings.');
-      if (await showMcpConfig({ cwd, args, id: run.id })) return;
+      if (await showMcpConfig({ folder, args, id: run.id })) return;
       continue;
     }
     if (action === 'y') {
@@ -204,14 +222,16 @@ async function savedTasks(cwd) {
   }
 }
 
-async function showMcpConfig({ cwd, args, id } = {}) {
+async function showMcpConfig({ folder, args, id } = {}) {
   const choice = await ask('Agent (1 = Claude Code, 2 = OpenCode, Enter = back): ');
   if (!choice) return;
   if (!['1', '2'].includes(choice)) throw new Error('Choose 1 or 2.');
   const claude = choice === '1';
-  const config = mcpConfig(claude ? 'claude' : 'opencode', cwd ?? await project(), args);
+  const cwd = checkedFolder(folder ?? await project());
+  const config = mcpConfig(claude ? 'claude' : 'opencode', cwd, args);
   const file = claude ? '.mcp.json' : 'opencode.json';
-  console.log(`\nCopy into ${file} in this project. Merge with any existing settings.`);
+  console.log('\nCopy into ' + join(cwd, file));
+  console.log('Merge with any existing settings. Check the project path before connecting.');
   console.log('Keep local paths out of Git. No files or settings were changed.\n');
   console.log(JSON.stringify(config, null, 2));
   console.log('\nKeep this copy of Soft Landing in place. If you move or install it, generate new settings.');
@@ -232,22 +252,25 @@ async function showMcpConfig({ cwd, args, id } = {}) {
 }
 
 async function openClaude() {
-  const cwd = await project();
+  const folder = await project();
+  const { cwd } = folder;
   let session;
   while (true) {
     session = await ask('Claude session ID to resume (Enter = new session): ');
     if (session === null || session === '/cancel') return;
-    if (!session || isClaudeSessionId(session)) break;
-    console.error('Use the session UUID printed at launch. Review portable- IDs in menu 4. Type /cancel to go back.');
+    const problem = session && claudeSessionProblem(checkedFolder(folder), session);
+    if (!problem) break;
+    console.error(problem + ' Type /cancel to go back.');
   }
   const settings = await taskSettings({ allowFile: false });
   if (!settings) return;
   console.log(`\nProject: ${cwd}\n${quotaPreview(settings.config)}`);
+  console.log(session ? 'Resume Claude session: ' + session : 'New Claude session');
   console.log('Claude uses your account and can read portable checkpoints here.');
   console.log('Soft Landing replaces the status line for this session. No automatic pause without recent quota data.');
   console.log('A hook event over 4 MiB skips the pause check, even at low quota.');
   if (!await confirm('Open Claude Code? (y/N): ')) return;
-  await launchClaude(cwd, settings.config, { resume: session || undefined, menu: true });
+  await launchClaude(checkedFolder(folder), settings.config, { resume: session || undefined, menu: true });
 }
 
 const options = [
@@ -269,7 +292,7 @@ while (true) {
     if (choice === '1') await runCodex(['doctor']);
     else if (choice === '2') await runCodex(['limits']);
     else if (choice === '3') {
-      const cwd = await project();
+      const folder = await project();
       console.log('Type or paste one or more lines. Finish with . on its own line, or /cancel to go back.');
       const prompt = await ask('What should Codex do in this project? ', { multiline: true });
       if (prompt === null) continue;
@@ -277,13 +300,13 @@ while (true) {
       const settings = await taskSettings();
       if (!settings) continue;
       const { file, config } = settings;
-      console.log(`\nProject: ${cwd}`);
+      console.log(`\nProject: ${checkedFolder(folder)}`);
       if (file) console.log(`Configuration: ${file}`);
       console.log(quotaPreview(config));
       console.log(`Task:\n  ${prompt.replaceAll('\n', '\n  ')}\n`);
       console.log(accessNotice(config) + '\nKeep this window open. Ctrl+C requests an orderly pause.');
       if (!await confirm('Start this task? (y/N): ')) continue;
-      await runCodex(['start', '--cwd', cwd, `--prompt=${prompt}`], { reviewedConfig: config });
+      await runCodex(['start', '--cwd', checkedFolder(folder), `--prompt=${prompt}`], { reviewedConfig: config });
     } else if (choice === '4') {
       await savedTasks(await project());
     } else if (choice === '5') {

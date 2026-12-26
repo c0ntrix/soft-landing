@@ -4,7 +4,7 @@ import { stdin, stdout } from 'node:process';
 export const unsafeInput = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/;
 const readlineEdits = new Set(['a', 'b', 'd', 'e', 'f', 'k', 'l', 'n', 'p', 'u', 'w', 'y']);
 
-export async function ask(text, { multiline = false } = {}) {
+export async function ask(text, { multiline = false, trim = true } = {}) {
   if (stdin.readableEnded) return null;
   const terminal = !!(stdin.isTTY && stdout.isTTY);
   const bracketedPaste = terminal && multiline && process.env.TERM !== 'dumb';
@@ -49,7 +49,7 @@ export async function ask(text, { multiline = false } = {}) {
         // the edited answer in the same read (e.g. "n", Backspace, "y", Enter).
         if (answer !== undefined || unsafeInput.test(line) || (typed && erased)) invalid = true;
         typed = erased = false;
-        if (!multiline) answer = line.trim();
+        if (!multiline) answer = trim ? line.trim() : line;
         else if (!literal && line === '.') answer = lines.join('\n').trim();
         else if (!literal && line === '/cancel') answer = null;
         else {
