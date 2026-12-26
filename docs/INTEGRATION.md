@@ -107,9 +107,9 @@ external outcome. Verify it before retrying.
 
 The review flags failed remote calls, multi-file edits and moves that
 may have taken effect in part. For failed commands, a reported interruption,
-a null exit code or a conventional signal exit can also mean a partial
-write. A normal failure can have side effects too. Check the command log
-and the destination before trying again.
+a missing or contradictory exit code, or a conventional signal exit can
+also mean a partial write. A normal failure can have side effects too.
+Check the command log and the destination before trying again.
 
 A quota hold or rejected start preserves new instructions. A lost start
 receipt leaves them as unconfirmed evidence. Only instructions sent with a

@@ -349,9 +349,11 @@ export function possiblePartialEffects(tool) {
   if (tool.type === 'mcpToolCall' || tool.type === 'dynamicToolCall') return true;
   // A move or batch may have written one path before another failed.
   if (tool.type === 'fileChange') return tool.multiStepEdit === true;
-  // An explicit null means no process exit code was reported.
-  return tool.type === 'commandExecution' &&
-    (tool.interruptRequested === true || tool.exitCode === null || [129, 130, 131, 137, 143].includes(tool.exitCode));
+  // Missing exits and a success code on a failed command are inconclusive.
+  if (tool.type !== 'commandExecution') return false;
+  const { exitCode } = tool;
+  return tool.interruptRequested === true || !Number.isInteger(exitCode) || exitCode <= 0 ||
+    [129, 130, 131, 137, 143].includes(exitCode);
 }
 
 export function needsVerification(tool) {
