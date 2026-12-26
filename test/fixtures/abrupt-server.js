@@ -1,0 +1,78 @@
+// Local stdio server. All files belong to the test's disposable project.
+import assert from 'node:assert/strict';
+import { appendFileSync, writeFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+
+const scenario = process.env.TEST_SCENARIO;
+const threadId = 'saved';
+const action = { id: 'review', type: 'commandExecution', command: 'record receipt', status: 'inProgress' };
+const checkpoint = {
+  goal: 'Review the draft', completed: ['Saved a draft'], files: ['draft.md'], tests: [],
+  open: ['Check for a review receipt'], uncertain: [], nextStep: 'Verify the review.',
+};
+const message = {
+  id: 'draft', type: 'agentMessage',
+  text: '<soft-landing-checkpoint>' + JSON.stringify(checkpoint) + '</soft-landing-checkpoint>',
+};
+const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+const quota = usedPercent => ({ rateLimits: { limitId: 'codex', primary: { usedPercent, windowDurationMins: 300, resetsAt } } });
+const send = data => process.stdout.write(JSON.stringify(data) + '\n');
+const notify = (method, params) => send({ method, params: { threadId, turnId: 'one', ...params } });
+const receipt = () => appendFileSync('receipt.txt', 'recorded\n');
+let resumed = false;
+let steerId;
+const input = createInterface({ input: process.stdin });
+input.on('close', () => {
+  // A command already in flight can act after the controller dies, without
+  // an item notification reaching its journal. Only thread history has it.
+  if (!resumed && scenario === 'crash') receipt();
+});
+input.on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  const reply = result => send({ id, result });
+  if (method === 'initialize') reply({ userAgent: 'abrupt-test' });
+  else if (method === 'account/read') reply({ account: { type: 'chatgpt' } });
+  else if (method === 'account/rateLimits/read') reply(quota(0));
+  else if (method === 'thread/start') reply({ thread: { id: threadId } });
+  else if (method === 'thread/resume') {
+    resumed = true;
+    assert.equal(params.threadId, threadId);
+    const previous = scenario === 'reject'
+      ? { id: 'one', status: 'completed', items: [message] }
+      : { id: 'one', status: 'interrupted', items: [message, action] };
+    reply({ thread: { id: threadId, status: { type: 'idle' }, turns: [previous] } });
+  } else if (method === 'turn/start' && resumed) {
+    if (process.env.REJECT_START) {
+      send({ id, error: { code: -32000, message: 'Continuation rejected' } });
+      return;
+    }
+    writeFileSync('resume-input.txt', params.input[0].text);
+    reply({ turn: { id: 'two' } });
+    notify('turn/completed', { turnId: 'two', turn: { id: 'two', status: 'completed' } });
+  } else if (method === 'turn/start') {
+    writeFileSync('draft.md', 'original\n', { flag: 'wx' });
+    reply({ turn: { id: 'one' } });
+    notify('item/completed', { item: message });
+    if (scenario === 'reject') notify('account/rateLimits/updated', quota(95));
+    if (scenario === 'interrupt') {
+      receipt();
+      notify('item/started', { item: action });
+    }
+  } else if (method === 'turn/steer') {
+    assert.equal(params.expectedTurnId, 'one');
+    assert.match(params.input[0].text, /SOFT LANDING HANDOFF/);
+    if (scenario === 'reject') {
+      send({ id, error: { code: -32000, message: 'Pause rejected' } });
+      notify('turn/completed', { turn: { id: 'one', status: 'completed' } });
+    } else {
+      steerId = id;
+      writeFileSync('steering', '', { flag: 'wx' });
+    }
+  } else if (method === 'turn/interrupt') {
+    assert.equal(params.turnId, 'one');
+    // Keep the first receipt pending until the second signal reaches us.
+    send({ id: steerId, result: { turnId: 'one' } });
+    reply({});
+    notify('turn/completed', { turn: { id: 'one', status: 'interrupted' } });
+  } else if (id !== undefined) throw new Error('Unexpected request: ' + method);
+});

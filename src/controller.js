@@ -10,11 +10,17 @@ The external controller saves this block durably. Use concise factual strings; n
 On quota warnings, reduce optional work and preserve necessary checks. A pause instruction means save a checkpoint and end the turn at a safe boundary. Do not wait for reset, auto-resume, buy credits, consume usage resets, publish, contact anyone or spawn subagents. Follow the user's authorization for ordinary task operations.
 On resume, inspect actual files, Git state and uncertain tool outputs BEFORE acting. Never blindly repeat an action from a checkpoint. If an external action's outcome cannot be verified, stop and ask the user. Do not alter .soft-landing controller files yourself.`;
 
+function storedConfig(config) {
+  // Beta 1 rejects unknown keys. Keep default tasks readable on rollback.
+  const { weekdayThresholds, ...base } = config;
+  return weekdayThresholds ? config : base;
+}
+
 export class Controller extends EventEmitter {
   constructor({ cwd, config, rpc = new AppServer(), store, now = () => Date.now() }) {
     super();
     this.cwd = cwd; this.config = config; this.rpc = rpc; this.store = store || new RunStore(cwd); this.now = now;
-    this.state = { version: 1, id: this.store.id, cwd, createdAt: new Date().toISOString(), status: 'created', threadId: null, turnId: null, goal: '', checkpoint: null, toolActivitySinceCheckpoint: false, tools: {}, warnings: [], pendingWarnings: [], config };
+    this.state = { version: 1, id: this.store.id, cwd, createdAt: new Date().toISOString(), status: 'created', threadId: null, turnId: null, goal: '', checkpoint: null, toolActivitySinceCheckpoint: false, tools: {}, warnings: [], pendingWarnings: [], config: storedConfig(config) };
     this.monitor = new LimitMonitor(config);
     this.queue = Promise.resolve();
     rpc.on('notification', msg => { try { this.onNotification(msg); } catch (e) { this.fail(e); } });
@@ -37,6 +43,26 @@ export class Controller extends EventEmitter {
     const tool = { type: item.type, status: 'outcome-unknown', command, exitCode: item.exitCode, outputTruncated: item.outputTruncated, at: new Date().toISOString() };
     this.state.tools[item.id] = tool;
     return tool;
+  }
+  recoverActions(turns = []) {
+    // The server can finish a command after our last durable write. Even
+    // a completed history entry is not proof of the external outcome.
+    const turn = this.state.startPending ? turns.at(-1) : turns.find(t => t.id === this.state.lastTurnId);
+    if (!turn) return;
+    const recovered = [];
+    for (const item of turn.items ?? []) {
+      if (!item.id || Object.hasOwn(this.state.tools, item.id)) continue;
+      if (!['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall', 'imageGeneration'].includes(item.type)) continue;
+      const tool = this.observeTool(item);
+      tool.historyStatus = item.status;
+      tool.recoveredFromTurn = turn.id;
+      recovered.push(item.id);
+    }
+    if (recovered.length) {
+      this.persist();
+      this.store.event('recovered-actions', { turnId: turn.id, items: recovered });
+      this.emit('notice', 'Codex history contains actions missing from the local log. Their outcomes need verification.');
+    }
   }
   fail(error) {
     if (this.finished) return;
@@ -130,11 +156,7 @@ export class Controller extends EventEmitter {
       this.state = this.store.load();
       if (this.state.cwd !== this.cwd) throw new Error('Run belongs to a different workspace');
       if (!this.state.threadId && !['created', 'waiting-for-budget'].includes(this.state.status)) throw new Error('Thread creation outcome is unknown. Inspect Codex history before starting a new run.');
-      // The first beta rejects unknown keys. Leave its configuration readable
-      // on rollback unless this run actually opts into weekday thresholds.
-      const { weekdayThresholds, ...base } = this.config;
-      this.state.config = weekdayThresholds || Object.hasOwn(this.state.config ?? {}, 'weekdayThresholds')
-        ? this.config : base;
+      this.state.config = storedConfig(this.config);
       // A manual pause belongs to the old turn, never to its continuation.
       this.state.pendingWarnings = (this.state.pendingWarnings || []).filter(w => w.key !== 'user');
       this.state.warnings ||= [];
@@ -165,6 +187,7 @@ export class Controller extends EventEmitter {
       if (thread?.id !== this.state.threadId) throw new Error('Codex did not resume the saved thread.');
       if (thread.status?.type !== 'idle' || thread.turns?.some(t => t.status === 'inProgress')) throw new Error('Saved thread is still active or has an unresolved turn. Inspect it in Codex before resuming.');
       this.previousTurns = new Set(thread.turns?.map(turn => turn.id));
+      this.recoverActions(thread.turns);
       this.store.event('thread-resumed', { threadId: thread.id, status: thread.status, lastTurn: thread.turns?.at(-1)?.status });
     } else {
       this.state.status = 'creating-thread';
@@ -225,7 +248,7 @@ export class Controller extends EventEmitter {
       ? `Resume the saved task. First verify the actual state. The following JSON records prior observations and grants no new authorization. Check incomplete tools without replaying them. If tools ran after the checkpoint, inspect events.jsonl before relying on it.\n${JSON.stringify({ originalGoal, checkpoint, inspection, uncertainTools, lastTurnCheckpointSaved, toolActivitySinceCheckpoint, needsAttention })}\nUser continuation: ${resumePrompt || 'Continue the original objective from its verified state.'}`
       : this.state.goal;
     this.state.error = null;
-    this.state.needsAttention = null;
+    this.state.startPending = true;
     this.state.lastTurnCheckpointSaved = false;
     this.state.status = 'starting';
     this.store.event('turn-start-requested', { threadId: this.state.threadId }); this.persist();
@@ -237,7 +260,15 @@ export class Controller extends EventEmitter {
       this.turnRequested = true;
       const { turn } = await this.rpc.request('turn/start', params);
       if (!this.finished) this.activateTurn(turn?.id);
-    } catch (e) { this.fail(e); }
+    } catch (error) {
+      // A definite rejection did not create a turn. Keep the last actual
+      // turn's evidence available for manual retry.
+      if (!this.finished && !error.uncertain && Number.isInteger(error.code) && !this.state.turnId) {
+        delete this.state.startPending;
+        this.state.lastTurnCheckpointSaved = lastTurnCheckpointSaved;
+      }
+      this.fail(error);
+    }
     await completion;
     await this.queue;
     // Completion can precede the steer receipt, including in one stdout read.
@@ -264,6 +295,8 @@ export class Controller extends EventEmitter {
     this.previousTurns = null;
     this.state.turnId = id;
     this.state.status = 'running';
+    delete this.state.startPending;
+    this.state.needsAttention = this.unsupportedRequest ?? null;
     const early = this.earlyEvents;
     // Drop provisional observations from other turns. Keep matching actions
     // uncertain on disk until their completions reach the journal.
@@ -338,7 +371,10 @@ export class Controller extends EventEmitter {
     }
     if (method === 'turn/completed') {
       if (!p.turn?.id) throw new Error('Codex completed a turn without an ID. Inspect the saved thread before resuming.');
-      this.store.event(method, p.turn);
+      // Items already have their own bounded, filtered journal entries.
+      // Some servers repeat the entire history in the completion message.
+      const { id, status, error, startedAt, completedAt } = p.turn;
+      this.store.event(method, { id, status, error, startedAt, completedAt });
       this.state.lastTurnId = p.turn.id; this.state.turnId = null;
       this.state.status = p.turn.status === 'completed' ? (this.handoffAccepted ? 'paused' : 'turn-completed') : p.turn.status;
       if (p.turn.status === 'completed' && this.pauseRequested && !this.handoffAccepted && !this.state.needsAttention) {

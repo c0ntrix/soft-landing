@@ -259,7 +259,7 @@ test('Desktop start with a blank config uses defaults even when a project config
   assert.equal(stderr, '');
   assert.equal(runs.length, 1);
   assert.equal(runs[0].status, 'turn-completed');
-  assert.equal(runs[0].config.weekdayThresholds, null);
+  assert.equal(Object.hasOwn(runs[0].config, 'weekdayThresholds'), false);
   assert.deepEqual(runs[0].warnings, []);
 });
 

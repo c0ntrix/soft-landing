@@ -948,3 +948,36 @@ test('a failed completion journal leaves the tool unconfirmed, even if saving st
   assert.equal(store.state.lastTurnCheckpointSaved, true);
   assert.equal(store.state.toolActivitySinceCheckpoint, true);
 });
+
+test('a continuation checks missing history actions without importing unrelated turns or raw output', async t => {
+  const { c, rpc, store, events } = create();
+  t.after(() => c.close());
+  store.save({ ...c.state, status: 'starting', threadId: 'thread', lastTurnId: 'older', startPending: true,
+    tools: { local: { status: 'completed', exitCode: 0 } } });
+  const reply = holdRequest(rpc, 'thread/resume');
+  const preparing = c.prepare({ resume: true });
+  await reply.started;
+  reply.reply({ thread: { id: 'thread', status: { type: 'idle' }, turns: [
+    { id: 'older', status: 'completed', items: [{ type: 'commandExecution', id: 'other' }] },
+    { id: 'unconfirmed', status: 'failed', items: [
+      { type: 'commandExecution', id: 'local', status: 'inProgress' },
+      { type: 'fileChange', id: 'patch', status: 'completed', changes: [{ diff: 'private' }] },
+      { type: 'mcpToolCall', id: 'request', status: 'failed', arguments: 'private' },
+      { type: 'reasoning', id: 'ignored', text: 'private' },
+    ] },
+  ] } });
+  await preparing;
+  assert.equal(store.state.toolActivitySinceCheckpoint, true);
+  assert.deepEqual(Object.keys(store.state.tools), ['local', 'patch', 'request']);
+  assert.equal(store.state.tools.local.status, 'completed');
+  assert.equal(store.state.tools.patch.status, 'outcome-unknown');
+  assert.equal(store.state.tools.patch.historyStatus, 'completed');
+  assert.equal(store.state.tools.request.recoveredFromTurn, 'unconfirmed');
+  const running = c.run(); await settle();
+  rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: {
+    id: 'turn', status: 'completed', items: [{ type: 'reasoning', text: 'private' }],
+  } } });
+  await running;
+  assert.equal(store.state.startPending, undefined);
+  assert.doesNotMatch(JSON.stringify({ events, tools: store.state.tools }), /private/);
+});

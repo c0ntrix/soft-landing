@@ -1,0 +1,111 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { alive } from '../src/store.js';
+
+const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+const fixture = new URL('./fixtures/abrupt-server.js', import.meta.url);
+const posix = { skip: process.platform === 'win32' };
+
+async function until(check) {
+  const deadline = Date.now() + 10000;
+  while (!check()) {
+    assert.ok(Date.now() < deadline, 'Timed out waiting for ' + check);
+    await delay(10);
+  }
+}
+
+async function start(t, scenario) {
+  const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-abrupt-'));
+  const file = name => join(cwd, name);
+  const read = name => readFileSync(file(name), 'utf8');
+  writeFileSync(file('app-server'), 'import(' + JSON.stringify(fixture.href) + ');\n');
+  const env = { CODEX_BIN: process.execPath, TEST_SCENARIO: scenario };
+  const args = (command, ...extra) => [cli, command, '--cwd', cwd, ...extra];
+  const child = spawn(process.execPath, args('start', '--prompt', 'Review the draft'), { cwd, env, windowsHide: true });
+  const closed = once(child, 'close');
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await closed;
+    rmSync(cwd, { force: true, recursive: true });
+  });
+  let output = '';
+  for (const pipe of [child.stdout, child.stderr]) pipe.on('data', data => { output += data; });
+  await until(() => output.includes('[Checkpoint saved]') || child.exitCode !== null);
+  const id = output.match(/Run: ([\w-]+)/)?.[1];
+  assert.ok(id, output);
+  const state = () => JSON.parse(read('.soft-landing/runs/' + id + '/state.json'));
+  function run(command, ...extra) {
+    const result = spawnSync(process.execPath, args(command, ...extra), {
+      cwd, env, windowsHide: true, encoding: 'utf8', timeout: 10000,
+    });
+    assert.ifError(result.error);
+    return result;
+  }
+  function resume() {
+    const result = run('resume', '--run', id);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(state().status, 'turn-completed');
+    return JSON.parse(read('resume-input.txt').split('\n')[1]);
+  }
+  return { child, closed, id, file, read, state, run, resume, env };
+}
+
+test('a rejected continuation leaves the previous handoff and checkpoint facts available for retry', async t => {
+  const { closed, state, run, resume, id, env } = await start(t, 'reject');
+  assert.deepEqual(await closed, [2, null]);
+  const before = state();
+  assert.match(before.needsAttention, /without a confirmed handoff/);
+  assert.equal(before.lastTurnCheckpointSaved, true);
+  env.REJECT_START = '1';
+  const rejected = run('resume', '--run', id);
+  assert.equal(rejected.status, 2, rejected.stderr);
+  assert.match(state().error, /Continuation rejected/);
+  delete env.REJECT_START;
+  const handoff = resume();
+  assert.equal(handoff.needsAttention, before.needsAttention);
+  assert.equal(handoff.lastTurnCheckpointSaved, true);
+  assert.deepEqual(handoff.checkpoint, before.checkpoint);
+});
+
+test('after a hard kill, resume reports an unfinished command found only in the interrupted turn history', posix, async t => {
+  const { child, closed, state, read, run, resume } = await start(t, 'crash');
+  const { childPid } = JSON.parse(read('.soft-landing/controller.lock'));
+  assert.equal(child.kill('SIGKILL'), true);
+  assert.deepEqual(await closed, [null, 'SIGKILL']);
+  await until(() => !alive(childPid));
+  assert.equal(read('receipt.txt'), 'recorded\n');
+  assert.deepEqual(state().tools, {});
+  const unlocked = run('unlock');
+  assert.equal(unlocked.status, 0, unlocked.stderr);
+  const handoff = resume();
+  assert.equal(handoff.uncertainTools.review?.status, 'outcome-unknown');
+  assert.equal(handoff.uncertainTools.review.command, 'record receipt');
+  assert.equal(handoff.toolActivitySinceCheckpoint, true);
+  assert.equal(read('receipt.txt'), 'recorded\n');
+});
+
+test('a second Ctrl+C interrupts a pending pause and releases the workspace for a checked continuation', posix, async t => {
+  const { child, closed, state, file, read, resume } = await start(t, 'interrupt');
+  await until(() => state().tools.review);
+  assert.equal(child.kill('SIGINT'), true);
+  await until(() => existsSync(file('steering')));
+  assert.equal(child.kill('SIGINT'), true);
+  assert.deepEqual(await closed, [2, null]);
+  const stopped = state();
+  assert.equal(stopped.status, 'interrupted');
+  assert.equal(stopped.tools.review.status, 'outcome-unknown');
+  assert.deepEqual(stopped.warnings.map(w => w.status), ['accepted']);
+  assert.equal(existsSync(file('.soft-landing/controller.lock')), false);
+  writeFileSync(file('draft.md'), 'edited\n');
+  const handoff = resume();
+  assert.equal(handoff.uncertainTools.review.command, 'record receipt');
+  assert.notEqual(handoff.inspection.files['draft.md'].sha256, stopped.checkpoint.actualState.files['draft.md'].sha256);
+  assert.equal(read('receipt.txt'), 'recorded\n');
+});
