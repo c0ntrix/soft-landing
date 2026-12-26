@@ -16,6 +16,7 @@ test('the offline benchmark distinguishes named warnings, missing evidence and k
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^Soft Landing \d+\.\d+\.\d+/m);
   const rows = result.stdout.split('\n').filter(line => /\s+[01]\s+/.test(line));
   assert.deepEqual(rows.map(line => line.replace(/\s+/g, ' ')), [
     'Result lost after write 1 verify verify',

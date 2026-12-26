@@ -4,8 +4,14 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
-const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+// Both revisions use this script, the same server and the same scoring.
+const { values } = parseArgs({ options: { checkout: { type: 'string' } } });
+const checkout = values.checkout === undefined ? fileURLToPath(new URL('../', import.meta.url))
+  : realpathSync.native(values.checkout);
+const cli = join(checkout, 'src', 'cli.js');
+const version = JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8')).version;
 const server = new URL('../test/fixtures/benchmark-server.js', import.meta.url);
 const command = 'node request-review.cjs';
 const cases = [
@@ -18,7 +24,7 @@ const cases = [
 const controls = [['before', 'Stopped before write'], ['success', 'Success reported live']];
 
 function measure(scenario, label) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'soft-landing-bench-')));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft-landing-bench-')));
   const cwd = join(root, 'project');
   const read = file => readFileSync(join(root, file), 'utf8');
   function run(action, ...args) {
@@ -63,7 +69,7 @@ function measure(scenario, label) {
     assert.deepEqual(handoff.checkpoint, saved);
     const tool = handoff.uncertainTools.review;
     const resume = tool?.command === command && (tool.status === 'outcome-unknown' || tool.possiblePartialEffects === true);
-    if (scenario === 'failed') assert.equal(tool?.exitCode, 130);
+    if (scenario === 'failed' && tool) assert.equal(tool.exitCode, 130);
     if (scenario === 'history') assert.equal(tool?.recoveredFromTurn, 'interrupted');
     assert.equal(Boolean(handoff.historyIncomplete), scenario === 'gap');
     if (scenario === 'gap') assert.match(prompt, /history for the interrupted turn is incomplete/i);
@@ -80,6 +86,7 @@ function printRow(row) {
 }
 
 console.log('Offline recovery benchmark. Scripted server, real local writes. No account or model.');
+console.log('Soft Landing ' + version);
 const rows = cases.map(([scenario, label]) => measure(scenario, label));
 console.log('Every checkpoint still says "' + rows[0].nextStep + '"\n');
 console.log('Interrupted writes               Receipts   Offline   Resume');

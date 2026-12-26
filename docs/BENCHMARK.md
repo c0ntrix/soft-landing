@@ -44,8 +44,9 @@ cannot guarantee that a model will never repeat an action.
 
 ### Repeat one signed-in trial
 
-Review the [test script](https://github.com/c0ntrix/soft-landing/blob/main/scripts/receipt-e2e.js)
-first. It runs **two real model turns** under your existing Codex account
+Review the [original test script](https://github.com/c0ntrix/soft-landing/blob/deec5c819683537d3d15b65bf92f50408fb4c5f8/scripts/receipt-e2e.js)
+first. That revision includes the same controller as the five trials.
+It runs **two real model turns** under your existing Codex account
 and uses your quota. Use a source checkout on a Mac with a signed-in
 native CLI. Set `CODEX_BIN` to the binary itself.
 
@@ -82,12 +83,34 @@ write raised the same warning as a lost result **after** a write. A command
 that reported success live stayed off both verification lists. Check the
 actual receipt before deciding whether to retry.
 
+### What changed since the previous beta?
+
+We ran the same seven cases against both versions. The only difference was
+the command that wrote a receipt and then exited with code 130. The new
+version flags a possible partial write, both offline and on resume.
+An exit code alone cannot establish what changed.
+
+| Version | Named the command offline | Named it on resume |
+| --- | ---: | ---: |
+| [0.2.0-beta.2](https://github.com/c0ntrix/soft-landing/tree/v0.2.0-beta.2) | 2 of 5 | 3 of 5 |
+| 0.3.0-beta.1 | 3 of 5 | 4 of 5 |
+
 ### Run the offline benchmark
 
 Run the benchmark from a source checkout with Node.js 22 or later.
 
 ```sh
 node scripts/benchmark.js
+```
+
+To compare with the previous beta, point the same script at a second
+checkout. Run this from a clone with the release tag and an unused path
+for the temporary worktree.
+
+```sh
+git worktree add --detach ../soft-landing-beta2 v0.2.0-beta.2
+node scripts/benchmark.js --checkout ../soft-landing-beta2
+git worktree remove ../soft-landing-beta2
 ```
 
 The [benchmark](https://github.com/c0ntrix/soft-landing/blob/main/scripts/benchmark.js) runs the production CLI in a new
