@@ -174,6 +174,17 @@ test('portable file comparisons stay inside the project and preserve missing evi
   assert.deepEqual(call('review_checkpoint', { id }).files.map(f => f.status), ['missing', 'created', 'unchecked']);
 });
 
+test('portable saves count aliases once and preserve the first spelling and directory requirements', t => {
+  const { cwd, call } = project(t);
+  mkdirSync(join(cwd, 'docs'));
+  const files = ['./draft.md', 'draft.md', 'docs/./out', 'docs/out', 'docs/././out', 'docs/out/.'];
+  const { id, fingerprintedCount, absent } = call('save_checkpoint', { ...notes, files });
+  assert.equal(fingerprintedCount, 1);
+  assert.ok(absent.includes('docs/./out'));
+  const reviewed = call('review_checkpoint', { id });
+  assert.deepEqual(reviewed.checkpoint.files, ['./draft.md', 'docs/./out', 'docs/out/.']);
+});
+
 test('portable writes reject extra authority, invalid paths and oversized notes before creating state', t => {
   const { cwd, call } = project(t);
   for (const input of [

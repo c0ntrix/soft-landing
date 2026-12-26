@@ -71,7 +71,15 @@ function validateNotes(notes) {
 
 function save(cwd, input) {
   const notes = validateNotes({ completed: [], open: [], tests: [], uncertain: [], files: [], ...input });
-  notes.files = [...new Set(notes.files)];
+  // Keep the first spelling. A trailing "/." requires a directory, so
+  // only ignore dot segments before another component.
+  const seen = new Set();
+  notes.files = notes.files.filter(file => {
+    const key = file.split('/').filter((part, i, parts) => part !== '.' || i === parts.length - 1).join('/');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   const { id, checkpoint } = savePortable(cwd, notes);
   // Classify the saved observation. A receipt can appear before we reply.
   const absent = [], unchecked = [];

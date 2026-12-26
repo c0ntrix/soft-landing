@@ -95,7 +95,7 @@ test('a receipt counts each path once without exposing the listed files', t => {
   writeFileSync(join(cwd, 'private.txt'), 'draft');
   mkdirSync(join(cwd, 'private-folder'));
   const paths = ['private.txt', 'private-other', 'private-folder'];
-  const input = { ...notes, files: [...paths, ...paths] };
+  const input = { ...notes, files: [...paths, ...paths, ...paths.map(file => '././' + file)] };
   const result = run(['save', '--json'], JSON.stringify(input));
   assert.doesNotMatch(result, /private/);
   const receipt = JSON.parse(result);
