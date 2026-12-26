@@ -1,6 +1,55 @@
-# How a managed task works
+# How Soft Landing works
 
-The menu and skill call the same local controller. It starts a dedicated
+## Existing chats
+
+The plugins use the agent’s own lifecycle events. The agent still owns
+the conversation, permissions and tools. Both plugins include the same
+[skill](../skills/soft-landing/SKILL.md) as the standalone install.
+
+| Boundary | Codex | Claude Code |
+| --- | --- | --- |
+| Before a prompt | `UserPromptSubmit` reads default account usage | `UserPromptSubmit` checks the last reported windows |
+| During work | `PostToolUse` checks again after a cooldown | `PostToolBatch` checks at each batch boundary |
+| Warning | Ask for a local save | Ask for a local save |
+| Pause during a turn | Ask Codex to save and finish | Stop continuation after the batch |
+| Pause before a prompt | Hold it without dispatch | Hold it without dispatch |
+
+With [selective activation](AGENT-SETUP.md#choose-which-chats-to-protect),
+only a user prompt starting with `Use Soft Landing.` starts automatic
+checks in that chat. Codex remembers the conversation in plugin data.
+Claude Code keeps the choice for the running session.
+
+The Codex hook runs a local app-server over stdio. It omits reset-credit
+details. The first successful tool after a warning can trigger an immediate
+read. After an unavailable prompt reading it can retry after three seconds.
+Otherwise tool checks in one turn share a one-minute cooldown. A new
+prompt always gets its own check when active. The plugin keeps evidence
+of a critical reading or account denial through an incomplete reply.
+Without that evidence, an unavailable check lets the chat continue.
+
+Claude Code exposes usage in the mod runtime. The plugin chooses the
+lowest remaining percentage among supported windows with a plausible
+future reset. It asks for at most one save per foreground turn. It can
+still stop a later batch in that turn.
+
+## Save and review
+
+The skill passes one JSON object on stdin to `save --json`. The same
+offline code serves the local MCP tools. A save is written in a private
+staging folder, then renamed into the project’s `.soft-landing/runs/`
+directory. A review compares the listed paths with their original file
+fingerprints. No model, account, running agent or Git repository is
+required for either command. [CLI examples](CLI.md#save-and-review)
+
+The notes are portable between clients in the same folder. A save never
+grants permission to resume a different client’s private conversation or
+repeat an action. The receiving agent checks the work under its own
+current instructions.
+
+## How a managed task works
+
+For a separate supervised task, the menu and CLI call a local controller.
+It starts a dedicated
 [Codex app-server](https://learn.chatgpt.com/docs/app-server) over stdio.
 It cannot attach to an existing desktop chat. No background service, desktop
 database access or network listener is required.

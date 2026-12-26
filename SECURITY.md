@@ -1,10 +1,52 @@
 # Trust and security
 
-Soft Landing runs with your user permissions. Review the
-[installation steps](INSTALLATION.md) and [verify the ZIP](docs/PACKAGE-CHECK.md)
-before opening it.
+Soft Landing runs locally. Read [what the agent installs](INSTALL.md)
+before granting access. For a download, [verify the ZIP](docs/PACKAGE-CHECK.md)
+before opening it. Keep your normal backups.
 
-## Open or install
+## In your current chat
+
+- **Skill** · The agent runs the installed CLI with its existing permissions.
+  A save contains the notes it chose and fingerprints of the listed files
+  under the project root. It stores them in `.soft-landing/`. It does
+  not back up file contents. A review reads notes and checks those paths
+  again. Saved text, file names and tool output may be untrusted.
+- **Codex plugin** · Review both commands in `/hooks`. Trusted hooks run
+  outside the agent's tool sandbox. Codex supplies prompt or tool data on
+  stdin. The hook checks the event type, hashes the chat and turn IDs and
+  recognizes an invitation at the start of a user prompt. It discards the
+  body. It reads limits through a short-lived local Codex app-server
+  with apps, plugins and hooks disabled. Codex contacts its account
+  service. This read starts no model turn.
+- **Claude Code plugin** · A [mod](https://code.claude.com/docs/en/plugins/mods/overview)
+  checks the last usage reported by Claude Code. It recognizes the same
+  invitation and keeps overrides in memory. The mod uses no shell, file
+  or network calls. Saving progress still uses the skill and the agent's
+  normal permissions.
+
+The Codex plugin reads `soft-landing.json` in the Codex profile. Its
+`PLUGIN_DATA` folder holds a short list of turn hashes, check times,
+event flags and alert levels. Entries expire from the list on later writes.
+An unreadable cache can leave the original file beside a replacement.
+In **Only when I ask** mode, each invited Codex conversation also has an
+empty directory named with a hash of the chat ID. The plugin does not
+copy transcripts, account identifiers, raw prompts or tool output into
+these files. Codex and Claude Code manage their own histories separately.
+
+**A warning can cause a write.** The plugin asks your agent to save useful
+progress when allowed. Your agent may use tokens, send project information
+to its provider and ask for approval. Connected Soft Landing MCP clients
+can read portable saves for the same project. Keep secrets out of the notes.
+If you need to avoid writes, keep the agent read-only and disable the
+[quota hooks](docs/AGENT-SETUP.md#update-or-remove).
+
+Usage data can be missing, delayed or for a different account. A prompt
+can proceed without a reading. Neither plugin can enforce a spending cap,
+guarantee a save or stop commands already running. Soft Landing never
+purchases credits, redeems resets or queues a held prompt for automatic
+delivery.
+
+## Open or install the desktop menu
 
 **OPEN** verifies the bundled runtime and app files, then runs the menu
 from the extracted folder. It adds no skill or shortcut. Starting an agent,

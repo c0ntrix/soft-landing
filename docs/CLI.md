@@ -1,14 +1,110 @@
 # Command line
 
-`status` works offline. `doctor` and `limits` contact Codex without starting
-a model turn. Use `start` and `resume` to run a Codex task. For the
-interactive `claude` preview, `mcp` and `status --run ID --share-preview`,
-see the [agent setup guide](AGENT-SETUP.md).
+For automatic checks in an existing chat, [install the plugin](AGENT-SETUP.md).
+These commands also work from scripts and the standalone skill.
+
+| Command | What it does | Needs an account |
+| --- | --- | --- |
+| `save --json` | Read notes on stdin and save them in the project | No |
+| `review --run ID` | Return saved notes and current file checks as JSON | No |
+| `status --list` | List local IDs, dates and statuses | No |
+| `limits --plugin` | Preview the Codex plugin’s quota decision | ChatGPT |
+| `doctor` | Test the Codex connection and default thresholds | ChatGPT |
+| `start`, `resume` | Run a separate supervised Codex task | ChatGPT |
+
+## Find the command
+
+From a source checkout, use `node src/cli.js`. For a project skill
+with Node.js 22+, use the installed path instead.
+
+```sh
+node .agents/skills/soft-landing/app/src/cli.js --version
+```
+
+For a Claude Code project skill, replace `.agents` with `.claude`.
+A plugin can keep its own copy in a versioned cache. Ask the agent
+to use the command beside its installed `SKILL.md` in that case.
+
+## Save and review
+
+These examples use a source checkout. Change `--cwd` to the project
+folder. Without it, Soft Landing uses the shell's working directory.
+No Git repository, agent or network is required.
+
+**macOS and Linux**
+
+```sh
+node src/cli.js save --cwd "/path/to/project" --json <<'NOTES'
+{
+  "goal": "Finish the release notes without publishing.",
+  "completed": ["Drafted the upgrade section."],
+  "files": ["draft.md"],
+  "uncertain": ["A review request may have been sent."],
+  "nextStep": "Check the review queue before sending another request."
+}
+NOTES
+```
+
+**Windows PowerShell**
+
+```powershell
+& {
+    $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    @'
+{
+  "goal": "Review the upgrade notes.",
+  "files": ["draft.md"],
+  "nextStep": "Check the example before publishing."
+}
+'@ | node src/cli.js save --cwd "C:\Projects\notes" --json
+}
+```
+
+Send one UTF-8 JSON object with `goal` and `nextStep`. Optional arrays are
+`completed`, `tests`, `open`, `uncertain` and `files`. Use up to 50 nonempty
+strings per array, 4,096 characters per string and 32 KiB of notes total.
+Use project-relative paths with forward slashes. Omit secrets. Connected
+[MCP clients](AGENT-SETUP.md#other-local-mcp-clients) can read these saves.
+
+The receipt contains `id`, `at` in UTC, `fingerprintedCount` and
+`uncheckedCount`. Zero fingerprints means there is no content baseline.
+Keep the ID and use the same project folder for review.
+
+```sh
+node src/cli.js status --cwd "/path/to/project" --list
+node src/cli.js review --cwd "/path/to/project" --run PORTABLE_ID
+```
+
+With a single portable save, `review` needs no ID. Use `review --latest`
+to select the newest explicitly. If a record is unreadable or the latest
+time is ambiguous, choose an ID yourself. The JSON includes the notes
+and a result for each listed path. Only regular files up to 5 MiB get a
+content fingerprint. Soft Landing can detect a file **created** at a
+previously absent path. A path without comparable evidence is **unchecked**.
+
+Treat the notes as history. Review current files and external effects
+before acting. A `portable-` ID works across agents in the same folder.
+The `resume` command is only for supervised Codex tasks.
+
+## Preview a Codex quota check
+
+```sh
+node src/cli.js limits --plugin
+node src/cli.js limits --thresholds 30/15
+```
+
+Each command reads the default Codex profile without starting a model
+turn. Plain `limits` uses 20/10. The first example uses the plugin's
+[profile settings](AGENT-SETUP.md#codex-plugin) and shows what trusted,
+active hooks would do. It cannot verify trust or activation in another
+chat. For `--plugin`, exit 2 means hold the prompt. Missing data without
+a known hold returns 1. A warning or healthy reading returns 0.
 
 ## Installed commands
 
-After [installation](../INSTALLATION.md), open a terminal in your project.
-The download includes Node.js. These examples use the default profile.
+After **INSTALL** from a [desktop ZIP](../INSTALLATION.md#1-download-your-zip),
+open a terminal in your project. These examples use the bundled Node.js
+and the default Codex profile.
 For a custom profile, set `app` to the full path of its `skills/soft-landing/app` folder.
 
 **macOS**
@@ -30,6 +126,8 @@ $app = Join-Path $HOME '.codex\skills\soft-landing\app'
 ```
 
 ## From a checkout
+
+### Supervise a separate Codex task
 
 Use Node.js 22+ in the repository root. No npm install is needed.
 Run `node src/menu.js` for the desktop menu. For the commands below,
@@ -68,8 +166,8 @@ node src/cli.js status --cwd "/path/to/project" --run RUN_ID --files
 
 The summary separates reported progress and tests from unconfirmed actions.
 The file check compares up to 200 paths listed in the checkpoint. It hashes
-regular files up to 5 MiB. Check **changed**, **missing** and **unchecked**
-paths yourself. An unchanged file says nothing about files outside that list.
+regular files up to 5 MiB. Check **changed**, **missing**, **unchecked**
+and **created** paths yourself. An unchanged file says nothing about files outside that list.
 
 **Resume** after checking live quota and any uncertain outcomes.
 
@@ -128,8 +226,10 @@ result against your goal before treating the work as done.
 
 ## Configuration
 
-By default, Soft Landing asks for a checkpoint at **20% remaining** and
-requests a pause at **10%**. Choose both percentages for each new task.
+The Codex plugin profile accepts `warningRemaining`, `handoffRemaining`,
+`weekdayThresholds` and `onMentionOnly`. Other settings below apply only
+to supervised tasks. Both start with **20% left** to save progress and
+**10% left** to pause.
 
 In desktop option **3**, press Enter to keep the defaults, type `30/15` to
 warn at 30% and pause at 15%, or paste a JSON file path. Check the thresholds
