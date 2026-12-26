@@ -132,3 +132,7 @@ These tests cannot establish a guaranteed stop time, exactly-once external
 effects or durability through power loss. Current Windows and Intel Mac
 packages still need signed-in checks on those machines. The desktop app,
 CLI, sandbox and account policies can change independently.
+
+The [first-use observation](https://github.com/c0ntrix/soft-landing/blob/main/docs/LAUNCH.md#first-feedback-round)
+is pending. We have checked what menu **6** displays. We have yet to
+observe how quickly a new user can decide what to verify before retrying.

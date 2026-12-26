@@ -25,13 +25,21 @@ The [social preview](https://github.com/c0ntrix/soft-landing/blob/main/.github/s
 is a 1280 × 640 PNG. GitHub's [repository preview setting](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/customizing-your-repositorys-social-media-preview)
 controls the image shown when sharing the link.
 
+## Repository description
+
+Save work before a Codex usage limit. Review changed files, resume the
+same thread or hand a checkpoint to Claude Code or OpenCode.
+
 ## Short announcement draft
 
-> I built Soft Landing for the moment a Codex task runs low on quota.
-> It asks Codex to save a checkpoint and pause. When you come back, you
-> can see which files changed and resume the same thread.
+> Codex stops halfway through a review request. Did it go through?
 >
-> Mac and Windows beta. Try a paused task offline with menu option 6.
+> I built Soft Landing to make that easier to check. It asks Codex to
+> save progress as quota runs low. Review uncertain actions and changed
+> files, then resume the thread or pass the notes to Claude Code or OpenCode.
+>
+> Try a paused task offline on Mac or Windows. Extract the ZIP, run OPEN
+> and choose 6.
 > https://github.com/c0ntrix/soft-landing
 
 ## Feedback post draft
@@ -42,9 +50,13 @@ controls the image shown when sharing the link.
 > returned a receipt. Should the agent repeat it?
 >
 > I built Soft Landing to make that decision easier. It monitors quota for
-> tasks you start through it, asks for a checkpoint at 20% and requests
-> a pause at 10%. The saved view flags changed files and actions that still
-> need checking. You decide when to resume.
+> tasks you start through it. You pick when to ask for a checkpoint and
+> when to pause. The defaults are 20% and 10% remaining.
+>
+> In five signed-in tests, I stopped Codex after a command wrote a local
+> receipt, changed a draft and resumed the thread. All five edits survived.
+> No duplicate receipts. The test only covers this one task.
+> https://github.com/c0ntrix/soft-landing/blob/main/docs/BENCHMARK.md
 >
 > It can't take over existing chats. A warning can arrive late. The beta
 > has an offline example if you want to try it without a Codex account.
@@ -55,6 +67,12 @@ controls the image shown when sharing the link.
 > see before resuming.
 
 ## First feedback round
+
+**Pending observation.** Give a new user 30 seconds in menu option **6**.
+Without hints, can they find the changed draft, the missing outline and
+the unconfirmed request? Ask what they would check before trying again.
+Listen for a plan to verify the receipt. Record the time and any missed
+items. Automated runs cover the display and cannot answer this question.
 
 Watch a few willing testers install, start and resume a disposable task
 without coaching. Include both Mac architectures and Windows if possible.
