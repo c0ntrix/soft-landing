@@ -176,7 +176,7 @@ def build(platform, out):
         # Keep launch drafts and maintainer procedures in the source ZIP.
         for file in ('INSTALL.md', 'INSTALLATION.md', 'LICENSE', 'README.md', 'SECURITY.md', 'CHANGELOG.md', 'CONTRIBUTING.md',
                      'docs/banner.svg', 'docs/AGENT-SETUP.md', 'docs/BENCHMARK.md',
-                     'docs/CLI.md', 'docs/INTEGRATION.md', 'docs/PACKAGE-CHECK.md',
+                     'docs/CLI.md', 'docs/DEMO.md', 'docs/INTEGRATION.md', 'docs/PACKAGE-CHECK.md',
                      'docs/RELEASE-NOTES.md', 'docs/TEST-REPORT.md'):
             copy_source(file, stage / file)
         normalize_text(stage)

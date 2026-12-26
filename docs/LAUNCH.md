@@ -18,6 +18,9 @@ clearly label it as simulated.
 
 ## Show an interruption offline
 
+Start with [Would you send it again?](DEMO.md) on GitHub. Give people
+a moment to decide before they open either file.
+
 Ask the installed skill to `Show me the Soft Landing demo.` Or run
 `node src/cli.js demo` from a checkout for a model-free rehearsal.
 The demo saves real files in a temporary folder. The pause and review

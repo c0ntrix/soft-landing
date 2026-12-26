@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/banner.svg" alt="Soft Landing" width="100%"></h1>
 
 <p align="center"><strong>Save your place before your coding agent hits a usage limit.</strong></p>
-<p align="center"><a href="#install">Install</a> · <a href="#when-should-it-pause">Set your limits</a> · <a href="docs/AGENT-SETUP.md">Agent setup</a> · <a href="INSTALLATION.md#1-download-your-zip">Downloads</a></p>
+<p align="center"><a href="#install">Install</a> · <a href="docs/DEMO.md">Try the demo</a> · <a href="#when-should-it-pause">Set your limits</a> · <a href="docs/AGENT-SETUP.md">Agent setup</a> · <a href="INSTALLATION.md#1-download-your-zip">Downloads</a></p>
 
 **Soft Landing watches your quota in Codex and Claude Code.** As you
 run low, it asks your agent to save progress and pause. After the reset,
@@ -60,18 +60,14 @@ The [plugin](docs/AGENT-SETUP.md#after-a-pause) reminds your agent to
 verify the last action. Codex remembers across restarts. Claude Code
 needs the same running session.
 
-**Switching chats or agents?** Open the same project folder and give
-your agent the `portable-` ID from the original chat. If there was no
-save, check the original chat and files first.
+**Switching chats or agents?** Open the same project folder. Use the
+`portable-` ID from the original chat or ask your agent to find the save.
 
-Your agent can spot a second edit to a file that Git still marks as
-modified. It checks the files listed in the save.
+> Use Soft Landing. Find my save about the login timeout. What changed?
 
-```text
-changed     draft.md
-missing     outline.md
-unchanged   check.txt
-```
+The agent can spot edits to files in the save, even when Git already
+listed them as modified. [Try it with a missing reply](docs/DEMO.md).
+If there’s no matching save, check the original chat and files first.
 
 Taking a break early? Say `Soft Landing, save my place.`
 
