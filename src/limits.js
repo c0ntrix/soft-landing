@@ -150,10 +150,30 @@ export class LimitMonitor {
         const valid = validReading(w);
         if (valid) this.expected[`${id}/${key}`] = true;
         const previous = bucket.windows[key];
-        const reading = valid
+        let reading = valid
           ? mergeWindow(previous, w, now, full, full ? bucket.explicitFields : changed?.explicitFields)
           : invalidWindow(previous, now, changed?.explicitFields);
-        if (reading === previous) continue;
+        if (reading === previous) {
+          // A reset from before the request can reject an event whose period
+          // is still current in the reply. Keep it separate from live usage.
+          if (changed && !changed.explicitFields.get(previous)?.resetsAt) {
+            changed.delayed ??= {};
+            changed.delayed[key] = mergeWindow(changed.delayed[key], w, now, false, changed.explicitFields);
+          }
+          continue;
+        }
+        if (changed && valid && w.resetsAt != null) delete changed.delayed?.[key];
+        const delayed = full && bucket.delayed?.[key];
+        if (delayed && valid) {
+          delete bucket.delayed[key];
+          if (w.resetsAt == null || w.resetsAt === delayed.resetsAt) {
+            reading = mergeWindow(delayed, { ...reading, resetsAt: w.resetsAt }, now, true, bucket.explicitFields);
+          } else if (w.resetsAt < delayed.resetsAt) {
+            // Neither the last poll nor the new reply confirms the event's
+            // period. Wait for one consistent read before starting a turn.
+            reading.invalid = true;
+          }
+        }
         // Keep the overlap on hold without discarding its measured usage.
         if (full && previous?.invalid) reading.invalid = true;
         bucket.windows[key] = reading;
@@ -164,6 +184,15 @@ export class LimitMonitor {
         if (full && bucket[key]) continue; // Preserve an overlapping account block.
         bucket[key] = value[key] ?? null;
         if (changed) changed[key] = bucket[key];
+      }
+    }
+    if (full && updates) {
+      // A missing reply cannot resolve conflicting dates, even if a sparse
+      // event supplied a percentage for the same window.
+      for (const bucket of updates.values()) {
+        for (const key of Object.keys(bucket.delayed ?? {})) {
+          bucket.windows[key] = invalidWindow(bucket.windows[key], now);
+        }
       }
     }
     return this.evaluate(now);

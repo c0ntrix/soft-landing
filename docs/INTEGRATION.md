@@ -43,8 +43,11 @@ servers keep the default read. Use a first-party ChatGPT default.
 
 Quota events update only the fields they report. Polls also pick up usage
 from other sessions. If events overlap a full read, the higher usage for
-the same period wins. A new period or subsequent fresh read can establish
-recovery. Undated consumption observed after expiry counts toward the next
+the same period wins. A correction to an earlier reset time can't hide
+an event for the period returned by that read. If the dates conflict
+and the reply can't resolve them, Soft Landing waits for a consistent
+reading. A new period or subsequent fresh read can establish recovery.
+Undated consumption observed after expiry counts toward the next
 confirmed period. A missing known window, an expired reading or stale data
 blocks new turns.
 

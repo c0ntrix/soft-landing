@@ -332,6 +332,45 @@ test('overlapping readings keep the highest use in the same period and the event
   }
 });
 
+test('a corrected reset keeps critical events separate from preflight and preserves their age', () => {
+  for (const slot of ['primary', 'secondary', 'individualLimit']) {
+    const data = (usedPercent, resetsAt) => ({ rateLimits: { [slot]: slot === 'individualLimit'
+      ? { remainingPercent: 100 - usedPercent, resetsAt } : { usedPercent, resetsAt } } });
+    const critical = data(90, reset), sparse = data(89);
+    for (const events of [[critical], [sparse, critical], [critical, sparse], [critical, data(88, reset)]]) {
+      for (const reply of [data(89, reset), sparse, {}, data(89, reset - 1), data(89, reset + 1)]) {
+        const m = make(), updates = new Map();
+        m.ingest(data(89, reset + 1), now, true);
+        for (const event of events) m.ingest(event, now + 1, false, updates);
+        const result = m.ingest(reply, now + 2, true, updates);
+        const date = reply.rateLimits?.[slot].resetsAt;
+        if (date === reset + 1) assert.equal(result.canStart, true);
+        else {
+          assert.equal(result.canStart, false);
+          if (!reply.rateLimits || date < reset) assert.equal(result.health, 'unknown');
+          else {
+            assert.equal(result.windows[0].remaining, 10);
+            assert.equal(result.windows[0].at, now + 1);
+            assert.equal(m.evaluate(now + 180002).health, 'unknown');
+          }
+        }
+        assert.equal(m.ingest(data(4, reset + 2), now + 180003, true).canStart, true);
+      }
+    }
+  }
+});
+
+test('a delayed reading cannot override a newer reset confirmed during the same poll', () => {
+  for (const uses of [[90, 2], [2, 90]]) {
+    const m = make(), updates = new Map();
+    m.ingest(payload(89, 0, reset + 1), now, true);
+    for (const used of uses) m.ingest(payload(used, 0, used === 90 ? reset : reset + 2), now + 1, false, updates);
+    const result = m.ingest(payload(90), now + 2, true, updates);
+    assert.equal(result.canStart, true);
+    assert.equal(result.windows[0].remaining, 98);
+  }
+});
+
 test('a sparse update cannot use a preflight reset to discard a critical overlapping reading', () => {
   for (const [preflightReset, eventUse, readUse] of [[reset + 3000, 20, 99], [reset - 3000, 99, 20]]) {
     const m = make(), updates = new Map();

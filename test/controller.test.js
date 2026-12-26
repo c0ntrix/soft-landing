@@ -290,6 +290,23 @@ test('parallel quota consumption during setup blocks turn/start', async () => {
   await assert.rejects(c.run(), /before turn start/);
   assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false); await c.close();
 });
+test('a one-second correction to the reset cannot hide a critical event during the final read', async t => {
+  const { c, rpc } = create();
+  t.after(() => c.close());
+  rpc.used = 89;
+  rpc.resetsAt = defaultReset + 1;
+  await c.prepare({ goal: 'Check the draft.' });
+  c.once('running', () => complete(rpc));
+  const pending = holdRequest(rpc, 'account/rateLimits/read');
+  const running = c.run();
+  await pending.started;
+  rpc.emit('notification', { method: 'account/rateLimits/updated', params: quota(90) });
+  pending.reply(quota(89));
+  await assert.rejects(running, /before turn start/);
+  assert.equal(c.state.status, 'waiting-for-budget');
+  assert.equal(c.state.limits.windows[0].remaining, 10);
+  assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false);
+});
 for (const boundary of ['reset', 'stale reading', 'stricter weekday', 'new warning']) {
   test(`recheck quota when saving a start crosses a ${boundary}`, async t => {
     let now = Date.parse('2026-12-28T22:59:59.999Z');
