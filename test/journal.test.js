@@ -7,9 +7,52 @@ import { join } from 'node:path';
 import { validateConfig } from '../src/config.js';
 import { Controller } from '../src/controller.js';
 import { journalItem } from '../src/journal.js';
+import { continuationPrompt } from '../src/recovery.js';
+import { formatRunSummary } from '../src/runs.js';
+import { sharePreview } from '../src/portable.js';
 import { RunStore } from '../src/store.js';
 
 const large = 'A'.repeat(1_000_000);
+
+test('a completion event with an inconclusive tool result stays visible after the next checkpoint', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-results-'));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const store = new RunStore(cwd);
+  const rpc = new EventEmitter();
+  const controller = new Controller({ cwd, config: validateConfig(), rpc, store });
+  controller.recording = controller.turnRequested = true;
+  Object.assign(controller.state, { threadId: 'thread', turnId: 'turn', goal: 'Request a review.' });
+  const emit = (method, item) => rpc.emit('notification', { method, params: { threadId: 'thread', turnId: 'turn', item } });
+  const call = { type: 'mcpToolCall', server: 'team', tool: 'request-review' };
+  for (const result of [
+    { id: 'timeout', error: { message: 'timeout with private details' } },
+    { id: 'running', status: 'inProgress' },
+    { id: 'unknown', status: 'unexpected' },
+    { id: 'conflict', status: 'completed', error: { message: 'timeout' } },
+    { id: 'failed', status: 'failed' },
+    { id: 'success', status: 'completed', error: null },
+    { id: 'dynamic', type: 'dynamicToolCall', status: 'completed', success: false },
+    { id: 'shell', type: 'commandExecution', command: 'publish', exitCode: 130 },
+    { id: 'ok', type: 'commandExecution', command: 'read', exitCode: 0 },
+  ]) {
+    emit('item/started', { ...call, type: result.type ?? call.type, id: result.id, status: 'inProgress' });
+    emit('item/completed', { ...call, ...result });
+  }
+  const checkpoint = { goal: 'Request a review.', completed: [], files: [], tests: [], open: [], uncertain: [], nextStep: 'Check the review.' };
+  emit('item/completed', { type: 'agentMessage', id: 'message',
+    text: '<soft-landing-checkpoint>' + JSON.stringify(checkpoint) + '</soft-landing-checkpoint>' });
+  const saved = new RunStore(cwd, store.id).load();
+  assert.equal(saved.toolActivitySinceCheckpoint, false);
+  const { uncertainTools } = JSON.parse(continuationPrompt(saved).split('\n')[1]);
+  assert.deepEqual(Object.keys(uncertainTools), ['timeout', 'running', 'unknown', 'conflict', 'failed', 'dynamic', 'shell']);
+  assert.equal(uncertainTools.timeout.status, 'outcome-unknown');
+  assert.equal(uncertainTools.failed.status, 'failed');
+  assert.equal(uncertainTools.shell.possiblePartialEffects, true);
+  assert.match(formatRunSummary(saved), /timeout .*outcome-unknown.*team \/ request-review/);
+  const { review } = sharePreview(cwd, store.id);
+  assert.equal(review.managed.unconfirmedActions, 7);
+  assert.doesNotMatch(JSON.stringify(review), /private details|request-review/);
+});
 
 test('commands keep the exact 16,000-character tail and leave the notification alone', () => {
   const item = Object.freeze({ type: 'commandExecution', id: 'cmd', status: 'failed',

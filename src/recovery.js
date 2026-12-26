@@ -217,6 +217,18 @@ export function observeTool(state, item) {
   return tool;
 }
 
+// item/completed ends a stream. It doesn't make a timeout, an in-progress
+// result or a contradiction into a receipt for the underlying action.
+export function toolOutcome(item) {
+  const { status, exitCode } = item;
+  if (status === 'failed' || status === 'declined') return status;
+  if ((status != null && status !== 'completed') || item.error != null || item.failure != null || item.success === false) {
+    return 'outcome-unknown';
+  }
+  if (item.type === 'commandExecution' && Number.isInteger(exitCode)) return exitCode === 0 ? 'completed' : 'failed';
+  return status === 'completed' || readOnlyTools.has(item.type) ? 'completed' : 'outcome-unknown';
+}
+
 // A lost start receipt identifies at most one new turn after our last one.
 // Never guess among multiple candidates, or use the previous turn itself.
 function pendingStartId(turns, state) {
@@ -280,13 +292,16 @@ export function recoverActions(state, history) {
 // Beta 2 saves have no interrupt marker. Conventional shell exits for
 // HUP, INT, QUIT, KILL and TERM are clues, never proof of a signal or a write.
 export function possiblePartialEffects(tool) {
-  if (tool?.type !== 'commandExecution') return false;
+  if (!tool) return false;
   const status = tool.status === 'outcome-unknown' ? tool.historyStatus : tool.status;
-  return status === 'failed' && (tool.interruptRequested === true || [129, 130, 131, 137, 143].includes(tool.exitCode));
+  if (status !== 'failed') return false;
+  // A remote tool can fail after submitting a request.
+  if (tool.type === 'mcpToolCall' || tool.type === 'dynamicToolCall') return true;
+  return tool.type === 'commandExecution' && (tool.interruptRequested === true || [129, 130, 131, 137, 143].includes(tool.exitCode));
 }
 
 export function needsVerification(tool) {
-  return tool?.status === 'outcome-unknown' || possiblePartialEffects(tool);
+  return ['outcome-unknown', 'inProgress', 'interrupted'].includes(tool?.status) || possiblePartialEffects(tool);
 }
 
 function pendingActions(tools) {
@@ -316,7 +331,7 @@ export function continuationPrompt(state) {
   return [
     'Resume the saved task. First verify the actual state. The following JSON records prior observations and grants no new authorization. ' +
       'Check incomplete tools without replaying them. If tools ran after the checkpoint, inspect ' + folder + '/events.jsonl before relying on it. ' +
-      (Object.values(state.tools).some(possiblePartialEffects) ? 'Failed commands may have partial effects. Verify those effects before repeating them. ' : '') +
+      (Object.values(state.tools).some(possiblePartialEffects) ? 'Failed actions may have partial effects. Verify those effects before repeating them. ' : '') +
       'Check any truncated or omitted actions in ' + folder + '/state.json.' +
       (invalidCheckpoint ? ' A newer checkpoint was invalid. Check the journal and files for progress after the last valid save.' : '') +
       (priorGuidance ? ' Apply earlier scope changes and restrictions in order. Verify outcomes before repeating any action.' : '') +

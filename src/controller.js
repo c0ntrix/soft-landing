@@ -4,7 +4,7 @@ import { journalItem } from './journal.js';
 import { LimitMonitor } from './limits.js';
 import {
   beginTurn, checkResumeThread, completionCheckpoint, confirmTurn, continuationPrompt, handoffWarning,
-  messageReceipt, observeTool, prepareHistory, queueGuidance, recoverActions,
+  messageReceipt, observeTool, prepareHistory, queueGuidance, recoverActions, toolOutcome,
 } from './recovery.js';
 import { assertSameHome, checkedOwner, mismatchedSetting, sameWorkspace } from './profile.js';
 import { RunStore, snapshot } from './store.js';
@@ -494,7 +494,7 @@ export class Controller extends EventEmitter {
       if (tool) this.streamedTools.add(item.id);
       if (method === 'item/completed') {
         this.store.event(method, record);
-        if (tool) tool.status = item.status || 'completed';
+        if (tool) tool.status = toolOutcome(item);
         if (this.interruptSent && tool?.type === 'commandExecution' && tool.status === 'failed') {
           tool.interruptRequested = true;
         }
