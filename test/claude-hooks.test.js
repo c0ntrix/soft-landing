@@ -1,0 +1,218 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { claudeEvent } from '../src/claude-hooks.js';
+
+const script = fileURLToPath(new URL('../src/claude-hooks.js', import.meta.url));
+const epoch = 1800000000;
+const meter = (used_percentage, resets_at = epoch + 3600) => ({ used_percentage, resets_at });
+
+function fixture(t, thresholds = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'soft-landing-claude-'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const dir = join(root, "session's files"), cwd = join(root, 'test project');
+  mkdirSync(dir, { mode: 0o700 });
+  mkdirSync(cwd);
+  const session = { cwd, session_id: 'fc7bd74e-ed34-4079-b8ea-7dc26cc64ec1' };
+  const policy = { cwd, sessionId: session.session_id, ...thresholds };
+  writeFileSync(join(dir, 'policy.json'), JSON.stringify(policy), { mode: 0o600 });
+  let now = epoch * 1000;
+  const status = (rate_limits, extra) => claudeEvent(dir, 'status', { ...session, rate_limits, ...extra }, now);
+  const hook = (hook_event_name, extra, project = cwd) =>
+    claudeEvent(dir, 'hook', { ...session, hook_event_name, ...extra }, now, project);
+  return { dir, session, status, hook, advance(seconds) { now += seconds * 1000; } };
+}
+
+test('absent, invalid and expired meters never become quota estimates or prompt blocks', t => {
+  const { dir, status, hook } = fixture(t);
+  const other = { context_window: { used_percentage: 100 }, cost: { total_cost_usd: 100 }, spend_limit: meter(100) };
+  assert.match(status(undefined, other), /quota unavailable/);
+  assert.match(status({ other: meter(100) }), /quota unavailable/);
+  for (const five_hour of [null, {}, meter('94'), meter(null), meter(-1), meter(101), meter(94, epoch),
+    meter(94, 'invalid'), meter(94, (epoch + 3600) * 1000), { used_percentage: 95 }, { resets_at: epoch + 30 }]) {
+    assert.match(status({ five_hour }), /quota unavailable/);
+  }
+  assert.deepEqual(hook('UserPromptSubmit', { rate_limits: { seven_day: meter(99) } }), {});
+  assert.deepEqual(hook('PostToolBatch'), {});
+  assert.deepEqual(readdirSync(dir), ['policy.json']);
+});
+
+test('one checkpoint request per warning episode, including when a prompt arrives first', t => {
+  const { status, hook, advance } = fixture(t);
+  assert.match(status({ five_hour: meter(79.9) }), /5h 20.1% left/);
+  assert.deepEqual(hook('PostToolBatch'), {});
+  assert.match(status({ five_hour: meter(80) }), /warning.*5h 20% left/);
+  const warning = hook('PostToolBatch').hookSpecificOutput;
+  assert.equal(warning.hookEventName, 'PostToolBatch');
+  assert.match(warning.additionalContext, /mcp__soft-landing__save_checkpoint/);
+  assert.match(warning.additionalContext, /unconfirmed actions in uncertain/);
+  advance(15);
+  status({ five_hour: meter(85), seven_day: meter(88) });
+  assert.deepEqual(hook('PostToolBatch'), {});
+  assert.deepEqual(hook('UserPromptSubmit'), {});
+  status({ five_hour: meter(15, epoch + 7200), seven_day: meter(18, epoch + 7200) });
+  advance(15);
+  status({ seven_day: meter(80, epoch + 7200) });
+  assert.equal(hook('UserPromptSubmit').hookSpecificOutput.hookEventName, 'UserPromptSubmit');
+  assert.deepEqual(hook('PostToolBatch'), {});
+});
+
+test('the tightest window stops the next batch and blocks prompts until a fresh recovery', t => {
+  const { status, hook, advance } = fixture(t);
+  assert.match(status({ five_hour: meter(85), seven_day: meter(90) }), /pause.*7d 10% left/);
+  const pause = hook('PostToolBatch');
+  assert.equal(pause.continue, false);
+  assert.match(pause.stopReason, /7d 10% left/);
+  assert.match(pause.stopReason, /checkpoint may be missing.*menu 4/);
+  const block = hook('UserPromptSubmit');
+  assert.equal(block.decision, 'block');
+  assert.equal(block.hookSpecificOutput.suppressOriginalPrompt, true);
+  assert.match(block.reason, /7d 10% left/);
+  advance(15);
+  assert.match(status({ five_hour: meter(86), seven_day: null }), /pause.*last reported 7d/);
+  assert.deepEqual(hook('PostToolBatch'), pause);
+  assert.match(status({ seven_day: meter(5, epoch + 7200) }), /warning.*5h 14% left/);
+  assert.match(hook('PostToolBatch').hookSpecificOutput.additionalContext, /checkpoint/);
+});
+
+test('a delayed reading from an older period cannot undo a new pause or refresh its age', t => {
+  const { status, hook, advance } = fixture(t);
+  status({ five_hour: meter(91, epoch + 7200) });
+  advance(120);
+  assert.match(status({ five_hour: meter(1) }), /pause.*last reported 5h 9%/);
+  assert.equal(hook('UserPromptSubmit').decision, 'block');
+  advance(60);
+  assert.deepEqual(hook('UserPromptSubmit'), {});
+});
+
+test('lower usage in the same period cannot undo or prolong a pause, even with newer API activity', t => {
+  const { status, hook, advance } = fixture(t);
+  status({ five_hour: meter(99) }, { prompt_cache: { requests: 2 } });
+  advance(120);
+  assert.match(status({ five_hour: meter(55) }, { prompt_cache: { requests: 3 } }), /pause.*last reported 5h 1%/);
+  assert.equal(hook('PostToolBatch').continue, false);
+  advance(60);
+  assert.match(status({ five_hour: meter(55) }), /stale.*no automatic pause/);
+  assert.deepEqual(hook('UserPromptSubmit'), {});
+  assert.match(status({ five_hour: meter(55, epoch + 7200) }), /quota.*5h 45% left/);
+});
+
+test('a redraw cannot keep an unchanged window fresh or revive it after expiry', t => {
+  const { status, hook, advance } = fixture(t);
+  const weekly = { seven_day: meter(95, epoch + 604800) };
+  const vitals = (requests, duration) => ({
+    prompt_cache: { requests }, cost: { total_api_duration_ms: 2300, total_duration_ms: duration },
+    context_window: { total_input_tokens: 15500, total_output_tokens: 1200, used_percentage: 8 },
+  });
+  status(weekly, vitals(2, 45000));
+  advance(120);
+  assert.match(status(weekly, { ...vitals(2, 165000), vim: { mode: 'NORMAL' } }), /last reported 7d 5%/);
+  advance(60);
+  assert.match(status({ five_hour: meter(8) }, vitals(3, 225000)), /5h 92% left.*stale/);
+  assert.match(status(weekly, vitals(2, 225000)), /5h 92% left.*stale/);
+  assert.deepEqual(hook('PostToolBatch'), {});
+  assert.match(status(weekly, vitals(4, 225100)), /pause.*7d 5% left/);
+  assert.equal(hook('UserPromptSubmit').decision, 'block');
+});
+
+test('a new API response can confirm unchanged usage without prompt-cache telemetry, until reset', t => {
+  const { status, hook, advance } = fixture(t);
+  const usage = { five_hour: meter(90, epoch + 240) };
+  status(usage, { cost: { total_api_duration_ms: 1200 } });
+  advance(120);
+  status(usage, { cost: { total_api_duration_ms: 2400 } });
+  advance(60);
+  assert.equal(hook('PostToolBatch').continue, false);
+  advance(60);
+  assert.match(status(usage, { cost: { total_api_duration_ms: 3200 } }), /unavailable/);
+  assert.deepEqual(hook('UserPromptSubmit'), {});
+  assert.match(status({ five_hour: meter(0, epoch + 18000) }), /5h 100% left/);
+});
+
+test('missing windows age independently and disappear at reset or after three minutes', t => {
+  const { status, hook, advance } = fixture(t);
+  status({ seven_day: meter(90), five_hour: meter(93, epoch + 60) });
+  advance(60);
+  assert.match(hook('PostToolBatch').stopReason, /7d/);
+  advance(119);
+  assert.match(status({ five_hour: meter(0, epoch + 7200) }), /pause.*7d/);
+  assert.equal(hook('UserPromptSubmit').decision, 'block');
+  advance(1);
+  assert.deepEqual(hook('UserPromptSubmit'), {});
+  assert.match(status(), /last reported 5h 100% left/);
+  advance(180);
+  assert.match(status(), /quota unavailable/);
+});
+
+test('configured decimal boundaries are inclusive and over-budget spend clamps to zero', t => {
+  const { status, hook } = fixture(t, { warningRemaining: 25.1, handoffRemaining: 10.2 });
+  assert.match(status({ spend_limit: meter(74.9) }), /warning.*spend 25.1% left/);
+  assert.match(status({ spend_limit: meter(89.8) }), /pause.*spend 10.2% left/);
+  assert.match(status({ spend_limit: meter(110.2, epoch + 31 * 86400) }), /pause.*spend 0% left/);
+  assert.equal(hook('PostToolBatch').continue, false);
+});
+
+test('session, project and main-agent boundaries apply to both observation and control', t => {
+  const { dir, status, hook } = fixture(t);
+  const mismatches = [{ session_id: 'other' }, { cwd: dir }, { agent_id: 'teammate' }, { cwd: undefined }, { cwd: '.' }];
+  for (const extra of mismatches) assert.match(status({ five_hour: meter(100) }, extra), /unavailable/);
+  assert.deepEqual(hook('PostToolBatch'), {});
+  status({ five_hour: meter(100) });
+  for (const extra of mismatches) assert.deepEqual(hook('UserPromptSubmit', extra), {});
+  assert.deepEqual(hook('PreToolUse'), {});
+  assert.equal(hook('UserPromptSubmit').decision, 'block');
+});
+
+test('cd within the launch project keeps the pause, excluding sibling folders and links outside it', t => {
+  const { dir, session, status, hook } = fixture(t);
+  const root = session.cwd, src = join(root, 'src'), sibling = root + ' other', link = join(src, 'outside');
+  mkdirSync(src);
+  mkdirSync(sibling);
+  symlinkSync(sibling, link, process.platform === 'win32' ? 'junction' : 'dir');
+  const at = (cwd, project_dir = root) => ({ cwd, workspace: { project_dir, current_dir: cwd } });
+  const low = { five_hour: meter(98) };
+  assert.match(status(low, at(src)), /pause.*5h 2% left/);
+  assert.equal(hook('PostToolBatch', { cwd: src }).continue, false);
+  assert.equal(hook('UserPromptSubmit', { cwd: src }).decision, 'block');
+  for (const cwd of [sibling, link, join(dir, 'policy.json'), join(src, 'missing')]) {
+    assert.match(status(low, at(cwd)), /unavailable/);
+    assert.deepEqual(hook('UserPromptSubmit', { cwd }), {});
+  }
+  assert.match(status(low, at(src, sibling)), /unavailable/);
+  assert.deepEqual(hook('PostToolBatch', { cwd: src }, sibling), {});
+  assert.equal(hook('UserPromptSubmit').decision, 'block');
+});
+
+test('CLI receives bounded JSON on stdin and keeps prompts, transcripts and credentials out of files and output', t => {
+  const { dir, session } = fixture(t);
+  const secret = 'private-test-data';
+  const reset = Math.floor(Date.now() / 1000) + 3600;
+  function run(mode, value, project = session.cwd) {
+    const input = typeof value === 'string' ? value : JSON.stringify({ ...session, transcript_path: secret, ...value });
+    const env = { ...process.env, CLAUDE_PROJECT_DIR: project };
+    const result = spawnSync(process.execPath, [script, dir, mode], { input, encoding: 'utf8', cwd: session.cwd, env });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0);
+    assert.equal(result.stderr, '');
+    assert.ok(!result.stdout.includes(secret));
+    return mode === 'hook' ? JSON.parse(result.stdout) : result.stdout;
+  }
+  assert.match(run('status', { rate_limits: { five_hour: { ...meter(85, reset), token: secret } },
+    prompt_cache: { requests: 4, extra: secret }, cost: { total_api_duration_ms: 1000, token: secret } }), /warning/);
+  assert.deepEqual(run('hook', { hook_event_name: 'PostToolBatch' }, dir), {});
+  assert.ok(run('hook', { hook_event_name: 'PostToolBatch', tool_calls: [{ tool_response: secret }] }).hookSpecificOutput);
+  assert.deepEqual(run('hook', { hook_event_name: 'UserPromptSubmit', prompt: secret }), {});
+  assert.match(run('status', '{' + secret), /unavailable/);
+  const large = { hook_event_name: 'PostToolBatch', tool_calls: [{ tool_response: secret + ' '.repeat(4 * 1024 * 1024) }] };
+  assert.match(run('hook', large).systemMessage, /could not check/);
+  for (const name of readdirSync(dir)) {
+    const file = join(dir, name);
+    if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
+    assert.ok(!readFileSync(file, 'utf8').includes(secret));
+  }
+  assert.deepEqual(readdirSync(session.cwd), []);
+});

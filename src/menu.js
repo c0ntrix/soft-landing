@@ -5,6 +5,7 @@ import { hash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
+import { launchClaude } from './claude.js';
 import { mcpConfig } from './mcp-config.js';
 import { main, PreviewChanged } from './cli.js';
 import { defaults, loadConfig, thresholdConfig, weekdayFormatter } from './config.js';
@@ -129,16 +130,16 @@ function matchesPath(answer) {
   }
 }
 
-async function taskSettings() {
+async function taskSettings({ allowFile = true } = {}) {
   console.log(`\nDefaults: warn at ${defaults.warningRemaining}% remaining and request a pause at ${defaults.handoffRemaining}%.`);
   while (true) {
-    const answer = await ask('Warn/pause (e.g. 30/15), JSON file path or Enter for defaults: ');
+    const answer = await ask('Warn/pause (e.g. 30/15)' + (allowFile ? ', JSON file path' : '') + ' or Enter for defaults: ');
     if (answer === null || answer === '/cancel') return;
     if (!answer) return { config: defaults };
     try {
-      if (/^[+-]?\d[\d%+./ \t-]*$/.test(answer)) {
+      if (!allowFile || /^[+-]?\d[\d%+./ \t-]*$/.test(answer)) {
         const config = thresholdConfig(answer);
-        if (matchesPath(answer)) {
+        if (allowFile && matchesPath(answer)) {
           throw new Error('That also names a path. Use the full file path or enter percentages like 30%/15%.');
         }
         return { config };
@@ -276,11 +277,26 @@ async function showMcpConfig() {
   await ask('\nPress Enter to return to the menu: ');
 }
 
+async function openClaude() {
+  const cwd = await project();
+  const session = await ask('Claude session ID to resume (Enter = new session): ');
+  if (session === null || session === '/cancel') return;
+  const settings = await taskSettings({ allowFile: false });
+  if (!settings) return;
+  console.log(`\nProject: ${cwd}\n${quotaPreview(settings.config)}`);
+  console.log('Claude uses your account and can read portable checkpoints here.');
+  console.log('Soft Landing replaces the status line for this session. No automatic pause without recent quota data.');
+  if ((await ask('Open Claude Code? (y/N): '))?.toLowerCase() !== 'y') return;
+  await launchClaude(cwd, settings.config, session || undefined);
+}
+
 const options = [
   '1  Check setup (Codex)', '2  Show live quota (defaults)', '',
   '3  Start a new task (Codex)', '4  View or resume a saved task', '',
   '5  Sign in with ChatGPT', '6  View a paused example (offline)',
-  '7  Show setup for Claude Code or OpenCode', '', '0  Exit',
+  '7  Connect Claude Code or OpenCode (MCP)',
+  ...(process.platform !== 'win32' ? ['8  Run Claude Code with quota monitoring (preview)'] : []),
+  '', '0  Exit',
 ];
 const menu = options.map(line => line && '  ' + highlight(line[0], ['bold', 'cyan']) + line.slice(1)).join('\n');
 console.log(`\n  ${highlight('SOFT LANDING')}   ${version}\n  Start a Codex task or connect another coding agent.`);
@@ -321,6 +337,7 @@ while (true) {
       await main(['doctor']);
     } else if (choice === '6') await showExample();
     else if (choice === '7') await showMcpConfig();
+    else if (choice === '8' && process.platform !== 'win32') await openClaude();
     else console.log('Please choose a number from the menu.');
   } catch (error) { console.error(plain(`\nNotice: ${error.message}`)); }
 }

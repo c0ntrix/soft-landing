@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
 import { Controller } from './controller.js';
+import { launchClaude } from './claude.js';
 import { serveMcp } from './mcp.js';
 import { checkpointTools, sharePreview } from './portable.js';
 import { version } from './environment.js';
@@ -32,6 +33,7 @@ Usage:
   status --run ID --files
   status --run ID --share-preview
   mcp --cwd DIRECTORY [--share REFERENCE]
+  claude [--thresholds WARN/PAUSE] [--resume UUID]
   resume --run ID [--prompt "GUIDANCE" | --prompt-file FILE] [--config FILE]
   unlock
 
@@ -39,6 +41,7 @@ By default, warn at ${defaults.warningRemaining}% remaining and request a pause 
 Use --thresholds 30/15 to warn at 30% and request a pause at 15%.
 Use --cwd DIRECTORY to select a project. The current folder is the default except for mcp.
 The MCP server shares portable checkpoints. Use --share-preview to review one managed checkpoint offline.
+The experimental claude command opens an interactive POSIX session. Quota appears only when reported.
 Status works offline. Use --version to check your installation.
 Start and resume need Codex signed in with ChatGPT.
 For managed Codex tasks, press Ctrl+C once to request a checkpoint and pause, twice to interrupt.
@@ -55,6 +58,7 @@ const taskOptions = ['config', 'prompt', 'prompt-file'];
 const commands = {
   doctor: ['json'], status: ['run', 'summary', 'files', 'share-preview', 'json'], limits: ['config', 'thresholds', 'run'],
   start: [...taskOptions, 'thresholds'], resume: [...taskOptions, 'run'], unlock: [], mcp: ['share'],
+  claude: ['thresholds', 'resume'],
 };
 
 function parseCommand(args) {
@@ -258,6 +262,7 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
     return result;
   }
   const cwd = projectFolder(values.cwd || process.cwd());
+  if (command === 'claude') return launchClaude(cwd, values.thresholds ? thresholdConfig(values.thresholds) : defaults, values.resume);
   if (command === 'mcp') return serveMcp(checkpointTools(cwd, values.share));
   if (command === 'status') return showStatus(cwd, values);
   if (command === 'unlock') {

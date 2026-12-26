@@ -1,5 +1,5 @@
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, isAbsolute } from 'node:path';
+import { delimiter, join, isAbsolute } from 'node:path';
 
 export const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -11,6 +11,21 @@ function isExecutable(path, platform) {
   } catch {
     return false;
   }
+}
+
+export function findClaude(env = process.env) {
+  if (env.CLAUDE_BIN) {
+    if (isExecutable(env.CLAUDE_BIN, process.platform)) return env.CLAUDE_BIN;
+    throw new Error('Set CLAUDE_BIN to the full path of the Claude Code executable.');
+  }
+  const folders = (env.PATH || '').split(delimiter);
+  if (env.HOME) folders.push(join(env.HOME, '.local/bin'));
+  for (const folder of folders) {
+    if (!isAbsolute(folder)) continue;
+    const candidate = join(folder, 'claude');
+    if (isExecutable(candidate, process.platform)) return candidate;
+  }
+  throw new Error('Claude Code was not found. Install the CLI or set CLAUDE_BIN to its full path.');
 }
 
 // Shared by the CLI, installer check and menu. Never execute a shell shim.

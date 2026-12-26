@@ -605,7 +605,24 @@ test('Desktop MCP setup prints project JSON without opening clients or writing s
       ? { mcpServers: { 'soft-landing': { type: 'stdio', command: process.execPath, args } } }
       : { mcp: { servers: { soft_landing: { type: 'local', command: [process.execPath, ...args] } } } });
     assert.match(stdout, /No quota monitoring or automatic pause/);
+    assert.ok(stdout.includes((choice === '1' ? 'claude' : 'opencode') + ' mcp list'));
+    assert.match(stdout, /all portable checkpoints/);
+    assert.match(stdout, /model provider/);
     assert.deepEqual(readdirSync(cwd), []);
   }
   assert.deepEqual(readdirSync(root).sort(), ["Editor's $ draft 中文", 'guard.cjs']);
+});
+
+test('Claude preview shows the selected policy and requires explicit confirmation', { skip: process.platform === 'win32' }, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft landing preview '));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const { stdout, stderr } = await offlineMenu(root, root, [
+    ['Choose: ', '8'], ['Project folder (paste its full path): ', root],
+    ['Claude session ID', ''], ['Warn/pause', '30/15'], ['Open Claude Code? (y/N): ', ''],
+  ]);
+  assert.equal(stderr, '');
+  assert.match(stdout, /warn at 30%, pause at 15%/);
+  assert.match(stdout, /replaces the status line/);
+  assert.doesNotMatch(stdout, /JSON file path/);
+  assert.deepEqual(readdirSync(root), ['guard.cjs']);
 });

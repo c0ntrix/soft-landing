@@ -5,6 +5,45 @@ agents work in the same project folder. They share notes and file checks
 through a local [MCP](https://modelcontextprotocol.io/) server. Each keeps
 its own conversation, permissions and account.
 
+## Claude Code quota preview
+
+On macOS, choose **8** for an interactive Claude Code session. Use your
+usual Claude Code sign-in. Enter the project folder, press Enter to start
+a new session and choose your thresholds. This includes the checkpoint
+tools for this session. Skip the manual setup in **7**.
+
+From a checkout in a POSIX terminal, use Node.js 22+ and a recent
+`claude` executable on your PATH. You can also set `CLAUDE_BIN` to its
+full path.
+
+```sh
+node src/cli.js claude --cwd "/path/to/project" --thresholds 30/15
+```
+
+Look for **Soft Landing** in the status line after the first response.
+In this example, a reading of **30% left** prompts Claude to save progress.
+At **15% left**, Soft Landing asks Claude to stop after a batch of tools
+or blocks the next prompt. Verify the saved ID in **4** before switching
+agents. If usage jumps straight to the pause threshold, a save may never
+have happened.
+
+After the reset, use **8** with the original session ID and project,
+or repeat the command with `--resume UUID`. Claude must have kept the
+conversation. Pick your thresholds again. Changing sessions inside Claude
+or leaving the project breaks the link to the original session.
+
+**No quota check before launch.** The preview uses Claude's
+[status line](https://code.claude.com/docs/en/statusline) and
+[hooks](https://code.claude.com/docs/en/hooks). The temporary settings
+replace the status line for this launch, leaving your settings files and
+tool permissions alone. Claude can report five-hour, weekly or gateway
+spending limits. The lowest recent reading wins.
+
+Only the original foreground session is covered. Updates may arrive late,
+after a tool batch has already finished. Readings expire after three
+minutes or at their reset. Without a usable reading or working hooks,
+Claude can continue. Background requests may still consume quota.
+
 ## Connect a project
 
 Use a source checkout with Node.js 22+ for this version. The beta 2 ZIP
@@ -74,11 +113,13 @@ node /path/to/soft-landing/src/cli.js mcp --cwd /path/to/project
   paths with forward slashes. Each save gets a new ID. Limits are 32 KiB of
   JSON, 50 entries per list and 4,096 characters per string.
 - `list_checkpoints` returns ten entries at a time. Pass `nextOffset` as
-  `offset` to see the next page.
+  `offset` to see the next page. This sends goal previews to the client.
 - `review_checkpoint` takes the `id` from the list. It compares current files
   with the saved fingerprints. **Unchecked** means the comparison could
   not be made. Files larger than 5 MiB and links outside the project are
   skipped. Changes to unlisted files won't appear.
+
+Each server accepts up to ten tool calls per second.
 
 ## Share one managed Codex checkpoint
 

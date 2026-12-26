@@ -1,0 +1,147 @@
+import { constants, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { validateConfig } from './config.js';
+import { percentage } from './limits.js';
+import { sameWorkspace } from './profile.js';
+import { atomicJson } from './store.js';
+
+const labels = { five_hour: '5h', seven_day: '7d', spend_limit: 'spend' };
+// The longest supported spend period is a month. Reject millisecond timestamps.
+const maxWindowMs = 32 * 24 * 60 * 60 * 1000;
+const unavailable = 'Soft Landing | quota unavailable | no automatic pause';
+const saveTool = 'mcp__soft-landing__save_checkpoint';
+
+function readJson(file) {
+  const stat = lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return;
+  if (!stat.isFile() || stat.size > 16384) throw new Error('Invalid session file');
+  const flag = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  return JSON.parse(readFileSync(file, { flag, encoding: 'utf8' }));
+}
+
+// Claude's cwd follows cd. The MCP server stays bound to the launch project.
+function inProject(root, cwd, projectDir) {
+  if (![root, cwd].every(path => typeof path === 'string' && isAbsolute(path))) return false;
+  if (projectDir !== undefined && !sameWorkspace(root, projectDir)) return false;
+  try {
+    const base = realpathSync.native(root);
+    const current = realpathSync.native(cwd);
+    return (current === base || current.startsWith(join(base, sep))) && statSync(current).isDirectory();
+  } catch { return false; }
+}
+
+const counter = value => Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+
+function reading(key, raw, now, progress = raw) {
+  const { used_percentage: used, resets_at: reset } = raw ?? {};
+  const { at, requests, apiMs } = progress ?? {};
+  if (!Number.isFinite(used) || used < 0 || (used > 100 && key !== 'spend_limit') ||
+      !Number.isSafeInteger(reset) || reset * 1000 <= now || reset * 1000 - now > maxWindowMs ||
+      !Number.isSafeInteger(at) || at > now) return;
+  return { used_percentage: Math.min(100, used), resets_at: reset, at, requests: counter(requests), apiMs: counter(apiMs) };
+}
+
+// Claude redraws the status line even without an API response. Never renew a
+// reading on a redraw or replenish a window from an out-of-order observation.
+function isNewer(old, next) {
+  if (!next) return false;
+  if (!old) return true;
+  if (next.resets_at !== old.resets_at) return next.resets_at > old.resets_at;
+  if (next.used_percentage !== old.used_percentage) return next.used_percentage > old.used_percentage;
+  if (next.requests !== undefined && old.requests !== undefined) return next.requests > old.requests;
+  return next.apiMs > old.apiMs;
+}
+
+function observe(file, policy, config, status, now) {
+  const { sessionId, cwd } = policy;
+  const previous = readJson(file);
+  const same = previous?.sessionId === sessionId && previous.cwd === cwd;
+  const progress = { at: now, requests: status?.prompt_cache?.requests, apiMs: status?.cost?.total_api_duration_ms };
+  const windows = {};
+  let updated = false, continued = false, stale = false, limiting;
+  for (const key of Object.keys(labels)) {
+    const old = reading(key, same && previous.windows?.[key], now);
+    const reported = reading(key, status?.rate_limits?.[key], now, progress);
+    const fresh = isNewer(old, reported);
+    const value = fresh ? reported : old;
+    if (!value) continue;
+    if (fresh) updated = true;
+    // Keep stale readings only to recognize later redraws, never to block.
+    windows[key] = value;
+    if (now - value.at >= config.staleSeconds * 1000) { stale = true; continue; }
+    if (old?.resets_at === value.resets_at && old.used_percentage + config.warningRemaining >= 100) continued = true;
+    if (!limiting || value.used_percentage > limiting.used) {
+      limiting = { key, used: value.used_percentage, cached: !fresh };
+    }
+  }
+  if (!limiting) return { stale };
+  const warning = limiting.used + config.warningRemaining >= 100;
+  const pause = limiting.used + config.handoffRemaining >= 100;
+  const episode = continued && Number.isSafeInteger(previous.episode) ? previous.episode : now;
+  if (updated) atomicJson(file, { sessionId, cwd, windows, episode: warning ? episode : undefined });
+  const detail = `${labels[limiting.key]} ${percentage(100 - limiting.used)} left`;
+  return { detail, pause, warning, episode, stale, cached: limiting.cached };
+}
+
+function requestCheckpoint(dir, episode, hookEventName, detail) {
+  // Hooks can overlap. Claim the warning without rewriting a newer snapshot.
+  try { writeFileSync(join(dir, `warned-${episode}`), '', { flag: 'wx', mode: 0o600 }); }
+  catch (error) { if (error.code === 'EEXIST') return {}; throw error; }
+  const additionalContext = `Soft Landing quota warning (last reported ${detail}). For unsaved progress, call ${saveTool}. ` +
+    'Include goal, completed, open, files, tests and nextStep. Put unconfirmed actions in uncertain. ' +
+    'Verify before retrying. Omit secrets and check the save result.';
+  return { hookSpecificOutput: { hookEventName, additionalContext } };
+}
+
+export function claudeEvent(dir, mode, input, now = Date.now(), hookProject) {
+  if (!isAbsolute(dir) || !lstatSync(dir).isDirectory()) throw new Error('Invalid session folder');
+  const policy = readJson(join(dir, 'policy.json'));
+  const { sessionId, cwd, ...thresholds } = policy;
+  const config = validateConfig(thresholds);
+  const event = input?.hook_event_name;
+  const status = mode === 'status';
+  const projectDir = status ? input?.workspace?.project_dir : hookProject;
+  if (!sessionId || typeof sessionId !== 'string' || input?.session_id !== sessionId ||
+      input.agent_id != null || !inProject(cwd, input.cwd, projectDir)) return status ? unavailable : {};
+  if (!status && (mode !== 'hook' || !['PostToolBatch', 'UserPromptSubmit'].includes(event))) return {};
+
+  const quota = observe(join(dir, 'quota.json'), policy, config, status ? input : null, now);
+  const { detail, pause, warning, cached, episode, stale } = quota;
+  if (status) {
+    if (!detail) return stale ? 'Soft Landing | quota unavailable (stale) | no automatic pause' : unavailable;
+    const label = pause ? 'pause at next batch' : warning ? 'warning' : 'quota';
+    return `Soft Landing | ${label} | ${cached ? 'last reported ' : ''}${detail}${stale ? ' | other reading stale' : ''}`;
+  }
+  if (pause) {
+    const reason = `Claude last reported ${detail}. Check quota and unconfirmed actions before continuing. ` +
+      'A checkpoint may be missing. Verify its ID in Soft Landing menu 4 before switching agents.';
+    if (event === 'PostToolBatch') return { continue: false, stopReason: `Soft Landing paused after the tool batch. ${reason}` };
+    return { decision: 'block', reason: `Soft Landing blocked this prompt. ${reason}`,
+      hookSpecificOutput: { hookEventName: event, suppressOriginalPrompt: true } };
+  }
+  return warning ? requestCheckpoint(dir, episode, event, detail) : {};
+}
+
+async function main(dir, mode) {
+  // PostToolBatch can include large, sensitive tool results. Never echo
+  // malformed input, parser diagnostics or any part of the original request.
+  try {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of process.stdin) {
+      size += chunk.length;
+      if (size > 4 * 1024 * 1024) throw new Error('Event too large');
+      chunks.push(chunk);
+    }
+    const input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
+    const output = claudeEvent(dir, mode, input, Date.now(), process.env.CLAUDE_PROJECT_DIR);
+    console.log(mode === 'status' ? output : JSON.stringify(output));
+  } catch {
+    console.log(mode === 'status' ? unavailable : JSON.stringify({ systemMessage: 'Soft Landing could not check quota for this event.' }));
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  await main(...process.argv.slice(2));
+}
