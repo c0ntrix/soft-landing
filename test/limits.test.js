@@ -68,6 +68,43 @@ test('missing reset time displayed as unknown, zero actual usage is valid', () =
 test('configuration rejects typos, inverted thresholds and excessive polling', () => {
   for (const input of [{ warningRemaining: 10, handoffRemaining: 20 }, { pollSeconds: 1 }, { mode: 'auto' }, { autoResume: true }, { limitIds: [] }, { handoffRemaining: NaN }, { sandbox: 'danger-full-access' }]) assert.throws(() => validateConfig(input));
 });
+test('invalid configuration roots, inherited keys and overflowing timers are rejected', () => {
+  for (const input of [null, [], false, '', 5, { constructor: true }, { toString: true },
+    { limitIds: [' codex '] }, { pollSeconds: 2147484, staleSeconds: 4294968 }]) {
+    assert.throws(() => validateConfig(input), /configuration|limitIds|pollSeconds/);
+  }
+});
+
+test('pause mode blocks new turns at warning and rearms after even a small recovery', () => {
+  const m = make({ mode: 'pause' });
+  assert.equal(m.ingest(payload(79), now, true).canStart, true);
+  const blocked = m.ingest(payload(80), now + 1);
+  assert.equal(blocked.canStart, false);
+  assert.deepEqual(blocked.actions.map(a => a.severity), ['handoff']);
+  const resumed = new LimitMonitor(validateConfig({ mode: 'pause' }), m.saved());
+  assert.equal(resumed.ingest(payload(80), now + 2, true).canStart, false);
+  assert.equal(resumed.ingest(payload(79), now + 3, true).canStart, true);
+  assert.deepEqual(resumed.ingest(payload(80), now + 4).actions.map(a => a.severity), ['handoff']);
+});
+
+test('malformed reset timestamps and backwards clocks cannot make a reading usable', () => {
+  for (const stamp of [String(reset), {}, 1e15, Infinity]) {
+    assert.equal(make().ingest(payload(5, 5, stamp), now, true).canStart, false);
+  }
+  const m = make();
+  m.ingest(payload(), now, true);
+  assert.equal(m.evaluate(now - 1).canStart, false);
+  assert.equal(m.ingest(payload(), now - 1, true).canStart, true);
+});
+
+test('pool IDs are independent of built-in property names', () => {
+  for (const id of ['constructor', '__proto__', 'toString']) {
+    const m = make({ limitIds: [id] });
+    assert.equal(m.evaluate(now).canStart, false);
+    assert.equal(m.ingest({ rateLimitsByLimitId: { [id]: { primary: window(5) } } }, now, true).canStart, true);
+    assert.equal(m.ingest({ rateLimits: { limitId: id, primary: window(95) } }, now + 1).canStart, false);
+  }
+});
 test('default monitors all buckets including member spend window', () => {
   const m = make();
   const r = m.ingest({ rateLimitsByLimitId: { codex: { primary: window(5) }, special: { primary: window(10), individualLimit: { remainingPercent: 8, resetsAt: reset, limit: '100', used: '92' } } } }, now, true);

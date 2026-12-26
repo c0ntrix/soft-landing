@@ -6,6 +6,9 @@ const windowNames = ['primary', 'secondary', 'individual'];
 // received during that request. Never refresh their age with an older reply.
 function mergeWindow(previous, incoming, now, full) {
   if (full && previous?.invalid) return previous;
+  if (incoming.resetsAt != null && (!Number.isFinite(incoming.resetsAt) || Number.isNaN(new Date(incoming.resetsAt * 1000).getTime()))) {
+    return { invalid: true, at: now };
+  }
   const comparable = Number.isFinite(previous?.resetsAt) && Number.isFinite(incoming.resetsAt);
   if (comparable && incoming.resetsAt < previous.resetsAt) return previous;
   const used = incoming.usedPercent;
@@ -27,7 +30,7 @@ function mergeWindow(previous, incoming, now, full) {
 export class LimitMonitor {
   constructor(config, saved = {}) {
     this.config = config;
-    this.buckets = {};
+    this.buckets = new Map();
     this.sent = saved.sent || {};
     this.expected = saved.expected || {};
     this.ordinaryUsageBlocked = saved.ordinaryUsageBlocked === true;
@@ -48,10 +51,10 @@ export class LimitMonitor {
     const incoming = map && Object.keys(map).length ? map : payload?.rateLimits ? { [payload.rateLimits.limitId || 'codex']: payload.rateLimits } : {};
     // A sparse event supersedes only the fields it supplied. Seed the full
     // read with those observations, retaining their original freshness times.
-    if (full) this.buckets = Object.fromEntries(updates || []);
+    if (full) this.buckets = new Map(updates);
     for (const [id, value] of Object.entries(incoming)) {
       if (!value || typeof value !== 'object') continue;
-      const bucket = this.buckets[id] || { windows: {} };
+      const bucket = this.buckets.get(id) || { windows: {} };
       const changed = !full && updates ? updates.get(id) || { windows: {} } : null;
       for (const key of windowNames) {
         const individual = value.individualLimit;
@@ -71,7 +74,7 @@ export class LimitMonitor {
         if (changed) changed[key] = bucket[key];
       }
       if (changed) updates.set(id, changed);
-      this.buckets[id] = bucket;
+      this.buckets.set(id, bucket);
     }
     return this.evaluate(now);
   }
@@ -83,10 +86,10 @@ export class LimitMonitor {
     const dayThresholds = profile?.days[weekday];
     const fiveHourThresholds = dayThresholds || this.config;
     let blocked = this.ordinaryUsageBlocked;
-    const ids = this.config.limitIds.includes('*') ? [...new Set([...Object.keys(this.buckets), ...Object.keys(this.expected).map(key => key.slice(0, key.lastIndexOf('/')))])] : this.config.limitIds;
+    const ids = this.config.limitIds.includes('*') ? [...new Set([...this.buckets.keys(), ...Object.keys(this.expected).map(key => key.slice(0, key.lastIndexOf('/')))])] : this.config.limitIds;
     if (!ids.length) issues.push('No limit buckets available');
     for (const id of ids) {
-      const bucket = this.buckets[id];
+      const bucket = this.buckets.get(id);
       if (!bucket || !Object.keys(bucket.windows).length) { issues.push(`${id}: limit data unavailable`); continue; }
       if (bucket.spendControlReached || bucket.rateLimitReachedType) blocked = true;
       for (const name of windowNames) {
@@ -97,15 +100,16 @@ export class LimitMonitor {
           continue;
         }
         const expired = Number.isFinite(w.resetsAt) && w.resetsAt * 1000 <= now;
-        const stale = now - w.at > this.config.staleSeconds * 1000;
+        const stale = now < w.at || now - w.at > this.config.staleSeconds * 1000;
         if (w.invalid || stale || expired) { issues.push(`${key}: ${w.invalid ? 'invalid' : expired ? 'reset needs fresh confirmation' : 'stale'}`); continue; }
         const profiled = Boolean(this.weekday) && w.windowDurationMins === 300;
         const { warningRemaining, handoffRemaining } = profiled ? fiveHourThresholds : this.config;
-        const severity = w.remaining <= handoffRemaining ? 'handoff' : w.remaining <= warningRemaining ? 'warning' : null;
+        const pauseAt = this.config.mode === 'pause' ? warningRemaining : handoffRemaining;
+        const severity = w.remaining <= pauseAt ? 'handoff' : w.remaining <= warningRemaining ? 'warning' : null;
         windows.push({ key, ...w, severity, profiled });
         const old = this.sent[key];
         const newPeriod = old && Number.isFinite(w.resetsAt) && Number.isFinite(old.reset) && w.resetsAt > old.reset;
-        if (newPeriod || w.remaining > warningRemaining + 2) delete this.sent[key];
+        if (newPeriod || w.remaining > warningRemaining + 2 || (this.config.mode === 'pause' && !severity)) delete this.sent[key];
         else if (profiled && old?.severity === 'handoff' && old.handoffRemaining !== undefined &&
                  old.handoffRemaining !== handoffRemaining && severity !== 'handoff') {
           // A threshold change can rearm escalation within the same quota window.

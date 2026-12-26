@@ -72,7 +72,7 @@ explicitly replaced. Unknown keys and invalid values fail.
 | `handoffRemaining` | 10 | Request pause and block new turns |
 | `weekdayThresholds` | `null` | Optional local-day overrides for five-hour windows |
 | `mode` | `finish` | Finish if realistic; otherwise checkpoint and end |
-| `mode: "pause"` | optional | Request pause already at the warning threshold |
+| `mode: "pause"` | optional | Pause and block new turns at the warning threshold |
 | `pollSeconds` | 60 | Extra quota read interval; minimum 10 |
 | `staleSeconds` | 180 | Maximum received-data age |
 | `graceSeconds` | 120 | Time before requesting interruption |

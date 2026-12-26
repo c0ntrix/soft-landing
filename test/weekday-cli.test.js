@@ -71,6 +71,21 @@ function fixture(t, finalRead) {
   return { cwd: realpathSync(cwd), run, config, setQuota, requests };
 }
 
+test('pause mode consumes no turn at the warning threshold, including on manual resume', t => {
+  const { run, setQuota, config, requests } = fixture(t);
+  writeFileSync(config, JSON.stringify({ mode: 'pause' }));
+  setQuota({ rateLimits: { primary: { ...quota.rateLimits.primary, usedPercent: 80 } } });
+  assert.equal(run(monday, 'start', '--config', config, '--prompt', 'Synthetic task').status, 1);
+  const { id } = JSON.parse(run(monday, 'status').stdout);
+  assert.equal(run(monday, 'limits', '--run', id).status, 2);
+  assert.equal(run(monday, 'resume', '--run', id).status, 1);
+  assert.match(run(monday, 'status', '--run', id, '--summary').stdout, /Weekly window: 20% remaining/);
+  assert.doesNotMatch(requests(), /thread\/|turn\//);
+  setQuota({ rateLimits: { primary: { ...quota.rateLimits.primary, usedPercent: 79 } } });
+  assert.equal(run(monday, 'resume', '--run', id).status, 0);
+  assert.equal(requests().split('\n').filter(method => method === 'turn/start').length, 1);
+});
+
 test('CLI starts and resumes with the saved weekday profile and synthetic quota only', t => {
   const { run, config, requests } = fixture(t);
   const started = run(monday, 'start', '--config', config, '--prompt', 'Synthetic task');

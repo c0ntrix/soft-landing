@@ -38,15 +38,17 @@ function validateWeekdayThresholds(profile) {
 }
 
 export function validateConfig(input = {}) {
-  for (const key of Object.keys(input)) if (!(key in defaults)) throw new Error(`Unknown configuration key: ${key}`);
+  checkKeys(input, Object.keys(defaults), 'configuration');
   const c = { ...defaults, ...input };
   for (const key of ['pollSeconds', 'staleSeconds', 'graceSeconds']) if (!Number.isFinite(c[key])) throw new Error(`Invalid ${key}`);
   validateThresholds(c);
   if (c.weekdayThresholds !== null) validateWeekdayThresholds(c.weekdayThresholds);
   if (c.pollSeconds < 10 || c.staleSeconds < c.pollSeconds * 2 || c.graceSeconds < 10 || c.graceSeconds > 3600) throw new Error('Require pollSeconds >= 10, staleSeconds >= 2*pollSeconds, graceSeconds 10..3600');
+  // Node clamps an overflowing interval to 1 ms.
+  if (c.pollSeconds * 1000 > 2147483647) throw new Error('pollSeconds exceeds the maximum timer interval');
   if (!['finish', 'pause'].includes(c.mode)) throw new Error('mode must be finish or pause');
   if (!['workspace-write', 'read-only'].includes(c.sandbox)) throw new Error('sandbox must be workspace-write or read-only');
-  if (!Array.isArray(c.limitIds) || !c.limitIds.length || c.limitIds.some(id => typeof id !== 'string' || !id.trim()) || new Set(c.limitIds).size !== c.limitIds.length) throw new Error('limitIds must be unique nonempty strings');
+  if (!Array.isArray(c.limitIds) || !c.limitIds.length || c.limitIds.some(id => typeof id !== 'string' || !id || id !== id.trim()) || new Set(c.limitIds).size !== c.limitIds.length) throw new Error('limitIds must be unique nonempty strings without surrounding spaces');
   if (c.limitIds.includes('*') && c.limitIds.length !== 1) throw new Error('Use ["*"] alone, or explicit limit IDs');
   if (c.model !== null && (typeof c.model !== 'string' || !c.model.trim())) throw new Error('model must be null or a model name');
   if (c.effort !== null && !['low', 'medium', 'high', 'xhigh'].includes(c.effort)) throw new Error('Invalid effort');
