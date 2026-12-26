@@ -6,9 +6,14 @@ The plugin includes the skill. For **OpenCode**, **Gemini CLI**, or an
 explicit request for manual saves only, install just the skill.
 
 Keep the current project and conversation. Check for an existing plugin,
-marketplace and standalone skill first. Reuse a matching installation.
-If a name points elsewhere, stop and show the conflict. Leave unrelated
+marketplace and standalone skill first. Reuse the requested integration
+in the right scope. A skill alone cannot enable automatic checks. If a
+name points elsewhere, stop and show the conflict. Leave unrelated
 settings, credentials, permissions and existing skills alone.
+
+If a previous install already supplies the skill, keep it in place.
+Follow the [migration guide](https://github.com/c0ntrix/soft-landing/blob/main/docs/AGENT-SETUP.md#switch-to-a-plugin)
+to avoid duplicate skills or two quota monitors.
 
 ## Codex
 
@@ -55,9 +60,11 @@ existing status lines alone. Have the user run `/reload-plugins` if needed.
 the plugin’s **Only when I ask** setting in `/config` and start a prompt
 with `Use Soft Landing.` For all chats, keep the setting off.
 
-Ask the user to confirm the mode with `/soft-landing-quota`. If no reading
-is available, say so. A new chat may need a response before Claude Code
-reports limits.
+Ask the user to confirm the mode with `/soft-landing-quota`. In a new
+chat, selective mode should ask for `Use Soft Landing.` If the client
+warns that a setting was not applied, report setup as incomplete even
+if installation succeeded. A new chat may need a response before Claude
+Code reports limits.
 
 ## Standalone skill
 

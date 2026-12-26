@@ -108,6 +108,10 @@ and npm, run this in the project and choose your agent.
 npx skills add c0ntrix/soft-landing
 ```
 
+You can ask for saves in your first prompt, even without quota data.
+
+> Use Soft Landing. Fix the login timeout and run the tests. Save my place at each milestone.
+
 [Other installation options](INSTALLATION.md) · [Reload an existing chat](docs/AGENT-SETUP.md#use-your-existing-chat)
 
 ## What stays on your machine?

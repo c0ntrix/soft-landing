@@ -24,7 +24,9 @@ a sentence, a file or a tool result won't activate them. Other chats
 make no Soft Landing usage requests. Codex remembers your choice when
 you resume the same thread. Claude Code remembers it for the running
 conversation. After a restart or `/clear`, mention Soft Landing again
-or run `/soft-landing-quota on`.
+or run `/soft-landing-quota on`. In the interactive Claude Code client,
+look for a brief confirmation. If the first response has yet to report
+usage, checks can be on without a reading.
 
 ## Use your existing chat
 
@@ -32,6 +34,14 @@ Install the [skill](../INSTALLATION.md#install-the-skill) for the agent
 you already use. The [Codex plugin](#codex-plugin) and
 [Claude Code plugin](#claude-code-plugin) each include it. Pick one
 installation per agent to avoid duplicate skills.
+
+For the standalone skill, ask for progress saves as part of the task.
+
+> Use Soft Landing. Fix the login timeout and run the tests. Save my place at each milestone.
+
+The agent decides when a milestone is complete. If a particular step
+matters, name it. For example, ask it to save after the first passing test.
+This works without a quota reading. You can also ask to save at any time.
 
 | Client | Save now | If the skill is missing |
 | --- | --- | --- |
@@ -153,6 +163,33 @@ original chat before retrying anything. After the reset, submit your
 next prompt yourself. Claude Code can put a held prompt back in the
 composer. Check the draft before typing a new command. Use one quota
 integration at a time.
+
+## Switch to a plugin
+
+The plugin includes the skill. Keep your existing project and saves.
+If you installed the desktop menu, keep its runtime and launcher too.
+
+**Codex** · Check `/skills` after installing the plugin. If a standalone
+copy also appears, you can [disable just that path](https://learn.chatgpt.com/docs/build-skills#enable-or-disable-local-codex-skills)
+in the active profile’s `config.toml`. Use the absolute path of the old
+`SKILL.md`. Update an existing entry for that path if there is one.
+
+```toml
+[[skills.config]]
+path = "/absolute/path/to/old/soft-landing/SKILL.md"
+enabled = false
+```
+
+Reopen the thread. Check that the plugin skill is still enabled and
+review the two commands in `/hooks`. To restore the old copy, remove
+the entry you added or reverse your change. Avoid deleting a shared
+`.agents/skills` folder that other clients use.
+
+**Claude Code** · Use the plugin skill `/soft-landing:soft-landing`
+if there are two copies. If you previously used desktop option **8**,
+finish that session first. Resume the conversation in Claude Code
+normally. Starting option **8** again can give you two quota monitors.
+The MCP connection in option **7** only provides save and review tools.
 
 ## Update or remove
 
