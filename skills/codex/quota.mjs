@@ -23,11 +23,16 @@ async function readEvent(event, input) {
   if (data?.hook_event_name !== event) throw new Error('Unexpected event');
   const valid = id => typeof id === 'string' && id.length > 0 && id.length < 256;
   if (!valid(data.session_id)) return {};
+  const foreground = data.agent_id == null;
+  // A child should never throttle the pause notice for the main chat,
+  // even when a client reuses its parent's session and turn IDs.
+  const key = [data.session_id, data.turn_id];
+  if (!foreground) key.push('child');
   return {
     session: hash('sha256', data.session_id),
-    foreground: data.agent_id == null,
-    key: valid(data.turn_id) ? hash('sha256', JSON.stringify([data.session_id, data.turn_id])) : undefined,
-    invite: event === 'UserPromptSubmit' && data.agent_id == null && typeof data.prompt === 'string' &&
+    foreground,
+    key: valid(data.turn_id) ? hash('sha256', JSON.stringify(key)) : undefined,
+    invite: event === 'UserPromptSubmit' && foreground && typeof data.prompt === 'string' &&
       /^\s*Use Soft Landing\.(?:\s|$)/i.test(data.prompt),
   };
 }
@@ -69,6 +74,15 @@ function notice(event, level, window) {
   };
 }
 
+function remind(event, dir, context, response) {
+  if (event !== 'UserPromptSubmit' || !context.foreground || response.decision === 'block' ||
+      !takePause(dir, context.session)) return response;
+  const hint = 'Soft Landing requested a pause in this chat. Only if the user wants to continue that work, ' +
+    'use the Soft Landing skill to verify the last action before retrying it. A matching save may be missing.';
+  const additionalContext = [hint, response.hookSpecificOutput?.additionalContext].filter(Boolean).join('\n');
+  return { ...response, hookSpecificOutput: { hookEventName: event, additionalContext } };
+}
+
 export async function quotaHook(event, { env = process.env, input = process.stdin, check = checkProfile, now = Date.now } = {}) {
   if (env.SOFT_LANDING_INTERNAL === '1' || env.SOFT_LANDING_CODEX === 'off') {
     input.resume?.();
@@ -79,7 +93,10 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
   try { context = await readEvent(event, input); }
   catch { return failure; }
   try { policy = pluginSettings(env); }
-  catch { return { systemMessage: 'Soft Landing could not read its thresholds or activation mode. Check SOFT_LANDING_THRESHOLDS or soft-landing.json. No pause applied.' }; }
+  catch {
+    const systemMessage = 'Soft Landing could not read its thresholds or activation mode. Check SOFT_LANDING_THRESHOLDS or soft-landing.json. No pause applied.';
+    return remind(event, env.PLUGIN_DATA, context, { systemMessage });
+  }
   if (policy.onMentionOnly) {
     if (context.oversized) {
       return { systemMessage: 'Soft Landing could not verify activation for an event over 4 MiB. No check this time. To enable checks, start a short prompt with "Use Soft Landing."' };
@@ -99,14 +116,7 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
     const response = context.invite && policy.onMentionOnly && result.level === 'ok'
       ? { systemMessage: 'Soft Landing is checking quota in this chat.' }
       : notice(event, result.level, result.window);
-    if (!context.foreground) return response;
-    if (tool && result.level === 'pause') rememberPause(env.PLUGIN_DATA, context.session);
-    if (!tool && result.level !== 'pause' && takePause(env.PLUGIN_DATA, context.session)) {
-      const hint = 'Soft Landing requested a pause in this chat. Only if the user wants to continue that work, ' +
-        'use the Soft Landing skill to verify the last action before retrying it. A matching save may be missing.';
-      const additionalContext = [hint, response.hookSpecificOutput?.additionalContext].filter(Boolean).join('\n');
-      return { ...response, hookSpecificOutput: { hookEventName: event, additionalContext } };
-    }
-    return response;
+    if (context.foreground && tool && result.level === 'pause') rememberPause(env.PLUGIN_DATA, context.session);
+    return remind(event, env.PLUGIN_DATA, context, response);
   } finally { cache.release?.(); }
 }

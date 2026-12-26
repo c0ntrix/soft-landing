@@ -87,6 +87,19 @@ test('only an explicit invitation can start checks in one chat, including the in
   assert.equal(reads(), 4);
 });
 
+test('both shipped Codex invitation prompts activate a selected chat', async t => {
+  const { run, home } = fixture(t);
+  writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
+  const yaml = readFileSync(new URL('../skills/soft-landing/agents/openai.yaml', import.meta.url), 'utf8');
+  const manifest = JSON.parse(readFileSync(new URL('../skills/.codex-plugin/plugin.json', import.meta.url)));
+  const prompts = [JSON.parse(yaml.match(/^\s*default_prompt: (.+)$/m)[1]), manifest.interface.defaultPrompt];
+  for (const [i, text] of prompts.entries()) {
+    const raw = JSON.stringify({ ...JSON.parse(payload(prompt, 'one', 'session-' + i)), prompt: text });
+    assert.match((await run(prompt, 80, '', '', raw)).systemMessage, /checking quota/);
+    assert.equal((await run(prompt, 5, 'two', 'session-' + i)).decision, 'block');
+  }
+});
+
 test('unknown activation never starts checks for an unrelated chat', async t => {
   const { run, reads, env, home } = fixture(t);
   const file = join(home, 'soft-landing.json');
@@ -157,6 +170,29 @@ test('recovery keeps existing warnings and never guesses a save or a reset', asy
   const child = JSON.stringify({ ...JSON.parse(payload(tool, 'child')), agent_id: 'child' });
   await run(tool, 8, '', '', child);
   assert.deepEqual(await run(prompt, 99, 'ok'), {});
+});
+
+test('child events sharing a turn ID cannot consume the foreground pause or its reminder', async t => {
+  const { run, reads } = fixture(t);
+  const child = JSON.stringify({ ...JSON.parse(payload(tool)), agent_id: 'private child' });
+  assert.match((await run(tool, 6, '', '', child)).systemMessage, /pause/);
+  assert.deepEqual(await run(tool, 6, '', '', child), {});
+  assert.match((await run(tool, 6)).systemMessage, /pause/);
+  assert.equal(reads(), 2);
+  assert.match((await run(prompt, 88, 'two')).hookSpecificOutput.additionalContext, /verify the last action/);
+  assert.deepEqual(await run(prompt, 88, 'three'), {});
+});
+
+test('an invalid threshold pair on the next admitted prompt preserves the recovery reminder', async t => {
+  const { run, env, reads } = fixture(t);
+  await run(tool, 6);
+  env.SOFT_LANDING_THRESHOLDS = '10/20';
+  const result = await run(prompt, 88, 'two');
+  assert.match(result.systemMessage, /No pause applied/);
+  assert.match(result.hookSpecificOutput.additionalContext, /verify the last action/);
+  assert.equal(reads(), 1);
+  delete env.SOFT_LANDING_THRESHOLDS;
+  assert.deepEqual(await run(prompt, 88, 'three'), {});
 });
 
 test('a damaged recovery marker never gets deleted or changes a quota decision', async t => {
