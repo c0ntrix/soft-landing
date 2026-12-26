@@ -18,11 +18,16 @@ clearly label it as simulated.
 
 ## Show an interruption offline
 
-Choose **6** in the [desktop menu](../INSTALLATION.md#2-open-the-menu)
-to see a simulated pause at 10% remaining. The saved next step says to
-request a review. The draft has changed, the outline is missing and a
-review request may already have gone through. Press **r** to see the
-receipt. The review is queued, so sending it again would duplicate it.
+Ask the installed skill to `Show me the Soft Landing demo.` Or run
+`node src/cli.js demo` from a checkout for a model-free rehearsal.
+The demo saves real files in a temporary folder. The pause and review
+service are simulated.
+
+To let someone decide what to do before seeing the receipt, choose **6**
+in the [desktop menu](../INSTALLATION.md#2-open-the-menu). The saved plan
+says to request a review. The draft has changed, the outline is missing
+and a receipt appeared. Ask whether to send the request. Press **r** to
+reveal that review #42 is queued for v2.3. The draft is already at v2.4.
 
 For a complete pause and resume, run `node scripts/offline-demo.js` from
 a source checkout. It simulates a supervised Codex task, including the

@@ -22,6 +22,10 @@ with `node "<skill>/app/src/cli.js"` (Node.js 22+). In a desktop ZIP or
 installation, use the bundled `app/runtime/node` or `app/runtime/node.exe`
 instead of system Node. Use absolute paths and pass `--cwd DIR` if needed.
 
+For a Soft Landing demo, run `demo` on its own. It uses a temporary
+project and a simulated pause. Show what changed and which version the
+receipt covers. Leave the user's project alone.
+
 ## Save my place
 
 Run `save --json` with **one UTF-8 JSON object on stdin**. Summarize
@@ -51,7 +55,7 @@ or commit the records. Respect read-only requests.
 
 When saving before a command with a known local output, include that
 path even if it doesn't exist yet. Record how to verify the result.
-Report the ID, `fingerprintedCount` and any paths confirmed absent
+Report the ID, `fingerprintedCount` and the count of paths confirmed absent
 (`absentCount`). Say "notes only" if no files were listed. For a nonzero
 `uncheckedCount`, use `status --run ID --files` to identify unchecked paths.
 Saves in `.soft-landing/` can't restore working files. Stop after a requested

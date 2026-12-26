@@ -341,6 +341,8 @@ def verify(target, codex_check=False):
         assert 'Replace --help with a command' in help_text
         assert '  status --run ID --files' in help_text.splitlines()
         assert offline([node, '--version']).strip() == json.loads((app / 'runtime/runtime.json').read_text())['version']
+        demo = offline([node, cli, 'demo'], cwd=project)
+        assert 'Simulated pause' in demo and 'Created     receipt.json' in demo and 'Review queued' in demo
         assert 'No Soft Landing tasks' in offline([node, cli, 'status', '--cwd', project])
         check_mcp_and_mixed_profile(app, 'portable.txt', b'portable\n')
         assert 'SOFT LANDING' in offline([node, app / 'src/menu.js'], input='0\n')

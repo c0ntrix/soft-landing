@@ -127,11 +127,10 @@ test('Desktop menu previews a paused example offline without opening a project o
   }
   assert.match(stdout, /Paused +Draft release notes\./);
   assert.match(stdout, /Saved notes\nDone +Saved draft and outline\./);
-  assert.match(stdout, /Tests +Draft heading passed\./);
   assert.match(stdout, /Saved step +Request a review\./);
-  assert.match(stdout, /Files now\nChanged +draft.md\nMissing +outline.md/);
+  assert.match(stdout, /Files now\nChanged +draft.md\nMissing +outline.md\nCreated +receipt.json/);
   assert.match(stdout, /Unconfirmed +Review request\nNext +Verify before retrying\./);
-  assert.match(stdout, /Simulated receipt #42 · Review queued\.\nThe request went through\. Skip it\./);
+  assert.match(stdout, /Simulated receipt #42 · Review queued\.\nIt covers v2\.3\. The draft is now v2\.4\./);
   assert.match(stdout, /check the receipt\nyourself\. In 4, press a to tell Codex/);
   assert.doesNotMatch(stdout, /Project folder|Resume this task|private draft/);
   assert.equal(readFileSync(join(cwd, 'draft.md'), 'utf8'), 'private draft');

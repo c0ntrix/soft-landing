@@ -5,8 +5,10 @@ These commands also work from scripts and the standalone skill.
 
 | Command | What it does | Needs an account |
 | --- | --- | --- |
+| `demo` | Try a simulated pause in a temporary project | No |
 | `save --json` | Read notes on stdin and save them in the project | No |
 | `review --run ID` | Return saved notes and current file checks as JSON | No |
+| `review --list` | Find portable saves by their goal previews | No |
 | `status --list` | List local IDs, dates and statuses | No |
 | `limits --plugin` | Preview the Codex plugin’s quota decision | ChatGPT |
 | `doctor` | Test the Codex connection and default thresholds | ChatGPT |

@@ -14,14 +14,16 @@ Use Node.js 22+ in the repository root. No npm dependencies are required.
 
 ```sh
 node --test test/*.test.js
+node src/cli.js demo
 node scripts/handoff-benchmark.js
 node scripts/offline-demo.js
 node scripts/benchmark.js
 node src/menu.js
 ```
 
-The demo uses a temporary project. Menu option **6** shows a paused task
-offline. The [validation report](docs/TEST-REPORT.md) covers separate
+The CLI demo and menu option **6** save and review files in a temporary
+project. The separate `offline-demo.js` exercises supervised Codex recovery
+with a simulated server. The [validation report](docs/TEST-REPORT.md) covers
 signed-in tests. Obtain the account owner's permission before live use.
 
 ## Find the implementation

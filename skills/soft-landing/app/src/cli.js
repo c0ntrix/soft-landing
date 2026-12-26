@@ -31,6 +31,7 @@ Usage:
   Select a project with --cwd DIRECTORY. Defaults to the current folder.
 
 Save and review progress offline
+  demo    Try a simulated pause in a temporary folder. No account needed.
   save [--cwd DIRECTORY] [--json]
   review [--run ID | --latest] [--cwd DIRECTORY]
   review --list [--offset N] [--cwd DIRECTORY]
@@ -82,7 +83,7 @@ const taskOptions = ['config', 'prompt', 'prompt-file'];
 const commands = {
   doctor: ['json'], status: ['run', 'list', 'summary', 'files', 'share-preview', 'json'], limits: ['plugin', 'config', 'thresholds', 'run'],
   start: [...taskOptions, 'thresholds'], resume: [...taskOptions, 'run'], unlock: [], mcp: ['share'],
-  claude: ['thresholds', 'resume'], save: ['json'], review: ['run', 'latest', 'list', 'offset'],
+  claude: ['thresholds', 'resume'], demo: [], save: ['json'], review: ['run', 'latest', 'list', 'offset'],
 };
 
 function parseCommand(args) {
@@ -424,6 +425,12 @@ async function runTask({ cwd, config, store, saved, prompt, menu, reviewedFiles 
 export async function main(args = process.argv.slice(2), { reviewed, reviewedFiles, reviewedConfig, menu = false } = {}) {
   const { command, values, info } = parseCommand(args);
   if (info) return console.log(info);
+  if (command === 'demo') {
+    if (values.cwd) throw new Error('Use demo on its own. It creates a temporary project.');
+    const { offlineExample } = await import('./demo.js');
+    const { preview, result } = offlineExample();
+    return console.log(['Soft Landing · Offline demo', 'Simulated pause · 10% quota left', '', preview, '', result].join('\n'));
+  }
   if (command === 'doctor') {
     const result = await doctor({ menu });
     const outcome = result.error || (result.canStart ? 'Setup is ready.' : 'Setup is complete. New tasks are on hold.');

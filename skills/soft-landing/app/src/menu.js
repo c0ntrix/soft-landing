@@ -1,7 +1,6 @@
 import { stdout } from 'node:process';
-import { existsSync, lstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { hash } from 'node:crypto';
-import { tmpdir } from 'node:os';
+import { existsSync, lstatSync } from 'node:fs';
+import { offlineExample } from './demo.js';
 import { isAbsolute, join } from 'node:path';
 import { ask, confirm, discardInputWhile, unsafeInput } from './menu-input.js';
 import { claudeSessionProblem, hookLimitNotice, launchClaude } from './claude.js';
@@ -105,35 +104,12 @@ function showCheckpoint(cwd, run, files = inspectCheckpointFiles(cwd, run.checkp
 }
 
 async function showExample() {
-  const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-example-'));
-  try {
-    // Seed saved fingerprints directly. A normal checkpoint would also invoke Git.
-    const store = new RunStore(cwd, 'example');
-    store.save({
-      id: store.id, status: 'paused', goal: 'Draft release notes.', lastTurnCheckpointSaved: true,
-      tools: { review: { type: 'commandExecution', status: 'outcome-unknown', command: 'Review request' } },
-      checkpoint: {
-        completed: ['Saved draft and outline.'],
-        tests: ['Draft heading passed.'],
-        nextStep: 'Request a review.',
-        files: ['draft.md', 'outline.md'],
-        actualState: { files: {
-          'draft.md': { sha256: hash('sha256', '# Draft') },
-          'outline.md': { sha256: hash('sha256', '# Outline') },
-        } },
-      },
-    });
-    writeFileSync(join(cwd, 'draft.md'), '# Edited draft');
-    console.log('\nSimulated pause · 10% quota left');
-    showCheckpoint(cwd, store.load());
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
+  const { preview, result } = offlineExample();
+  console.log('\nSimulated pause · 10% quota left');
+  console.log(preview);
   const choice = await ask('\nOffline demo · r receipt / Enter back: ');
   if (choice?.toLowerCase() === 'r') {
-    console.log('\nSimulated receipt #42 · Review queued.');
-    console.log('The request went through. Skip it.');
-    console.log('Keep the draft edit. Check the outline.');
+    console.log('\n' + result);
     console.log('\nFor a real task, check the receipt');
     console.log('yourself. In 4, press a to tell Codex');
     console.log('what you found before resuming.');
