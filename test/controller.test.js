@@ -3,12 +3,13 @@ import { mockTimers } from './mock-timers.js';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Controller } from '../src/controller.js';
 import { validateConfig } from '../src/config.js';
+import { sharePreview } from '../src/portable.js';
 import { RunStore } from '../src/store.js';
 
 // Each later reset timestamp signals a new quota period to the monitor.
@@ -435,6 +436,93 @@ test('a live full turn recovers a missed final checkpoint exactly once and prese
   assert.deepEqual(store.load().checkpoint, paused.checkpoint);
   assert.notEqual(store.load().resumeInspection.files['draft.md'].sha256, paused.checkpoint.actualState.files['draft.md'].sha256);
   assert.equal(store.load().needsAttention, null);
+});
+
+test('a repeated completed message preserves the original fingerprint and later tool warning when shared', async t => {
+  const { cwd, store } = statusWorkspace(t);
+  const rpc = new FakeRpc();
+  const c = reopen(t, { cwd, store, config: validateConfig() }, rpc);
+  const file = 'café 🪂.md';
+  writeFileSync(join(cwd, file), 'original');
+  await c.prepare({ goal: 'Review the draft' });
+  const running = c.run(); await settle();
+  const first = checkpointMessage('draft', 'Request a review.', [file]);
+  const action = { id: 'review', type: 'commandExecution', command: 'request review', status: 'completed' };
+  itemEvent(rpc, 'item/completed', first);
+  const saved = store.load().checkpointFile;
+  writeFileSync(join(cwd, file), 'another author edited this');
+  itemEvent(rpc, 'item/completed', action);
+  itemEvent(rpc, 'item/completed', { ...first });
+  const turn = { id: rpc.turnId, status: 'completed', itemsView: 'full', items: [first, action] };
+  rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn } });
+  assert.equal((await running).status, 'turn-completed');
+  assert.equal(store.load().checkpointFile, saved);
+  const { review } = sharePreview(cwd, store.id);
+  assert.equal(review.files[0].status, 'changed');
+  assert.match(review.managed.warning, /Tools ran after/);
+  const events = readFileSync(join(store.dir, 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(events.filter(e => e.type === 'item/completed' && e.data.id === first.id).length, 2);
+});
+
+test('a duplicate live receipt does not block recovery of a distinct final checkpoint', async t => {
+  const { c, rpc } = create();
+  t.after(() => c.close());
+  await c.prepare({ goal: 'test' });
+  const running = c.run(); await settle();
+  const first = checkpointMessage('first'), last = checkpointMessage('last');
+  itemEvent(rpc, 'item/completed', first);
+  itemEvent(rpc, 'item/completed', first);
+  const turn = { id: rpc.turnId, status: 'completed', itemsView: 'full', items: [first, last] };
+  rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn } });
+  const state = await running;
+  assert.equal(state.status, 'turn-completed');
+  assert.equal(state.checkpoint.goal, 'last');
+});
+
+test('conflicting or ambiguous checkpoint receipts cannot replace the last verified observation', async t => {
+  const first = checkpointMessage('first');
+  const anonymous = { ...first, id: undefined };
+  for (const [before, after] of [
+    [first, { ...checkpointMessage('different'), id: first.id }],
+    [anonymous, anonymous], [anonymous, first], [first, anonymous],
+  ]) {
+    const { c, rpc, store } = create();
+    t.after(() => c.close());
+    await c.prepare({ goal: 'test' });
+    const running = c.run(); await settle();
+    const action = { id: 'edit', type: 'fileChange', status: 'completed' };
+    itemEvent(rpc, 'item/completed', before);
+    const saved = c.state.checkpoint;
+    itemEvent(rpc, 'item/completed', action);
+    itemEvent(rpc, 'item/completed', after);
+    assert.match(store.state.needsAttention, /Conflicting checkpoint messages/);
+    const turn = { id: rpc.turnId, status: 'completed', itemsView: 'full', items: [before, action, after] };
+    rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn } });
+    const state = await running;
+    assert.equal(state.status, 'needs-attention');
+    assert.equal(state.checkpoint, saved);
+    assert.equal(state.toolActivitySinceCheckpoint, true);
+  }
+});
+
+test('separate completions may repeat the text or omit an ID without losing new checkpoints', async t => {
+  const first = checkpointMessage('first');
+  for (const next of [{ ...first, id: 'next' }, { ...checkpointMessage('next'), id: undefined }]) {
+    const { c, rpc } = create();
+    t.after(() => c.close());
+    await c.prepare({ goal: 'test' });
+    const running = c.run(); await settle();
+    itemEvent(rpc, 'item/completed', first);
+    const saved = c.state.checkpoint;
+    itemEvent(rpc, 'item/completed', { id: first.id, type: 'fileChange', status: 'completed' });
+    itemEvent(rpc, 'item/started', { ...next, text: '' });
+    itemEvent(rpc, 'item/completed', next);
+    complete(rpc);
+    const state = await running;
+    assert.equal(state.status, 'turn-completed');
+    assert.notEqual(state.checkpoint, saved);
+    assert.equal(state.toolActivitySinceCheckpoint, false);
+  }
 });
 
 test('completion ignores an earlier missed checkpoint and never snapshots a repeated live message', async t => {

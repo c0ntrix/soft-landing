@@ -138,6 +138,33 @@ export function messageReceipt(item) {
   return hash('sha256', JSON.stringify([item.id, item.text]));
 }
 
+export class StreamedMessages {
+  #ids = new Map();
+  #checkpointTexts = new Map();
+  receipts = [];
+
+  record(item, hasCheckpoint) {
+    const receipt = messageReceipt(item);
+    const id = typeof item.id === 'string' && item.id ? hash('sha256', item.id) : null;
+    const previous = id && this.#ids.get(id);
+    if (previous?.receipt === receipt) return 'duplicate';
+    // Keep conflicting observations in order so the final item list cannot
+    // silently replace a disputed message with a different snapshot.
+    this.receipts.push(receipt);
+    if (previous && (hasCheckpoint || previous.hasCheckpoint)) return 'conflict';
+    if (id) this.#ids.set(id, { receipt, hasCheckpoint });
+    if (hasCheckpoint) {
+      // Identical text can be a new save under a different ID. If either
+      // ID is missing, we cannot tell a new save from a redelivery.
+      const text = hash('sha256', JSON.stringify([item.text]));
+      const seen = this.#checkpointTexts.get(text);
+      this.#checkpointTexts.set(text, Boolean(id || seen));
+      if (seen === false || (!id && seen)) return 'conflict';
+    }
+    return 'new';
+  }
+}
+
 // Only a live completion can supply a missing snapshot. Earlier notes
 // cannot be paired with files observed after a subsequent tool or on resume.
 export function completionCheckpoint(turn, streamed, toolIds) {

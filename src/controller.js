@@ -4,7 +4,7 @@ import { journalItem } from './journal.js';
 import { LimitMonitor } from './limits.js';
 import {
   beginTurn, checkResumeThread, completionCheckpoint, confirmTurn, continuationPrompt, handoffWarning,
-  messageReceipt, observeTool, prepareHistory, queueGuidance, recoverActions, toolOutcome,
+  observeTool, prepareHistory, queueGuidance, recoverActions, StreamedMessages, toolOutcome,
 } from './recovery.js';
 import { assertSameHome, checkedOwner, mismatchedSetting, sameWorkspace } from './profile.js';
 import { RunStore, snapshot } from './store.js';
@@ -39,7 +39,7 @@ export class Controller extends EventEmitter {
     this.cwd = cwd; this.config = config; this.rpc = rpc; this.store = store || new RunStore(cwd); this.now = now;
     this.state = { version: 1, id: this.store.id, cwd, createdAt: new Date().toISOString(), status: 'created', threadId: null, turnId: null, goal: '', checkpoint: null, toolActivitySinceCheckpoint: false, tools: {}, warnings: [], pendingWarnings: [], config: storedConfig(config) };
     this.monitor = new LimitMonitor(config);
-    this.streamedMessages = [];
+    this.streamedMessages = new StreamedMessages();
     this.streamedTools = new Set();
     this.queue = Promise.resolve();
     rpc.on('notification', msg => { try { this.onNotification(msg); } catch (e) { this.fail(e, { saveAfterFinish: true }); } });
@@ -501,9 +501,12 @@ export class Controller extends EventEmitter {
       }
       if (method === 'item/completed' && item.type === 'agentMessage') {
         const { text, blocks } = parseAgentMessage(item.text);
+        const receipt = this.streamedMessages.record(item, blocks.length > 0);
+        if (receipt === 'duplicate') return;
         this.emit('message', text);
-        this.streamedMessages.push(messageReceipt(item));
-        this.saveBlocks(blocks);
+        if (receipt === 'conflict') {
+          this.state.needsAttention ||= 'Conflicting checkpoint messages. Check the Codex thread and files before relying on the saved step.';
+        } else this.saveBlocks(blocks);
       }
       this.persist();
       if (method === 'item/started') this.store.event(method, record);
@@ -513,7 +516,7 @@ export class Controller extends EventEmitter {
       // Completion can include actions missing from the item stream. Recover
       // their identities without duplicating raw results or reasoning.
       this.recordHistory([p.turn]);
-      const final = completionCheckpoint(p.turn, this.streamedMessages, this.streamedTools);
+      const final = completionCheckpoint(p.turn, this.streamedMessages.receipts, this.streamedTools);
       if (final?.warning) this.state.needsAttention ||= final.warning;
       else if (final) {
         this.saveBlocks(final.blocks, final.invalidCheckpoint);

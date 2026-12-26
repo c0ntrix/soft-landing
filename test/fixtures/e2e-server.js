@@ -9,12 +9,12 @@ const scenario = process.env.E2E_SCENARIO;
 const threadId = 'offline-thread';
 const resetsAt = Math.floor(Date.now() / 1000) + 3600;
 const send = message => process.stdout.write(JSON.stringify(message) + '\n');
-let cwd, turnId, command;
+let cwd, turnId, command, report = 0;
 const notify = (method, item) => send({ method, params: { threadId, turnId, item } });
 const complete = () => send({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'completed' } } });
 function checkpoint(files) {
   const block = { goal: 'numbers', completed: files, files, tests: [], open: [], uncertain: [], nextStep: 'verify files' };
-  notify('item/completed', { type: 'agentMessage', id: 'report', text: '<soft-landing-checkpoint>' + JSON.stringify(block) + '</soft-landing-checkpoint>' });
+  notify('item/completed', { type: 'agentMessage', id: 'report-' + ++report, text: '<soft-landing-checkpoint>' + JSON.stringify(block) + '</soft-landing-checkpoint>' });
 }
 
 for await (const line of createInterface({ input: process.stdin })) {
