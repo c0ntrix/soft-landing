@@ -22,7 +22,6 @@ export function plain(text) {
 
 export function agentText(message) {
   return plain(message)
-    .replace(/<soft-landing-checkpoint>[\s\S]*?<\/soft-landing-checkpoint>/g, '')
     .replace(/^```(?:json)?\s*\n```\s*$/gm, '').trim();
 }
 

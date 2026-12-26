@@ -4,7 +4,8 @@ import { journalItem } from './journal.js';
 import { LimitMonitor } from './limits.js';
 import { checkResumeThread, continuationPrompt, observeTool, recoverActions, withGuidance } from './recovery.js';
 import { assertSameHome, checkedOwner, mismatchedSetting, sameWorkspace } from './profile.js';
-import { RunStore, snapshot, parseCheckpoints } from './store.js';
+import { RunStore, snapshot } from './store.js';
+import { parseAgentMessage } from './checkpoints.js';
 
 export const checkpointInstructions = `You are working in a Codex Soft Landing managed session.
 At the beginning, after each meaningful milestone, before risky/long operations, and before ending a turn, emit this exact block in an assistant message (valid JSON, no markdown inside the tags):
@@ -430,15 +431,19 @@ export class Controller extends EventEmitter {
         if (tool) tool.status = item.status || 'completed';
       }
       if (method === 'item/completed' && item.type === 'agentMessage') {
-        this.emit('message', item.text);
-        const checkpoints = parseCheckpoints(item.text, error => {
-          this.store.event('invalid-checkpoint', { message: error.message });
-          this.emit('notice', `Invalid checkpoint: ${error.message}`);
-        });
-        for (const checkpoint of checkpoints) {
+        const { text, blocks } = parseAgentMessage(item.text);
+        this.emit('message', text);
+        for (const { checkpoint, error } of blocks) {
+          if (error) {
+            this.state.invalidCheckpoint = true;
+            this.store.event('invalid-checkpoint', { message: error });
+            this.emit('notice', `Invalid checkpoint: ${error}`);
+            continue;
+          }
           // Publish checkpoint and freshness together, keeping prior evidence
           // if the write fails.
           const next = { ...this.state, lastTurnCheckpointSaved: true, toolActivitySinceCheckpoint: false };
+          next.invalidCheckpoint = false;
           this.store.checkpoint({ ...checkpoint, source: 'agent' }, next);
           Object.assign(this.state, next);
           this.emit('checkpoint', this.state.checkpointFile);

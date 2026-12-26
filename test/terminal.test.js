@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { parseAgentMessage } from '../src/checkpoints.js';
 import { agentText, liveQuota, plain, quotaNotice, shortGoal, taskResult } from '../src/terminal.js';
 
 test('goal previews fit terminal cells without breaking graphemes', () => {
@@ -24,8 +25,8 @@ test('goal previews clean controls before measuring and preserve exact fits', ()
 test('agent messages keep prose and code without replaying checkpoint transport or terminal controls', () => {
   const block = '<soft-landing-checkpoint>\n{"goal":"do not display"}\n</soft-landing-checkpoint>';
   const message = 'Done.\r\n\x1b[31mTests passed.\x1b[0m\n' + block + '\nUse `status` to check.\n' + block;
-  assert.equal(agentText(message), 'Done.\nTests passed.\n\nUse `status` to check.');
-  assert.equal(agentText('```json\n' + block + '\n```'), '');
+  assert.equal(agentText(parseAgentMessage(message).text), 'Done.\nTests passed.\n\nUse `status` to check.');
+  assert.equal(agentText(parseAgentMessage('```json\n' + block + '\n```').text), '');
   assert.equal(plain('a\r\x07\u202eb\u2066c\x1b[2J'), 'abc');
 });
 

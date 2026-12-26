@@ -203,21 +203,7 @@ export function snapshot(cwd, files = []) {
     [file, fileFingerprint(cwd, resolve(cwd, file))]));
   return result;
 }
-export function parseCheckpoints(text, onInvalid = error => { throw error; }) {
-  const found = [];
-  if (typeof text !== 'string') { onInvalid(new Error('Checkpoint message must be text')); return found; }
-  for (const block of text.split('<soft-landing-checkpoint>').slice(1)) {
-    try {
-      const end = block.indexOf('</soft-landing-checkpoint>');
-      if (end < 0) throw new Error('Checkpoint missing closing tag');
-      const value = JSON.parse(block.slice(0, end));
-      for (const key of ['goal', 'nextStep']) if (typeof value?.[key] !== 'string' || !value[key].trim()) throw new Error(`Checkpoint missing ${key}`);
-      for (const key of ['completed', 'files', 'tests', 'open', 'uncertain']) if (!Array.isArray(value[key]) || value[key].some(x => typeof x !== 'string')) throw new Error(`Checkpoint requires string array ${key}`);
-      found.push(value);
-    } catch (error) { onInvalid(error); }
-  }
-  return found;
-}
+
 function checkJournal(info) {
   if (info && (!info.isFile() || info.nlink > 1)) throw new Error('Expected a local, unlinked events.jsonl file.');
 }

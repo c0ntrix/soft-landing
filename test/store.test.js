@@ -5,7 +5,7 @@ import childProcess, { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RunStore, acquireLock, unlock, atomicJson, snapshot, parseCheckpoints, compareCheckpointFiles } from '../src/store.js';
+import { RunStore, acquireLock, unlock, atomicJson, snapshot, compareCheckpointFiles } from '../src/store.js';
 import { listRuns } from '../src/runs.js';
 
 export const cp = { goal: 'test', completed: ['one'], files: ['file.txt'], tests: ['verified'], open: ['two'], uncertain: [], nextStep: 'two' };
@@ -320,15 +320,6 @@ test('new run files and controller directories are private on POSIX', { skip: pr
   lock.release();
 });
 
-test('independent checkpoint blocks preserve valid progress on either side of a malformed block', () => {
-  const block = value => `<soft-landing-checkpoint>${JSON.stringify(value)}</soft-landing-checkpoint>`;
-  const next = { ...cp, nextStep: 'verified' };
-  const errors = [];
-  const text = block(cp) + block({}) + '<soft-landing-checkpoint>unfinished' + block(next);
-  assert.deepEqual(parseCheckpoints(text, error => errors.push(error)), [cp, next]);
-  assert.equal(errors.length, 2);
-});
-
 test('atomic state survives reopen, immutable checkpoints and file change inspection', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'landing-store-'));
   try {
@@ -353,11 +344,7 @@ test('stale lock can be explicitly removed; run path traversal refused', () => {
   try { atomicJson(join(cwd, '.soft-landing/controller.lock'), { pid: null, childPid: null }); unlock(cwd); assert.throws(() => new RunStore(cwd, '../oops')); }
   finally { rmSync(cwd, { recursive: true, force: true }); }
 });
-test('checkpoints reject incomplete or malformed fields; outside paths not read', () => {
-  assert.deepEqual(parseCheckpoints(`<soft-landing-checkpoint>${JSON.stringify(cp)}</soft-landing-checkpoint>`), [cp]);
-  assert.throws(() => parseCheckpoints('<soft-landing-checkpoint>{}</soft-landing-checkpoint>'));
-  assert.throws(() => parseCheckpoints('<soft-landing-checkpoint>broken</soft-landing-checkpoint>'));
-  assert.deepEqual(parseCheckpoints('ordinary message'), []);
+test('checkpoints do not read outside paths', () => {
   assert.equal(snapshot(process.cwd(), ['../outside.txt']).files['../outside.txt'], 'outside workspace; inspect manually');
 });
 

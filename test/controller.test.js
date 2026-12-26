@@ -391,6 +391,44 @@ test('status reports missing turn checkpoints and keeps the last valid checkpoin
   assert.equal(updated.nextStep, 'updated next step');
 });
 
+test('a later invalid handoff keeps the previous save but marks it stale through resume', async t => {
+  const { cwd, store, status } = statusWorkspace(t);
+  const begin = async id => {
+    const rpc = new FakeRpc();
+    rpc.turnId = id;
+    const c = new Controller({ cwd, config: validateConfig(), rpc, store });
+    t.after(() => c.close());
+    await c.prepare({ goal: 'Review', resume: id !== 'first' });
+    const running = c.run(); await settle();
+    return { c, rpc, running };
+  };
+  const first = await begin('first');
+  await first.c.pause();
+  const valid = '<soft-landing-checkpoint>' + JSON.stringify({
+    goal: 'Draft', completed: [], files: [], tests: ['Read </soft-landing-checkpoint>'], open: [], uncertain: [], nextStep: 'Check the title.',
+  }) + '</soft-landing-checkpoint>';
+  const invalid = '<soft-landing-checkpoint>broken</soft-landing-checkpoint>';
+  const message = (rpc, text) => itemEvent(rpc, 'item/completed', { type: 'agentMessage', id: 'step', text }, rpc.turnId);
+  message(first.rpc, valid + invalid);
+  complete(first.rpc);
+  const paused = await first.running;
+  assert.equal(paused.status, 'paused');
+  assert.equal(paused.lastTurnCheckpointSaved, true);
+  assert.equal(store.load().invalidCheckpoint, true);
+  assert.equal(paused.checkpoint.nextStep, 'Check the title.');
+  assert.match(status('--run', store.id).checkpointWarning, /latest checkpoint was invalid/);
+  await first.c.close();
+
+  const next = await begin('second');
+  const input = next.rpc.calls.find(call => call.method === 'turn/start').params.input[0].text;
+  assert.match(input, /newer checkpoint was invalid/);
+  assert.equal(JSON.parse(input.split('\n')[1]).invalidCheckpoint, true);
+  message(next.rpc, invalid + valid);
+  complete(next.rpc);
+  assert.equal((await next.running).invalidCheckpoint, false);
+  assert.equal(status('--run', store.id).checkpointWarning, undefined);
+});
+
 test('status preserves a legacy checkpoint without inferring a missing checkpoint', t => {
   const { cwd, store, status } = statusWorkspace(t);
   const state = { version: 1, id: store.id, cwd, status: 'turn-completed', lastTurnId: 'old-turn' };

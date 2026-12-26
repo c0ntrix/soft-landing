@@ -22,6 +22,7 @@ const missing = 'Not recorded';
 export function checkpointWarning(state) {
   const warnings = [];
   if (state.historyIncomplete) warnings.push('The interrupted turn has not been fully checked against Codex history. Verify its actions before continuing.');
+  if (state.invalidCheckpoint) warnings.push('The latest checkpoint was invalid. Verify progress since the last valid save.');
   if (state.lastTurnCheckpointSaved === false) {
     const fallback = state.checkpoint && state.checkpoint.source !== 'controller-initial'
       ? 'Showing the previous checkpoint.'
