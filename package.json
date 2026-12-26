@@ -1,6 +1,6 @@
 {
   "name": "soft-landing",
-  "version": "0.3.0-beta.1",
+  "version": "0.3.0-beta.2",
   "description": "Save and review coding tasks before a usage limit interrupts them",
   "type": "module",
   "private": true,

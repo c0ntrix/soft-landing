@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.0-beta.2
+
+- **Tell Codex what you verified.** In **4**, press `a` to draft a note
+  before resuming. Try **6** then `r` for a simulated review receipt.
+- **Check for partial writes.** File changes and uncertain actions now
+  take priority over a saved next step. Review includes timeouts,
+  broken pipes and other possible signal exits.
+- **Hold a turn when the evidence changes.** Check thread activity
+  before dispatch and preserve ambiguous starts across quota holds.
+  Keep critical updates when a quota read corrects the reset time.
+  Stop recording if the task folder or lock changes.
+- **Limit what you share.** Find a task with `status --list` without
+  showing every goal. Open MCP connections recheck shared notes and
+  warnings. Failed or interrupted Codex turns now carry a warning.
+- **Check Claude's save.** The preview asks for the checkpoint ID and
+  keeps newer confirmed warnings in effect as older readings expire.
+
 ## 0.3.0-beta.1
 
 - **Try it without installing.** Extract the Mac or Windows ZIP and run
