@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import { main } from '../src/cli.js';
+import { RunStore } from '../src/store.js';
+
+const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+
+function project(t) {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'soft landing CLI ')));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const saved = process.env.CODEX_BIN;
+  process.env.CODEX_BIN = join(cwd, 'unavailable.exe');
+  t.after(() => { if (saved === undefined) delete process.env.CODEX_BIN; else process.env.CODEX_BIN = saved; });
+  const run = (...args) => {
+    const result = spawnSync(process.execPath, [cli, ...args], {
+      cwd, env: { CODEX_BIN: join(cwd, 'unavailable.exe'), SystemRoot: process.env.SystemRoot || '' },
+      timeout: 10000, encoding: 'utf8', windowsHide: true,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  return { cwd, run };
+}
+
+test('ambiguous CLI input fails before opening Codex or locking a workspace', async t => {
+  const { cwd } = project(t);
+  const empty = join(cwd, 'empty task.md');
+  writeFileSync(empty, '\ufeff \n');
+  for (const [command, options, error] of [
+    ['start', ['--prompt', 'one', '--prompt', 'two'], /--prompt only once/],
+    ['start', ['--prompt', 'go', '--prompt-file', empty], /either --prompt or --prompt-file/],
+    ['start', ['--prompt-file', empty], /file is empty/],
+    ['start', ['--prompt', 'go', '--config='], /--config requires/],
+    ['start', ['--prompt', 'go', '--cwd', cwd], /--cwd only once/],
+    ['start', ['--prompt', ' '], /--prompt requires/],
+    ['resume', ['--run', 'saved', '--prompt-file='], /--prompt-file requires/],
+    ['status', ['--prompt', 'go'], /status does not accept/],
+    ['status', ['--json', '--run', 'id', '--files'], /--json or --files/],
+    ['unlock', ['--run', 'id'], /unlock does not accept/],
+  ]) {
+    await assert.rejects(main([command, '--cwd', cwd, ...options]), error);
+  }
+  await assert.rejects(main(['start', '--cwd=  ', '--prompt', 'go']), /--cwd requires/);
+  assert.equal(existsSync(join(cwd, '.soft-landing')), false);
+});
+
+test('status --json returns a list even for zero or one tasks and an object for a named task', t => {
+  const { cwd, run } = project(t);
+  const list = () => JSON.parse(run('status', '--json'));
+  assert.deepEqual(list(), []);
+  assert.equal(existsSync(join(cwd, '.soft-landing')), false);
+  const earlier = new RunStore(cwd, 'first');
+  earlier.save({ goal: 'First task', status: 'paused', createdAt: '2026-01-02' });
+  assert.deepEqual(list(), [{ id: 'first', goal: 'First task', status: 'paused' }]);
+  new RunStore(cwd, 'second').save({ goal: 'Second task', createdAt: '2026-01-03', toolActivitySinceCheckpoint: true });
+  const result = list();
+  assert.deepEqual(result.map(r => r.id), ['second', 'first']);
+  assert.match(result[0].checkpointWarning, /Tools ran after/);
+  assert.deepEqual(JSON.parse(run('status', '--run', 'second', '--json')), result[0]);
+});
+
+test('a saved task changed after review must be reviewed again under the lock', async t => {
+  const { cwd } = project(t);
+  const store = new RunStore(cwd, 'review');
+  store.save({ cwd, goal: 'First version', config: { mode: 'pause' }, status: 'paused', threadId: 'original' });
+  const reviewed = store.load();
+  store.save({ ...reviewed, goal: 'New goal', threadId: 'replacement' });
+  const before = store.load();
+  await assert.rejects(main(['resume', '--cwd', cwd, '--run', store.id], { reviewed }), /task changed.*Review/i);
+  assert.equal(existsSync(join(cwd, '.soft-landing', 'controller.lock')), false);
+  assert.deepEqual(store.load(), before);
+});
+
+test('CLI version and help use the package version without starting Codex', t => {
+  const { run } = project(t);
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(run('--version'), version);
+  assert.ok(run('--help').startsWith('Soft Landing ' + version + '\n'));
+});

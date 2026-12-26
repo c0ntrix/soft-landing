@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { EventEmitter } from 'node:events';
-import { findCodex } from './environment.js';
+import { findCodex, version } from './environment.js';
 import { dirname, delimiter } from 'node:path';
 
 export class AppServer extends EventEmitter {
@@ -84,7 +84,7 @@ export class AppServer extends EventEmitter {
     });
   }
   async initialize() {
-    const result = await this.request('initialize', { clientInfo: { name: 'codex_soft_landing', title: 'Soft Landing', version: '0.2.0-beta.1' }, capabilities: {} });
+    const result = await this.request('initialize', { clientInfo: { name: 'codex_soft_landing', title: 'Soft Landing', version }, capabilities: {} });
     this.send({ method: 'initialized', params: {} });
     return result;
   }

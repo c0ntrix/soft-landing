@@ -1,5 +1,7 @@
-import { accessSync, constants, existsSync, readdirSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
+
+export const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 function isExecutable(path, platform) {
   if (!path || !isAbsolute(path)) return false;
@@ -15,7 +17,8 @@ function isExecutable(path, platform) {
 export function findCodex(env = process.env, platform = process.platform) {
   if (env.CODEX_BIN) {
     if (!isExecutable(env.CODEX_BIN, platform) || (platform === 'win32' && !env.CODEX_BIN.toLowerCase().endsWith('.exe'))) {
-      throw new Error('CODEX_BIN must point to an existing Codex executable (Windows: codex.exe).');
+      throw new Error(platform === 'win32' ? 'Set CODEX_BIN to the full path of a native codex.exe.'
+        : 'Set CODEX_BIN to the full path of an executable Codex CLI.');
     }
     return env.CODEX_BIN;
   }

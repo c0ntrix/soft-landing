@@ -1,32 +1,71 @@
 #!/usr/bin/env node
-import { parseArgs } from 'node:util';
-import { readFileSync, realpathSync } from 'node:fs';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { loadConfig } from './config.js';
+import { loadConfig, validateConfig } from './config.js';
 import { Controller } from './controller.js';
+import { version } from './environment.js';
 import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy } from './limits.js';
 import { RunStore, acquireLock, unlock } from './store.js';
 import { doctor, readQuotaOnce } from './doctor.js';
 import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns } from './runs.js';
 
-const help = `Codex Soft Landing 0.2.0-beta.1
+const help = `Soft Landing ${version}
 Usage:
   node src/cli.js doctor [--json]
   node src/cli.js limits [--config file | --cwd DIRECTORY --run ID]
   node src/cli.js start --cwd DIRECTORY --prompt "TASK" [--config file]
   node src/cli.js start --cwd DIRECTORY --prompt-file task.md [--config file]
-  node src/cli.js status --cwd DIRECTORY [--run ID]
+  node src/cli.js status --cwd DIRECTORY [--run ID] [--json]
   node src/cli.js status --cwd DIRECTORY --run ID --summary
   node src/cli.js status --cwd DIRECTORY --run ID --files
-  node src/cli.js resume --cwd DIRECTORY --run ID [--prompt-file continuation.md] [--config file]
+  node src/cli.js resume --cwd DIRECTORY --run ID [--prompt "GUIDANCE" | --prompt-file file] [--config file]
   node src/cli.js unlock --cwd DIRECTORY
 
-Requires Node >=22, Codex CLI and codex login with ChatGPT.
-CODEX_BIN may point to a native Codex executable (Windows: codex.exe).
-Ctrl+C requests an orderly checkpoint/pause; second Ctrl+C requests interruption.
-Only sessions started here are managed. No automatic resume, API billing or resets.`;
+Status is offline. Omit --cwd to use the current directory.
+Start and resume need Codex signed in with ChatGPT.
+Press Ctrl+C once to request a checkpoint and pause, twice to interrupt.
+Only tasks started through Soft Landing are managed. Resume is manual.`;
+
+const string = { type: 'string' };
+const flag = { type: 'boolean' };
+const options = {
+  cwd: string, config: string, run: string, prompt: string, 'prompt-file': string,
+  summary: flag, files: flag, json: flag,
+  help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
+};
+const taskOptions = ['config', 'prompt', 'prompt-file'];
+const commands = {
+  doctor: ['json'], status: ['run', 'summary', 'files', 'json'], limits: ['config', 'run'],
+  start: taskOptions, resume: [...taskOptions, 'run'], unlock: [],
+};
+
+function parseCommand(args) {
+  const { values, positionals, tokens } = parseArgs({ args, allowPositionals: true, options, tokens: true });
+  const [command] = positionals;
+  if (values.version || values.help || !args.length) return { info: values.version ? version : help };
+  if (positionals.length !== 1 || !Object.hasOwn(commands, command)) throw new Error(help);
+  if (values.summary && values.files) throw new Error('Use either --summary or --files');
+  const view = values.summary ? '--summary' : values.files ? '--files' : null;
+  if (view && command !== 'status') throw new Error(`${view} is only available with status --run ID`);
+  if (view && !values.run) throw new Error(`status ${view} requires --run ID`);
+  if (view && values.json) throw new Error(`Use --json or ${view} separately.`);
+  if (command === 'start' && values.run !== undefined) throw new Error('start creates a new task. Omit --run or use resume --run ID to continue a saved task.');
+  if (values.prompt !== undefined && values['prompt-file'] !== undefined) throw new Error('Use either --prompt or --prompt-file.');
+  if (command === 'resume' && !values.run) throw new Error('resume requires --run ID');
+  if (command === 'limits' && values.run !== undefined && values.config !== undefined) throw new Error('Use either limits --run or limits --config.');
+  const seen = new Set();
+  for (const { kind, name, value } of tokens) {
+    if (kind !== 'option') continue;
+    if (seen.has(name)) throw new Error(`Specify --${name} only once.`);
+    if (name !== 'cwd' && !commands[command].includes(name)) throw new Error(`${command} does not accept --${name}.`);
+    if (typeof value === 'string' && !value.trim()) throw new Error(`--${name} requires a nonempty value.`);
+    seen.add(name);
+  }
+  return { command, values };
+}
 
 export function displayLimits(result) {
   console.log(`Limit data: ${result.health}`);
@@ -38,94 +77,125 @@ export function displayLimits(result) {
     console.log(reading ? policy : `${policy} | no usable 5h reading`);
   }
 }
-export async function main(args = process.argv.slice(2)) {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { cwd: { type: 'string' }, config: { type: 'string' }, run: { type: 'string' }, summary: { type: 'boolean' }, files: { type: 'boolean' }, prompt: { type: 'string' }, json: { type: 'boolean' }, 'prompt-file': { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
-  const command = positionals[0];
-  if (values.help || !command) { console.log(help); return; }
-  if (positionals.length !== 1 || !['doctor', 'limits', 'start', 'status', 'resume', 'unlock'].includes(command)) throw new Error(help);
-  if (values.summary && values.files) throw new Error('Use either --summary or --files');
-  const statusView = values.summary ? '--summary' : values.files ? '--files' : null;
-  if (statusView && command !== 'status') throw new Error(`${statusView} is only available with status --run ID`);
-  if (statusView && !values.run) throw new Error(`status ${statusView} requires --run ID`);
-  if (command === 'start' && values.run !== undefined) throw new Error('start creates a new task. Omit --run or use resume --run ID to continue a saved task.');
-  if (values.prompt !== undefined && values['prompt-file']) throw new Error('Use either --prompt or --prompt-file, not both.');
-  if (command === 'doctor') {
-    const result = await doctor();
-    console.log(values.json ? JSON.stringify(result) : [...result.checks, result.error || 'Setup is ready.'].join('\n'));
-    if (!result.ok) process.exitCode = 2;
-    return;
+
+function showStatus(cwd, values) {
+  const state = values.run && new RunStore(cwd, values.run).load();
+  if (values.files) return console.log(formatRunFiles(cwd, state));
+  if (values.summary) return console.log(formatRunSummary(state));
+  const records = (state ? [state] : listRuns(cwd)).map(run => ({
+    id: run.id, status: run.status, threadId: run.threadId, goal: run.goal,
+    checkpoint: run.checkpointFile, nextStep: run.checkpoint?.nextStep,
+    checkpointWarning: checkpointWarning(run), tools: run.tools,
+    warnings: run.warnings, error: run.error, needsAttention: run.needsAttention,
+  }));
+  if (values.json) return console.log(JSON.stringify(state ? records[0] : records));
+  if (!records.length) console.log('No Soft Landing tasks in this project yet.');
+  for (const record of records) console.log(JSON.stringify(record, null, 2));
+}
+
+function savedSettings(cwd, state, configFile) {
+  if (state.cwd !== cwd) throw new Error('Saved task does not match this workspace.');
+  const saved = state.config;
+  if (!configFile && (!saved || typeof saved !== 'object' || Array.isArray(saved) || !Object.keys(saved).length)) {
+    throw new Error('No usable quota settings saved for this task. Inspect the run and supply a configuration file to resume.');
   }
-  const cwd = realpathSync(resolve(values.cwd || process.cwd()));
-  if (command === 'unlock') { unlock(cwd); console.log('Stale controller lock removed. Inspect the saved run before resume.'); return; }
-  if (command === 'status') {
-    if (values.files) {
-      console.log(formatRunFiles(cwd, new RunStore(cwd, values.run).load()));
-      return;
-    }
-    const states = values.run ? [new RunStore(cwd, values.run).load()] : listRuns(cwd);
-    if (!states.length) console.log('No Soft Landing tasks in this project yet.');
-    for (const state of states) {
-      if (values.summary) {
-        console.log(formatRunSummary(state));
-        return;
-      }
-      console.log(JSON.stringify({ id: state.id, status: state.status, threadId: state.threadId, goal: state.goal, checkpoint: state.checkpointFile, nextStep: state.checkpoint?.nextStep, checkpointWarning: checkpointWarning(state), tools: state.tools, warnings: state.warnings, error: state.error, needsAttention: state.needsAttention }, null, 2));
-    }
-    return;
-  }
-  const resume = command === 'resume';
-  if (resume && !values.run) throw new Error('resume requires --run');
-  const runLimits = command === 'limits' && values.run !== undefined;
-  if (runLimits && values.config !== undefined) throw new Error('Use either limits --run or limits --config.');
-  const savedRun = resume || runLimits ? new RunStore(cwd, values.run) : null;
-  const savedState = savedRun?.load();
-  const savedConfig = savedState?.config;
-  if (runLimits) {
-    if (savedState?.id !== values.run || savedState.cwd !== cwd) throw new Error('Saved task does not match this run and workspace.');
-    if (!savedConfig || typeof savedConfig !== 'object' || Array.isArray(savedConfig) || !Object.keys(savedConfig).length) {
-      throw new Error('No usable quota settings saved for this task.');
+  const { monitor } = state;
+  if (monitor !== undefined) {
+    const record = data => data && typeof data === 'object' && !Array.isArray(data);
+    if (!record(monitor) || (monitor.expected !== undefined && !record(monitor.expected)) ||
+        (monitor.sent !== undefined && !record(monitor.sent)) ||
+        (monitor.ordinaryUsageBlocked !== undefined && typeof monitor.ordinaryUsageBlocked !== 'boolean')) {
+      throw new Error('Invalid saved quota windows. Inspect the run before resuming.');
     }
   }
-  const config = !values.config && savedConfig ? loadSavedConfig(savedConfig) : loadConfig(values.config);
-  if (command === 'limits') {
-    // Keep resume's known windows, without loading its warning history.
-    const expected = savedState?.monitor?.expected;
-    if (expected !== undefined && (!expected || typeof expected !== 'object' || Array.isArray(expected))) {
-      throw new Error('Invalid saved quota windows.');
-    }
-    const monitor = new LimitMonitor(config, { expected, ordinaryUsageBlocked: savedState?.monitor?.ordinaryUsageBlocked });
-    const rpc = new AppServer();
-    try {
-      await rpc.initialize();
-      const result = await readQuotaOnce(rpc, monitor);
-      if (runLimits) console.log('Live quota using saved task settings (default provider, thread not loaded)');
-      displayLimits(result);
-      if (monitor.ordinaryUsageBlocked) console.log('Ordinary usage is blocked until Codex confirms recovery.');
-      if (runLimits) console.log(result.canStart ? 'Default provider check passed. Resume checks again.' : 'Quota blocks resume.');
-      if (!result.canStart) process.exitCode = 2;
-    } finally { await rpc.close(); }
-    return;
-  }
-  if (command === 'start' && !values['prompt-file'] && values.prompt === undefined) throw new Error('start requires --prompt or --prompt-file');
-  const prompt = values['prompt-file'] ? readFileSync(values['prompt-file'], 'utf8').replace(/^\uFEFF/, '').trim() : (values.prompt || '').trim();
-  if (command === 'start' && !prompt) throw new Error('Prompt file is empty');
+  return configFile ? loadConfig(configFile) : validateConfig(saved);
+}
+
+async function checkLimits(config, state) {
+  // Keep the run's known windows and account denial without loading its warning history.
+  const { expected, ordinaryUsageBlocked } = state?.monitor ?? {};
+  const monitor = new LimitMonitor(config, { expected, ordinaryUsageBlocked });
+  const rpc = new AppServer();
+  try {
+    await rpc.initialize();
+    const result = await readQuotaOnce(rpc, monitor);
+    if (state) console.log('Live quota using saved task settings (default provider, thread not loaded)');
+    displayLimits(result);
+    if (monitor.ordinaryUsageBlocked) console.log('Ordinary usage is blocked until Codex confirms recovery.');
+    if (state) console.log(result.canStart ? 'Default provider check passed. Resume checks again.' : 'Quota blocks resume.');
+    if (!result.canStart) process.exitCode = 2;
+    return result;
+  } finally { await rpc.close(); }
+}
+
+function readPrompt(values, resume) {
+  const file = values['prompt-file'];
+  const prompt = file ? readFileSync(file, 'utf8').trim() : (values.prompt || '').trim();
+  if (file && !prompt) throw new Error('The task file is empty.');
+  if (!resume && !prompt) throw new Error('start requires --prompt or --prompt-file');
+  return prompt;
+}
+
+async function runTask({ cwd, config, store, saved, prompt }) {
+  const resume = Boolean(saved);
   const lock = acquireLock(cwd);
   let controller;
   let signals = 0;
-  const onSignal = () => { signals++; (signals === 1 ? controller?.pause() : controller?.interrupt()).catch(e => controller.fail(e)); };
+  const onSignal = () => {
+    const stopping = ++signals === 1 ? controller.pause() : controller.interrupt();
+    stopping.catch(error => controller.fail(error));
+  };
   try {
-    controller = new Controller({ cwd, config, store: savedRun ?? new RunStore(cwd) });
+    // The preview and configuration may predate another controller's last write.
+    if (resume && !isDeepStrictEqual(store.load(), saved)) {
+      throw new Error('This task changed. Review the saved task again before resuming.');
+    }
+    controller = new Controller({ cwd, config, store });
     lock.update(controller.rpc.child.pid);
     controller.on('message', text => console.log(text));
     controller.on('notice', text => console.error(`[Soft Landing] ${text}`));
     controller.on('checkpoint', name => console.log(`[Checkpoint saved] ${name}`));
-    console.log(`Run: ${controller.store.id}\nState: ${controller.store.dir}`);
+    console.log(`Run: ${store.id}\nState: ${store.dir}`);
     process.on('SIGINT', onSignal);
     await controller.prepare({ goal: prompt, resume });
     const state = await controller.run(resume ? { resumePrompt: prompt } : {});
     console.log(`Run ${state.id}: ${state.status}. Resume manually with --run ${state.id}.`);
     if (!['turn-completed', 'paused'].includes(state.status)) process.exitCode = 2;
-  } finally { process.off('SIGINT', onSignal); await controller?.close(); lock.release(); }
+    return state;
+  } finally {
+    process.off('SIGINT', onSignal);
+    await controller?.close();
+    lock.release();
+  }
 }
-import { validateConfig as loadSavedConfig } from './config.js';
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(resolve(process.argv[1]))).href) main().catch(error => { console.error(`Soft Landing: ${error.message}`); process.exitCode = 1; });
+
+export async function main(args = process.argv.slice(2), { reviewed } = {}) {
+  const { command, values, info } = parseCommand(args);
+  if (info) return console.log(info);
+  if (command === 'doctor') {
+    const result = await doctor();
+    console.log(values.json ? JSON.stringify(result) : [...result.checks, result.error || 'Setup is ready.'].join('\n'));
+    if (!result.ok) process.exitCode = 2;
+    return result;
+  }
+  const cwd = realpathSync(resolve(values.cwd || process.cwd()));
+  if (!statSync(cwd).isDirectory()) throw new Error('Choose a project folder, not a file.');
+  if (command === 'status') return showStatus(cwd, values);
+  if (command === 'unlock') {
+    unlock(cwd);
+    return console.log('Stale controller lock removed. Inspect the saved task before resuming.');
+  }
+  const store = values.run ? new RunStore(cwd, values.run) : null;
+  const saved = store && (reviewed ?? store.load());
+  const config = saved ? savedSettings(cwd, saved, values.config) : loadConfig(values.config);
+  if (command === 'limits') return checkLimits(config, saved);
+  const prompt = readPrompt(values, command === 'resume');
+  return runTask({ cwd, config, store: store || new RunStore(cwd), saved, prompt });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(resolve(process.argv[1]))).href) {
+  main().catch(error => {
+    console.error(`Soft Landing: ${error.message}`);
+    process.exitCode = 1;
+  });
+}
