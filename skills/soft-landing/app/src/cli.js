@@ -10,7 +10,7 @@ import { launchClaude } from './claude.js';
 import { serveMcp } from './mcp.js';
 import { canReviewPortable, checkpointTools, sharePreview } from './portable.js';
 import { version } from './environment.js';
-import { jsonFieldError, projectFolder, readInputFile } from './inputs.js';
+import { jsonFieldError, bindProject, projectFolder, readInputFile } from './inputs.js';
 import { codexEnv, sameWorkspace } from './profile.js';
 import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy, percentage, validateSavedMonitor } from './limits.js';
@@ -18,7 +18,7 @@ import { RunStore, acquireLock, inspectCheckpointFiles, unlock, validRunId } fro
 import { doctor, readQuotaOnce } from './doctor.js';
 import { assess, checkProfile } from './plugin-quota.js';
 import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns, taskHeading } from './runs.js';
-import { agentText, liveQuota, plain, quotaNotice, statusLabel, statusRow, taskResult } from './terminal.js';
+import { agentText, liveQuota, plain, quotaNotice, statusLabel, statusRow, taskPreview, taskResult } from './terminal.js';
 
 const help = `Soft Landing ${version}
 With the skill, add this to your prompt
@@ -35,6 +35,7 @@ Save and review progress offline
   save [--cwd DIRECTORY] [--json]
   review [--run ID | --latest] [--cwd DIRECTORY]
   review --list [--offset N] [--cwd DIRECTORY]
+  status --pick    Choose a task by number and review it offline.
   status --list
   status [--run ID] [--json]
   status --run ID --summary
@@ -76,12 +77,12 @@ const string = { type: 'string' };
 const flag = { type: 'boolean' };
 const options = {
   cwd: string, config: string, thresholds: string, run: string, resume: string, prompt: string, 'prompt-file': string,
-  list: flag, offset: string, summary: flag, files: flag, 'share-preview': flag, share: string, json: flag, latest: flag, plugin: flag,
+  pick: flag, list: flag, offset: string, summary: flag, files: flag, 'share-preview': flag, share: string, json: flag, latest: flag, plugin: flag,
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
 };
 const taskOptions = ['config', 'prompt', 'prompt-file'];
 const commands = {
-  doctor: ['json'], status: ['run', 'list', 'summary', 'files', 'share-preview', 'json'], limits: ['plugin', 'config', 'thresholds', 'run'],
+  doctor: ['json'], status: ['run', 'pick', 'list', 'summary', 'files', 'share-preview', 'json'], limits: ['plugin', 'config', 'thresholds', 'run'],
   start: [...taskOptions, 'thresholds'], resume: [...taskOptions, 'run'], unlock: [], mcp: ['share'],
   claude: ['thresholds', 'resume'], demo: [], save: ['json'], review: ['run', 'latest', 'list', 'offset'],
 };
@@ -91,6 +92,9 @@ function parseCommand(args) {
   const [command] = positionals;
   if (values.version || values.help || !args.length) return { info: values.version ? version : help };
   if (positionals.length !== 1 || !Object.hasOwn(commands, command)) throw new Error(help);
+  if (command === 'status' && values.pick && Object.keys(values).some(key => key !== 'pick' && key !== 'cwd')) {
+    throw new Error('Use status --pick on its own or with --cwd.');
+  }
   if (command === 'status' && values.list && (values.run !== undefined || values.summary || values.files || values.json || values['share-preview'])) {
     throw new Error('Use status --list on its own.');
   }
@@ -245,6 +249,17 @@ function listEntry(cwd, run, at) {
   const name = validRunId(run.id) ? run.id : '[invalid run ID]';
   const label = statusWarning(cwd, run) ? 'Unavailable for handoff' : statusLabel(run.status);
   return `${name}  ${at ? new Date(at).toISOString() : 'No date'}  ${label}`;
+}
+
+async function pickStatus(path) {
+  const { pickTask } = await import('./task-picker.js');
+  const folder = bindProject(path);
+  const state = await pickTask(folder, { exit: 'exit' });
+  if (!state) return;
+  const warning = statusWarning(folder.cwd, state);
+  if (warning) console.log(warning);
+  console.log(taskPreview(state, inspectCheckpointFiles(folder.cwd, state.checkpoint)));
+  console.log('\nSave ID: ' + plain(state.id));
 }
 
 function showStatus(cwd, values) {
@@ -436,6 +451,7 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
   if (command === 'mcp') return serveMcp(checkpointTools(values.cwd, values.share));
   if (command === 'save') return saveCheckpoint(values);
   if (command === 'review') return reviewCheckpoint(values);
+  if (command === 'status' && values.pick) return pickStatus(values.cwd || process.cwd());
   const cwd = projectFolder(values.cwd || process.cwd());
   if (command === 'claude') return launchClaude(cwd, values.thresholds ? thresholdConfig(values.thresholds) : defaults, { resume: values.resume });
   if (command === 'status') return showStatus(cwd, values);

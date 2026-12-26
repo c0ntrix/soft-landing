@@ -182,6 +182,9 @@ test('review rejects ambiguous or unrelated options before reading the project',
     ['review', ['--run='], /--run requires/],
     ['review', ['--share', 'ref'], /does not accept --share/],
     ['status', ['--latest'], /does not accept --latest/],
+    ...['--list', '--json', '--run=id', '--summary', '--files'].map(option =>
+      ['status', ['--pick', option], /status --pick on its own/]),
+    ['review', ['--pick'], /does not accept --pick/],
   ]) await assert.rejects(main([command, '--cwd', join(cwd, 'missing'), ...options]), error);
 });
 

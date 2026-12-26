@@ -79,6 +79,11 @@ export function bindProject(path) {
   return { cwd, id, unchanged };
 }
 
+export function checkedFolder(selected) {
+  if (!selected.unchanged()) throw new Error('The project folder changed or is unavailable. Select it again.');
+  return selected.cwd;
+}
+
 export function readInputFile(path, label) {
   try {
     if (!statSync(path).isFile()) throw new Error(`${label} must be a regular file. Check "${path}".`);

@@ -8,12 +8,12 @@ import { mcpSetup } from './mcp-config.js';
 import { canReviewPortable } from './portable.js';
 import { main, PreviewChanged, printSharePreview } from './cli.js';
 import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
-import { listRuns, taskHeading } from './runs.js';
-import { highlight, localTime, plain, quotaPreview, shortGoal, statusLabel, taskPreview } from './terminal.js';
+import { pickTask } from './task-picker.js';
+import { highlight, plain, quotaPreview, taskPreview } from './terminal.js';
 import { findCodex, spawnAgent, version } from './environment.js';
-import { bindProject } from './inputs.js';
+import { bindProject, checkedFolder } from './inputs.js';
 import { codexEnv, sameWorkspace } from './profile.js';
-import { RunStore, inspectCheckpointFiles } from './store.js';
+import { inspectCheckpointFiles } from './store.js';
 
 function runCodex(args, context = {}) {
   if (args[0] === 'doctor') console.log('Checking setup… Press Ctrl+C to cancel.');
@@ -45,11 +45,6 @@ async function project({ allowBack = false } = {}) {
   const selected = bindProject(raw);
   if (unsafeInput.test(selected.cwd) || /[\r\n]/.test(selected.cwd)) throw new Error('Please select a folder with a plain-text path.');
   return selected;
-}
-
-function checkedFolder(selected) {
-  if (!selected.unchanged()) throw new Error('The project folder changed or is unavailable. Select it again.');
-  return selected.cwd;
 }
 
 function accessNotice(config) {
@@ -117,43 +112,6 @@ async function showExample() {
   }
 }
 
-async function chooseTask(runs) {
-  const pageSize = Math.max(3, Math.min(8, Math.floor(((stdout.rows || 24) - 6) / 2)));
-  let first = 0;
-  while (true) {
-    const width = (stdout.columns || 80) - 1;
-    const compact = width < 40;
-    const end = Math.min(first + pageSize, runs.length);
-    const range = runs.length > pageSize ? `${first + 1}–${end} of ${runs.length}` : '';
-    const heading = ['Saved tasks', 'Most recent first', range].filter(Boolean).join('   ·   ');
-    const brief = ['Saved tasks', range].filter(Boolean).join(compact ? '\n' : '   ·   ');
-    console.log('\n' + highlight(heading.length <= width ? heading : brief) + '\n');
-    for (let i = first; i < end; i++) {
-      const run = runs[i];
-      const status = statusLabel(run.status);
-      const number = String(i + 1);
-      const prefix = compact ? '  ' : '  ' + status + ' | ';
-      console.log(highlight(number, 'cyan') + prefix + shortGoal(run, width - number.length - prefix.length));
-      const detail = compact ? status : localTime(run.at);
-      const id = runs.length > 1 ? plain(run.id).slice(-8) : '';
-      const info = [detail, id].filter(Boolean).join(compact ? ' · ' : '   ·   ');
-      if (info) console.log('   ' + (info.length + 3 <= width ? info : shortGoal({ goal: detail }, width - 3)));
-    }
-    const next = end < runs.length ? 'n = next, ' : '';
-    const previous = first ? 'p = previous, ' : '';
-    const options = `${next}${previous}0 = back`;
-    const prompt = `Task number (${options}): `;
-    if (prompt.length > width) console.log(options.replaceAll(', ', '\n'));
-    const answer = (await ask(prompt.length <= width ? prompt : 'Task number: '))?.toLowerCase();
-    if (!answer || answer === '0') return;
-    if (next && answer === 'n') { first += pageSize; continue; }
-    if (previous && answer === 'p') { first -= pageSize; continue; }
-    const index = Number(answer) - 1;
-    if (/^[1-9]\d*$/.test(answer) && index >= first && index < end) return runs[index];
-    console.error('Choose a number shown on this page.');
-  }
-}
-
 // Only the extracted ZIP has an INSTALL launcher. Don't read the Codex profile for offline help.
 const portableZip = existsSync(new URL('../runtime/portable.txt', import.meta.url));
 const installer = process.platform === 'win32' ? 'INSTALL.cmd' : 'INSTALL.command';
@@ -169,17 +127,12 @@ function showChatHelp({ firstPrompt = false } = {}) {
 
 async function savedTasks(folder) {
   const { cwd } = folder;
-  const runs = listRuns(cwd, { select: taskHeading });
-  if (!runs.length) {
-    console.log('No tasks in this project yet.');
+  const run = await pickTask(folder, { onEmpty() {
     showChatHelp();
     console.log('  Install the skill separately for');
-    return console.log('  Claude Code, OpenCode or Gemini CLI.');
-  }
-  const selected = await chooseTask(runs);
-  if (!selected) return;
-  // The controller may have saved a new checkpoint while the list was open.
-  const run = new RunStore(checkedFolder(folder), selected.id).load();
+    console.log('  Claude Code, OpenCode or Gemini CLI.');
+  } });
+  if (!run) return;
   console.log();
   const reviewedFiles = showCheckpoint(cwd, run);
   const moved = run.cwd && !sameWorkspace(run.cwd, cwd);

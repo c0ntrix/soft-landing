@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RunStore } from '#app/store.js';
+import { checkpointTools } from '#app/portable.js';
 import { listRuns } from '#app/runs.js';
 
 // Package verification runs this suite with the installed runtime and menu.
@@ -39,7 +40,7 @@ async function selectRun(t, prepare, canResume, answer = 'n', drive = offlineMen
   return result;
 }
 
-async function offlineMenu(root, cwd, steps, { columns, rows, env: overrides, entry } = {}) {
+async function offlineMenu(root, cwd, steps, { columns, rows, env: overrides, entry, args, expectedCode } = {}) {
   const guard = join(root, 'guard.cjs');
   writeFileSync(guard, `
     process.stdout.columns = ${columns};
@@ -57,13 +58,14 @@ async function offlineMenu(root, cwd, steps, { columns, rows, env: overrides, en
     TMPDIR: root, TEMP: root, TMP: root, SystemRoot: process.env.SystemRoot || '',
     ...overrides,
   };
-  return driveMenu({ cwd, env, guard, steps, entry });
+  return driveMenu({ cwd, env, guard, steps, entry, args, expectedCode });
 }
 
-async function driveMenu({ cwd, env, guard, steps, entry = menu }) {
+async function driveMenu({ cwd, env, guard, steps, entry = menu, args = [], expectedCode = 0 }) {
   steps = [...steps];
-  if (steps.at(-1)?.[1] !== null) steps.push(['Choose: ', '0']);
-  const child = spawn(process.execPath, guard ? ['--require', guard, entry] : [entry], { cwd, env, timeout: 10000, windowsHide: true });
+  if (!args.length && steps.at(-1)?.[1] !== null) steps.push(['Choose: ', '0']);
+  const launch = guard ? ['--require', guard, entry] : [entry];
+  const child = spawn(process.execPath, [...launch, ...args], { cwd, env, timeout: 10000, windowsHide: true });
   let stdout = '', stderr = '', offset = 0;
   child.stdout.setEncoding('utf8').on('data', chunk => {
     stdout += chunk;
@@ -79,7 +81,7 @@ async function driveMenu({ cwd, env, guard, steps, entry = menu }) {
   });
   child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
   const [code, signal] = await once(child, 'close');
-  assert.equal(code, 0, `${signal || stderr}\n${stdout}`);
+  assert.equal(code, expectedCode, `${signal || stderr}\n${stdout}`);
   assert.deepEqual(steps, []);
   return { stdout, stderr };
 }
@@ -284,6 +286,60 @@ test('a task held before its first turn shows its own thresholds and access', as
   assert.match(preview, /Saved thresholds: warn at 48%, pause at 30%/);
   assert.match(preview, /read-only sandbox/);
   assert.doesNotMatch(preview, /Last turn checkpoint|preview sharing|can edit project files/);
+});
+
+test('status --pick shows one offline review by number, even with no working agent', async t => {
+  const entry = join(menu, '..', 'cli.js');
+  const prompt = 'Task number (0 = exit): ';
+  let id;
+  const { stdout, stderr } = await selectRun(t, cwd => {
+    const { call } = checkpointTools(cwd);
+    writeFileSync(join(cwd, 'draft.md'), 'First draft');
+    id = JSON.parse(call('save_checkpoint', {
+      goal: 'Get a review.', files: ['draft.md', 'receipt.json'], nextStep: 'Read the receipt.',
+      uncertain: ['Request may have been sent.'],
+    })).id;
+    writeFileSync(join(cwd, 'draft.md'), 'Do not print this change');
+    writeFileSync(join(cwd, 'receipt.json'), 'Private contents');
+    new RunStore(cwd, 'another-task').save({
+      cwd, status: 'paused', goal: 'Run tests.', updatedAt: '2021-01-02T00:00:00Z',
+      checkpoint: { source: 'agent', nextStep: 'Private unrelated action.' },
+    });
+  }, false, '', async (root, cwd) => {
+    const args = ['status', '--pick'];
+    const cancelled = await offlineMenu(root, cwd, [[prompt, '0']], { entry, args });
+    assert.doesNotMatch(cancelled.stdout, /Read the receipt|Private|Save ID/);
+    const supervised = await offlineMenu(root, cwd, [[prompt, '2']], { entry, args });
+    assert.match(supervised.stdout, /Private unrelated action/);
+    assert.doesNotMatch(supervised.stdout, /Resume this task|Read the receipt/);
+    return offlineMenu(root, cwd, [[prompt, '1']], { entry, args });
+  });
+  assert.equal(stderr, '');
+  assert.match(stdout, /Changed +draft\.md\nCreated +receipt\.json/);
+  assert.match(stdout, /Uncertain +Request may have been sent/);
+  assert.match(stdout, /Next +Verify before retrying/);
+  assert.ok(stdout.includes('Save ID: ' + id));
+  assert.doesNotMatch(stdout, /Resume this task|Sign in|Private|Do not print|sha256/);
+});
+
+test('status --pick refuses to read a replacement folder after a selection', async t => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing selection ')));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const cwd = join(root, 'project');
+  mkdirSync(cwd);
+  const entry = join(menu, '..', 'cli.js');
+  const args = ['status', '--pick', '--cwd', cwd];
+  const empty = await offlineMenu(root, root, [], { entry, args });
+  assert.match(empty.stdout, /No tasks in this project/);
+  assert.deepEqual(readdirSync(cwd), []);
+  new RunStore(cwd, 'draft').save({ cwd, status: 'paused', goal: 'Draft.', checkpoint: { nextStep: 'Private original.' } });
+  const result = await offlineMenu(root, root, [['Task number (0 = exit): ', '1', () => {
+    renameSync(cwd, join(root, 'previous'));
+    mkdirSync(cwd);
+    new RunStore(cwd, 'draft').save({ cwd, status: 'paused', goal: 'Draft.', checkpoint: { nextStep: 'Private replacement.' } });
+  }]], { entry, args, expectedCode: 1 });
+  assert.match(result.stderr, /project folder changed or is unavailable/);
+  assert.doesNotMatch(result.stdout + result.stderr, /Private/);
 });
 
 test('portable reviews offer the agent only for valid notes in the original project', async t => {

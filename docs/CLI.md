@@ -9,6 +9,7 @@ These commands also work from scripts and the standalone skill.
 | `save --json` | Read notes on stdin and save them in the project | No |
 | `review --run ID` | Return saved notes and current file checks as JSON | No |
 | `review --list` | Find portable saves by their goal previews | No |
+| `status --pick` | Choose a task by number and review it offline | No |
 | `status --list` | List local IDs, dates and statuses | No |
 | `limits --plugin` | Preview the Codex plugin’s quota decision | ChatGPT |
 | `doctor` | Test the Codex connection and default thresholds | ChatGPT |
@@ -24,8 +25,27 @@ node .agents/skills/soft-landing/app/src/cli.js --version
 ```
 
 For a Claude Code project skill, replace `.agents` with `.claude`.
-A plugin can keep its own copy in a versioned cache. Ask the agent
-to use the command beside its installed `SKILL.md` in that case.
+Plugins have their own copy. In the plugin folder, look for
+`soft-landing/app/src/cli.js` and use its full path.
+
+- **Codex** · `codex plugin list --marketplace soft-landing --json`
+  shows the installed version. In Codex CLI 0.178.0 the plugin folder
+  is `plugins/cache/soft-landing/soft-landing/<version>` under
+  `CODEX_HOME` (normally `~/.codex`). Check the version before use.
+- **Claude Code** · Run `claude plugin list --json` and find
+  `installPath` on the enabled `soft-landing@soft-landing` entry.
+
+For a read-only review in your terminal, run this from the project
+folder with the path you found.
+
+```sh
+node "/path/to/cli.js" status --pick
+```
+
+Choose the task by number. You’ll see its saved notes, file changes and
+any unconfirmed actions. The list includes private supervised tasks.
+Use `status --list` for IDs without notes. The [desktop menu](../INSTALLATION.md#review-a-save-offline)
+also works without an agent.
 
 ## Save and review
 
