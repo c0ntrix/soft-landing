@@ -95,11 +95,19 @@ def verify(target, codex_check=False):
         if os.name == 'nt':
             # Read the saved shortcut and exercise its exact menu command with redirected input.
             start = app / 'Start-Soft-Landing.ps1'
-            check = """$link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:TEST_LINK)
-            if ($link.TargetPath -ne (Get-Command powershell.exe).Source -or
-                $link.Arguments -ne ('-NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + $env:TEST_MENU + '"')) { exit 1 }"""
-            offline([*powershell, '-Command', check], env=dict(env, TEST_LINK=str(launcher), TEST_MENU=str(start)))
-            assert 'SOFT LANDING' in offline([*powershell, '-File', start], input='0\n')
+            check = """[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+            $link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:TEST_LINK)
+            [Console]::WriteLine($link.TargetPath)
+            [Console]::WriteLine($link.Arguments)"""
+            shell_path, args = offline([*powershell, '-Command', check], env=dict(env, TEST_LINK=str(launcher))).splitlines()
+            # Compare the actual files. The temporary directory can use an 8.3 alias.
+            system_shell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+            assert Path(shell_path).samefile(system_shell), shell_path
+            prefix = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "'
+            assert args.startswith(prefix) and args.endswith('"'), args
+            menu_path = Path(args[len(prefix):-1])
+            assert menu_path.samefile(start), (menu_path, start)
+            assert 'SOFT LANDING' in offline([shell_path, *powershell[1:], '-File', menu_path], input='0\n')
         else:
             assert 'SOFT LANDING' in offline([launcher], input='0\n')
             assert 'Usage:' in offline([app / 'soft-landing', '--help'])
