@@ -1,65 +1,78 @@
 <h1 align="center"><img src="docs/banner.svg" alt="Soft Landing" width="100%"></h1>
 
 <p align="center"><strong>Save your place before your coding agent hits a usage limit.</strong></p>
-<p align="center"><a href="#install">Install</a> · <a href="#automatic-quota-checks">Quota checks</a> · <a href="docs/BENCHMARK.md">Benchmarks</a> · <a href="INSTALLATION.md">Downloads</a></p>
+<p align="center"><a href="#install">Install</a> · <a href="#when-should-it-pause">Set your limits</a> · <a href="docs/AGENT-SETUP.md">Agent setup</a> · <a href="INSTALLATION.md#1-download-your-zip">Downloads</a></p>
 
-**Soft Landing adds checkpoints to the chat you’re already in.**
-Save on demand in Codex, Claude Code, OpenCode or Gemini CLI.
-The [Codex and Claude Code plugins](#automatic-quota-checks) can also watch your quota.
-
-| When | Ask your agent |
-| --- | --- |
-| Before a break | `Soft Landing, save my place.` |
-| After the reset | `Soft Landing, check what changed and pick up where I left off.` |
-
-A checkpoint records what’s done, what’s uncertain and the next step.
-When you return, your agent can see which files changed while you were
-away. You can switch agents in the same project folder.
-
-> **12 of 12 handoffs worked.** Each of the four clients saved once.
-> The other three recovered the notes and correctly identified an edited
-> file, a missing file and an untouched file. Codex used a live model.
-> The other clients used scripted replies. [See the test](docs/BENCHMARK.md#four-agents-twelve-handoffs)
+**Soft Landing watches your quota in Codex and Claude Code.** When
+you’re running low, it asks your agent to save progress and pause.
+After the reset, you can pick up in the same chat with a short record
+of what’s done, what’s uncertain and what to check next.
 
 ## Install
 
-For on-demand saves, run this in your project and choose your agent.
+Paste this into your coding agent.
 
-```sh
-npx skills add c0ntrix/soft-landing
+```text
+Install Soft Landing for all my chats using
+https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
 ```
 
-Works on macOS, Windows and Linux with Git and Node.js 22.20+.
-Return to your chat and ask for a save. Look for an ID starting with
-`portable-`. [If the skill doesn’t appear](docs/AGENT-SETUP.md#use-your-existing-chat)
+[Read the instructions](INSTALL.md) or [install manually](#manual-installation).
+Once the plugin is active, give your agent a task as usual.
 
-Want the agent to watch your quota too? **Choose a plugin below instead.**
-Each plugin includes the skill.
+## When should it pause?
 
-## Automatic quota checks
+**You choose both thresholds.** The defaults are based on quota left.
 
-You choose both percentages. The defaults leave room for a checkpoint
-before the pause.
-
-| Quota left | What happens |
+| Remaining | What happens |
 | --- | --- |
-| **20%** | Ask the agent to save progress at a safe point. |
-| **10%** | Hold new prompts and request a pause at a tool boundary. |
+| **20%** | Your agent gets a request to save progress at a safe point. |
+| **10%** | Soft Landing holds new prompts. Codex is asked to wrap up. Claude Code stops after a batch of tools. |
 
-Use `30/15` to get an earlier warning and pause. Any pair from 0 to 100
-works, higher number first. Resume when you’re ready after the reset.
+Want more room? Set [Codex](docs/AGENT-SETUP.md#codex-plugin) or
+[Claude Code](docs/AGENT-SETUP.md#claude-code-plugin) to `30/15`.
+Choose any two percentages from 0 to 100, higher one first.
+
+Both plugins are in beta. Codex checks the default ChatGPT profile.
+Claude Code uses the last limits it reported. Missing data or a sudden
+drop can leave you without a save. A held prompt never ran. Submit it
+again when quota recovers.
+
+## Pick up where you left off
+
+After the reset, open the same project and ask
+
+> Soft Landing, check what changed and pick up where we left off.
+
+Your agent can spot a second edit to a file that Git still marks as
+modified. It checks the files listed in the save before continuing.
+
+```text
+changed     draft.md
+missing     outline.md
+unchanged   check.txt
+```
+
+Taking a break early? Say `Soft Landing, save my place.` Look for an
+ID starting with `portable-`. You can give that ID to another supported
+agent in the same project folder.
+
+## Manual installation
+
+Choose one option per agent. Both plugins include the save and review
+commands. You’ll need Git and Node.js 22+.
 
 ### Codex
+
+In a terminal with the same Codex profile, run
 
 ```sh
 codex plugin marketplace add c0ntrix/soft-landing
 codex plugin add soft-landing@soft-landing
 ```
 
-Reopen the same chat and review both commands in `/hooks`. The plugin
-checks the default ChatGPT profile before each prompt and periodically
-after tools run. Codex decides how to finish a turn already in progress.
-[Set your thresholds](docs/AGENT-SETUP.md#codex-plugin)
+Reopen the same chat and review both commands in `/hooks`. Quota checks
+start when you trust them. [Codex setup](docs/AGENT-SETUP.md#codex-plugin)
 
 ### Claude Code
 
@@ -69,51 +82,35 @@ In your current chat, enter
 /plugin install soft-landing --marketplace c0ntrix/soft-landing
 ```
 
-Use `/soft-landing-quota` to see the last reported limits or
-`/soft-landing-quota 30/15` to change this session. Claude Code can stop
-after a batch of tools. [How Claude reports usage](docs/AGENT-SETUP.md#claude-code-plugin)
+Run `/soft-landing-quota` to see the last reading.
+[Claude Code setup](docs/AGENT-SETUP.md#claude-code-plugin)
 
-Both plugins are in beta. If usage data is unavailable, work can continue.
-A sudden drop can skip the warning. Check for a saved ID before leaving.
+### OpenCode, Gemini CLI and manual saves
 
-## What changed while I was away?
+The standalone skill can save and review work in all four agents.
+It runs on request and does not monitor quota. With Node.js 22.20+
+and npm, run this in the project and choose your agent.
 
-Suppose a teammate edits a draft you had already modified. A checkpoint
-can spot that second edit even when Git still marks the file `M`.
-
-```text
-changed     draft.md
-missing     outline.md
-unchanged   check.txt
+```sh
+npx skills add c0ntrix/soft-landing
 ```
 
-In our [11-file test](docs/BENCHMARK.md#one-handoff-eleven-files),
-Soft Landing caught **7 of 7 changes** and flagged **0 unchanged files**.
-Comparing Git status codes alone caught 5 of 7 and flagged one file
-that had only been unstaged.
+[Other installation options](INSTALLATION.md) · [Reload an existing chat](docs/AGENT-SETUP.md#use-your-existing-chat)
 
 ## What stays on your machine?
 
-Soft Landing stores notes and file fingerprints in `.soft-landing/` in
+Soft Landing keeps notes and file fingerprints in `.soft-landing/` in
 your project. It can’t restore overwritten files. Keep using version control.
 
-Project MCP clients can read portable saves. Your agent may send notes
-to its model provider. A save can use tokens. Soft Landing has no telemetry
+Project MCP clients can read saves. Your agent may send notes to its
+model provider. A save can use tokens. Soft Landing has no telemetry
 or background service. [Privacy and permissions](SECURITY.md)
 
 ## Optional desktop tools
 
 The [Mac and Windows downloads](INSTALLATION.md#1-download-your-zip)
 include Node.js and an offline demo. The menu can also supervise a
-separate Codex task, track interrupted commands and resume the original
-thread. [Five crash and recovery tests](docs/BENCHMARK.md#five-interrupted-codex-sessions)
+separate Codex task, track interrupted commands and resume its original
+thread. [How recovery works](docs/INTEGRATION.md)
 
-### Watch a simulated resume
-
-From a source checkout with Node.js 22+, run
-
-```sh
-node scripts/offline-demo.js
-```
-
-[CLI](docs/CLI.md) · [MCP](docs/AGENT-SETUP.md#other-local-mcp-clients) · [Test report](docs/TEST-REPORT.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+[CLI](docs/CLI.md) · [MCP](docs/AGENT-SETUP.md#other-local-mcp-clients) · [Tests](docs/TEST-REPORT.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)

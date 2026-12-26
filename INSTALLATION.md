@@ -1,17 +1,22 @@
 # Install Soft Landing
 
-**Already have a coding agent?** Add the skill to that agent. Your work
-stays in your current project and conversation.
+Ask your coding agent to handle setup or follow the steps below.
 
-| What you want | Choose one path |
-| --- | --- |
-| Save on demand in Codex, Claude Code, OpenCode or Gemini CLI | [Install the skill](#install-the-skill) |
-| Save on demand and check quota in Codex | [Codex plugin](docs/AGENT-SETUP.md#codex-plugin) |
-| Save on demand and check reported usage in Claude Code | [Claude Code plugin](docs/AGENT-SETUP.md#claude-code-plugin) |
-| Try an offline demo or supervise a separate Codex task | [Mac or Windows desktop menu](#1-download-your-zip) |
+```text
+Install Soft Landing for all my chats using
+https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
+```
 
-The two plugins already include the skill. Installing multiple copies in
-one client can give you duplicate entries.
+[Review the agent instructions](INSTALL.md). Choose **one installation
+per agent**. Both plugins include the skill.
+
+| If you use | Install | What you get |
+| --- | --- | --- |
+| Codex | [Codex plugin](docs/AGENT-SETUP.md#codex-plugin) | Automatic checks with a local ChatGPT profile |
+| Claude Code | [Claude Code plugin](docs/AGENT-SETUP.md#claude-code-plugin) | Automatic checks when Claude reports usage |
+| OpenCode or Gemini CLI | [Standalone skill](#install-the-skill) | Save and review work in the chat on request |
+| Codex or Claude Code without hooks | [Standalone skill](#install-the-skill) | Save and review work on request |
+| A Mac or Windows PC without Node.js | [Desktop download](#1-download-your-zip) | Bundled runtime, offline demo and optional task supervision |
 
 ## Install the skill
 
@@ -21,14 +26,15 @@ In your project folder, run
 npx skills add c0ntrix/soft-landing
 ```
 
-Choose the agent you use. This requires Git, npm and Node.js 22.20+ for
+If Windows PowerShell blocks `npx.ps1`, use `npx.cmd` in place of `npx`.
+Choose your agent. This requires Git, npm and Node.js 22.20+ for
 the [skills installer](https://github.com/vercel-labs/skills).
 Review the destination and permissions before confirming. The installer
 can replace an existing copy. Project installs can add a
 `skills-lock.json` file. Add `-g` to install for your user account instead.
 
 **Return to the same conversation.** Ask
-`Soft Landing, save my place.` Look for a checkpoint ID. Use
+`Soft Landing, save my place.` Look for an ID starting with `portable-`. Use
 `Soft Landing, review my last save.` when you return.
 [Commands and reload instructions](docs/AGENT-SETUP.md#use-your-existing-chat)
 
@@ -44,7 +50,7 @@ below. No package install is required. Keep `app/` beside `SKILL.md`.
 | Claude Code | `.claude/skills/soft-landing/` |
 
 This installs the on-demand skill without hooks. Your agent needs
-permission to run Node.js and write the checkpoint. Connected Soft
+permission to run Node.js and save local notes. Connected Soft
 Landing MCP clients can read saves in the same project. Keep secrets
 out. [What gets stored](SECURITY.md)
 
@@ -185,14 +191,11 @@ no longer need them.
 - **Account or profile mismatch.** Return to the original ChatGPT account,
   workspace and Codex profile. You can still review the task offline.
 
-## For Codex performing installation
+## For agents performing installation
 
-For a request to add Soft Landing to the current workflow, install the
-standalone skill for the requested agent and scope. Use the plugin instead
-when the user requests quota checks. Follow the relevant section above.
-Keep existing settings, ask before replacing a skill and leave hook review
-to the user. Confirm the installed version with the skill’s CLI. Do not start
-a separate task or create a checkpoint just to verify the installation.
+Use [INSTALL.md](INSTALL.md) to add Soft Landing to the client the user
+already works in. Follow the desktop instructions below only for an
+explicit desktop request.
 
 ### Desktop installation only
 

@@ -1,6 +1,7 @@
 # Working with Soft Landing
 
-For installation requests, follow INSTALLATION.md. The entire
+For installation requests, follow INSTALL.md. Use INSTALLATION.md for
+desktop downloads and troubleshooting. The entire
 `skills/soft-landing` directory works with Node.js 22+. Platform ZIPs include
 their own runtime. Keep `app/` with the skill in both cases.
 

@@ -1,0 +1,75 @@
+# Install Soft Landing for the current agent
+
+Use the client and scope the user requested. For automatic quota checks,
+install the plugin in the current **Codex** or **Claude Code** profile.
+The plugin includes the skill. For **OpenCode**, **Gemini CLI**, or an
+explicit request for manual saves only, install just the skill.
+
+Keep the current project and conversation. Check for an existing plugin,
+marketplace and standalone skill first. Reuse a matching installation.
+If a name points elsewhere, stop and show the conflict. Leave unrelated
+settings, credentials, permissions and existing skills alone.
+
+## Codex
+
+Use a current local Codex CLI, Git and Node.js 22+. Confirm this is the
+profile the user works in. These commands apply to all its chats.
+Check `codex plugin marketplace list --json` and
+`codex plugin list --json`. Run only the missing steps.
+
+```sh
+codex plugin marketplace add c0ntrix/soft-landing
+codex plugin add soft-landing@soft-landing
+```
+
+Verify the plugin appears enabled in `codex plugin list --marketplace soft-landing --json`.
+Ask the user to reopen this same chat, open `/hooks` and review the
+`UserPromptSubmit` and `PostToolUse` commands before trusting them.
+Leave trust to the user. Until then, report quota checks as pending.
+Automatic checks require the default ChatGPT profile to report limits.
+
+## Claude Code
+
+Use a version with plugin mods, Git and Node.js 22+. For an all-chat
+install, run the following in the user's normal Claude Code environment.
+
+```sh
+claude plugin install soft-landing --marketplace c0ntrix/soft-landing
+```
+
+If the client needs interactive confirmation, give the user the in-chat
+command `/plugin install soft-landing --marketplace c0ntrix/soft-landing`.
+Use user scope for all chats. Leave existing status lines alone.
+Have the user run `/reload-plugins` if needed and `/soft-landing-quota`
+to confirm the plugin loaded. If no reading is available, say so.
+New chats may need a response before Claude Code reports limits.
+
+## Standalone skill
+
+This path supports saving and reviewing work on request. Tell users
+who asked for automatic quota checks that these are unavailable with
+the standalone skill. Never silently substitute it for a plugin.
+
+With Git, npm and Node.js 22.20+, use the current agent's ID from
+`codex`, `claude-code`, `opencode` or `gemini-cli`. Replace `AGENT` below.
+Use `-g` only for a personal install across projects. Otherwise run this
+in the requested project, which can create `skills-lock.json`.
+
+```sh
+npx skills add c0ntrix/soft-landing --skill soft-landing --agent AGENT
+```
+
+Keep the installer’s scope and replacement prompts interactive. If that
+isn't possible, use the [manual file locations](https://github.com/c0ntrix/soft-landing/blob/main/INSTALLATION.md#manual-installation).
+Keep the entire skill folder together. Verify the installed copy with
+`node "<installed skill>/app/src/cli.js" --version`.
+
+## Finish
+
+Report the client, scope, installed version, any remaining trust or
+reload step and whether automatic quota checks are available. Do not
+start another task, save test notes in the project, change sign-ins,
+buy credits or redeem a reset to verify the install.
+
+[Setup, thresholds and removal](https://github.com/c0ntrix/soft-landing/blob/main/docs/AGENT-SETUP.md) ·
+[Optional desktop tools](https://github.com/c0ntrix/soft-landing/blob/main/INSTALLATION.md)

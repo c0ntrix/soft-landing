@@ -174,7 +174,7 @@ def build(platform, out):
             copy_source('packaging/Start-Soft-Landing.command', app / 'Start-Soft-Landing.command')
             copy_source('packaging/soft-landing.sh', app / 'soft-landing')
         # Keep launch drafts and maintainer procedures in the source ZIP.
-        for file in ('INSTALLATION.md', 'LICENSE', 'README.md', 'SECURITY.md', 'CHANGELOG.md', 'CONTRIBUTING.md',
+        for file in ('INSTALL.md', 'INSTALLATION.md', 'LICENSE', 'README.md', 'SECURITY.md', 'CHANGELOG.md', 'CONTRIBUTING.md',
                      'docs/banner.svg', 'docs/AGENT-SETUP.md', 'docs/BENCHMARK.md',
                      'docs/CLI.md', 'docs/INTEGRATION.md', 'docs/PACKAGE-CHECK.md',
                      'docs/RELEASE-NOTES.md', 'docs/TEST-REPORT.md'):
@@ -197,7 +197,7 @@ def source(out):
         stage.mkdir()
         for manifest in ('.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json'):
             copy_source(manifest, stage / manifest)
-        for name in ('src', 'skills', 'test', 'scripts', 'docs', 'packaging', '.github', 'AGENTS.md', 'README.md', 'INSTALLATION.md', 'LICENSE', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'package.json', 'soft-landing.ps1', 'soft-landing.example.json', 'task.example.md', '.gitignore', '.gitattributes'):
+        for name in ('src', 'skills', 'test', 'scripts', 'docs', 'packaging', '.github', 'AGENTS.md', 'README.md', 'INSTALL.md', 'INSTALLATION.md', 'LICENSE', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'package.json', 'soft-landing.ps1', 'soft-landing.example.json', 'task.example.md', '.gitignore', '.gitattributes'):
             copy_source(name, stage / name)
         names = sorted(p.relative_to(stage).as_posix() for p in stage.rglob('*') if p.is_file())
         (stage / SOURCE_LIST).write_bytes((json.dumps(names, indent=2) + '\n').encode())
