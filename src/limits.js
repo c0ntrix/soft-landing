@@ -192,11 +192,14 @@ export class LimitMonitor {
         const severity = w.usedPercent + pauseAt >= 100 ? 'handoff' : w.usedPercent + warningRemaining >= 100 ? 'warning' : null;
         windows.push({ key, ...w, severity, profiled });
         const old = this.sent[key];
+        // A sparse warning can acquire its reset later. Record it without
+        // repeating the warning so that the next period can rearm it.
+        if (old && old.reset == null && Number.isFinite(w.resetsAt)) old.reset = w.resetsAt;
         const newPeriod = old && Number.isFinite(w.resetsAt) && Number.isFinite(old.reset) && w.resetsAt > old.reset;
         if (newPeriod || w.usedPercent + warningRemaining + 2 < 100 || (this.config.mode === 'pause' && !severity)) delete this.sent[key];
-        else if (profiled && old?.severity === 'handoff' && old.handoffRemaining !== undefined &&
-                 old.handoffRemaining !== handoffRemaining && severity !== 'handoff') {
-          // A threshold change can rearm escalation within the same quota window.
+        else if (old?.severity === 'handoff' && severity !== 'handoff' &&
+                 (old.handoffRemaining ?? this.config.handoffRemaining) !== handoffRemaining) {
+          // A weekday or a corrected duration can relax a queued handoff.
           old.severity = 'warning';
         }
         const sent = this.sent[key];
@@ -223,9 +226,10 @@ export class LimitMonitor {
     }
     return result;
   }
-  discardQueuedWarning({ key, resetsAt }) {
-    // A withdrawn notice was never steered, even if recovery was inside the hysteresis band.
-    if (this.sent[key]?.reset === resetsAt) delete this.sent[key];
+  discardQueuedWarning({ key }) {
+    // The controller already excluded keys with a replacement action.
+    // The withdrawn notice can have gained or lost a reset while queued.
+    delete this.sent[key];
   }
   rearmHandoffs(windows) {
     // A safe preflight still keeps warning suppression for the same window.

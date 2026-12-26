@@ -562,3 +562,11 @@ test('resuming a monitor keeps the preview immutable, including nested warning h
   assert.equal(monitor.saved().expected['codex/secondary'], true);
   assert.deepEqual(saved, before);
 });
+
+test('a reset timestamp learned after a warning rearms the next period only', () => {
+  const m = make();
+  assert.equal(m.ingest(payload(80, 5, null), now, true).actions[0]?.severity, 'warning');
+  assert.deepEqual(m.ingest(payload(80, 5, reset), now + 1).actions, []);
+  const resumed = new LimitMonitor(validateConfig(), m.saved());
+  assert.equal(resumed.ingest(payload(80, 5, reset + 18000), reset * 1000, true).actions[0]?.severity, 'warning');
+});

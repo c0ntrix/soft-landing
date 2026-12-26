@@ -2064,3 +2064,72 @@ test('legacy starts retain their pending status through a blocked resume before 
   assert.equal(store.state.tools.late.status, 'outcome-unknown');
   assert.equal(store.state.tools.late.recoveredFromTurn, 'previous');
 });
+
+test('late reset metadata cannot hide a handoff while the turn ID is pending', async t => {
+  const { c, rpc } = create();
+  t.after(() => c.close());
+  let now = Date.parse('2026-12-28T15:00:00Z');
+  c.now = () => now;
+  const reset = now / 1000 + 5;
+  rpc.resetsAt = null;
+  await c.prepare({ goal: 'test' });
+  const start = holdRequest(rpc, 'turn/start');
+  const running = c.run();
+  await start.started;
+  c.acceptLimits(quota(95, null));
+  c.acceptLimits(quota(95, reset));
+  now += 5100;
+  c.acceptLimits(quota(95, reset));
+  c.acceptLimits(quota(95, reset + 18000));
+  start.reply({ turn: { id: 'turn' } });
+  await settle();
+  assert.equal(c.state.limits.canStart, false);
+  assert.deepEqual(c.state.warnings.map(x => x.handoff), [true]);
+  complete(rpc);
+  assert.equal((await running).status, 'paused');
+});
+
+test('a late five-hour duration can relax a queued handoff without suppressing the next escalation', async t => {
+  const { c, rpc } = create({ warningRemaining: 30, handoffRemaining: 20,
+    weekdayThresholds: { timeZone: 'UTC', days: { mon: { warningRemaining: 20, handoffRemaining: 10 } } } });
+  t.after(() => c.close());
+  c.now = () => Date.parse('2026-12-28T15:00:00Z');
+  rpc.resetsAt = c.now() / 1000 + 3600;
+  await c.prepare({ goal: 'test' });
+  const start = holdRequest(rpc, 'turn/start');
+  const running = c.run();
+  await start.started;
+  const reset = rpc.resetsAt + 18000;
+  c.acceptLimits({ rateLimits: { primary: { usedPercent: 85, resetsAt: reset } } });
+  c.acceptLimits(quota(85, reset));
+  start.reply({ turn: { id: 'turn' } });
+  await settle();
+  assert.deepEqual(c.state.warnings.map(x => x.handoff), [false]);
+  c.acceptLimits(quota(95, reset));
+  await c.queue;
+  assert.equal(c.state.limits.canStart, false);
+  assert.deepEqual(c.state.warnings.map(x => x.handoff), [false, true]);
+  complete(rpc);
+  assert.equal((await running).status, 'paused');
+});
+
+test('a withdrawn warning can fire after reset metadata disappears during preflight', async t => {
+  const { c, rpc } = create();
+  t.after(() => c.close());
+  rpc.used = 95;
+  await assert.rejects(c.prepare({ goal: 'test' }), /No safe start/);
+  const next = new FakeRpc();
+  next.resetsAt = null;
+  next.used = 81;
+  const resumed = reopen(t, c, next);
+  await resumed.prepare({ resume: true });
+  next.used = 79;
+  const running = resumed.run();
+  await settle();
+  assert.deepEqual(resumed.state.warnings, []);
+  resumed.acceptLimits(quota(80, null));
+  await resumed.queue;
+  assert.deepEqual(resumed.state.warnings.map(x => x.handoff), [false]);
+  complete(next);
+  await running;
+});
