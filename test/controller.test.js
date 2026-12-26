@@ -204,6 +204,38 @@ test('only an acknowledged handoff counts as paused, even if the turn finishes b
   }
 });
 
+for (const failure of ['completion save', 'receipt journal', 'receipt save']) {
+  test(`a late handoff cannot hide a failed ${failure}`, async t => {
+    const { c, rpc, store } = create();
+    t.after(() => c.close());
+    await c.prepare({ goal: 'test' });
+    const running = c.run(); await settle();
+    const warning = holdRequest(rpc, 'turn/steer');
+    c.acceptLimits(quota(80)); await warning.started;
+    const handoff = holdRequest(rpc, 'turn/steer');
+    c.acceptLimits(quota(90)); await handoff.started;
+    const failNext = method => {
+      const original = store[method];
+      store[method] = () => {
+        store[method] = original;
+        throw new Error(failure);
+      };
+    };
+    // One stdout read can dispatch both replies and completion before
+    // either pending steer promise gets to record its receipt.
+    warning.reply({ turnId: 'turn' });
+    handoff.reply({ turnId: 'turn' });
+    if (failure === 'completion save') failNext('save');
+    complete(rpc);
+    if (failure !== 'completion save') failNext(failure === 'receipt journal' ? 'event' : 'save');
+    const result = await running;
+    assert.equal(result.status, 'needs-attention');
+    assert.equal(store.state.status, result.status);
+    assert.equal(store.state.error, failure);
+    assert.equal(rpc.calls.filter(call => call.method === 'turn/steer').length, 2);
+  });
+}
+
 test('a later valid checkpoint clears tool activity only once it has been saved', async t => {
   const { c, rpc, store } = create();
   t.after(() => c.close());

@@ -54,8 +54,11 @@ export class Controller extends EventEmitter {
     this.state.monitor = this.monitor.saved();
     this.store.save(this.state);
   }
-  fail(error) {
-    if (this.finished) return;
+  fail(error, { delivery = false } = {}) {
+    // Completion stops the turn, but pending steer receipts still need to
+    // reach disk. A later acknowledgment must never clear a recording error.
+    if (this.finished && (!delivery || this.state.error)) return;
+    this.unconfirmedHandoff = false;
     // A disconnect during read-only setup has no uncertain thread creation.
     // Never replace a saved task before it has been loaded successfully.
     if (this.state.threadId || this.state.status === 'creating-thread') this.state.status = 'needs-attention';
@@ -464,7 +467,7 @@ export class Controller extends EventEmitter {
     const delivery = Promise.resolve().then(() => {
       this.deliveryScheduled = false;
       return this.deliverWarnings();
-    }).catch(e => this.fail(e));
+    }).catch(e => this.fail(e, { delivery: true }));
     this.queue = Promise.all([this.queue, delivery]).then(() => {});
   }
   async deliverWarnings() {
