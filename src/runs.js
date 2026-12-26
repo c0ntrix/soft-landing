@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs';
-import { RunStore, runsRoot } from './store.js';
+import { RunStore, runsRoot, compareCheckpointFiles } from './store.js';
 import { formatFiveHourPolicy } from './limits.js';
 
 export function listRuns(cwd) {
@@ -12,6 +12,27 @@ export function listRuns(cwd) {
 }
 
 const missing = 'Not recorded';
+
+export function checkpointWarning(state) {
+  const warnings = [];
+  if (state.lastTurnCheckpointSaved === false) {
+    const fallback = state.checkpoint && state.checkpoint.source !== 'controller-initial'
+      ? 'Showing the previous checkpoint.'
+      : 'No valid agent checkpoint has been saved yet.';
+    warnings.push(`No new valid checkpoint was saved for the last turn. ${fallback}`);
+  }
+  if (state.toolActivitySinceCheckpoint) {
+    warnings.push('Tools ran after this checkpoint. Check their outcomes before continuing.');
+  }
+  return warnings.join(' ') || undefined;
+}
+
+export function formatRunFiles(cwd, state) {
+  const files = compareCheckpointFiles(cwd, state.checkpoint);
+  const checkpoint = state.checkpointFile ? ` (${JSON.stringify(state.checkpointFile)})` : '';
+  const preview = files?.length ? files.join('\n') : files ? 'No files listed.' : 'File list not recorded.';
+  return `Checkpoint files${checkpoint}\n${preview}`;
+}
 
 function summaryList(label, items, empty = 'None recorded') {
   if (!Array.isArray(items)) return `${label}: ${missing}`;
@@ -34,18 +55,27 @@ function savedQuotaSummary(limits) {
   return lines;
 }
 
-function quotaBlockSummary({ limits, monitor }) {
+export function windowLabel(w) {
+  if (w.windowDurationMins === 300) return '5-hour window';
+  if (w.windowDurationMins === 10080) return 'Weekly window';
+  if (typeof w.key === 'string' && w.key.endsWith('/individual')) return 'Individual allowance';
+  return Number.isFinite(w.windowDurationMins) ? `${w.windowDurationMins}-minute window` : 'Quota window';
+}
+
+function quotaBlockSummary({ limits, monitor, pendingWarnings = [] }) {
   // Use the saved decision, even if today's thresholds or reset times differ.
   const reasons = [];
   if (monitor?.ordinaryUsageBlocked === true) reasons.push('Codex blocked ordinary usage. Recovery was unconfirmed.');
   else if (limits?.health === 'blocked') reasons.push('The account had reached a limit.');
   for (const w of Array.isArray(limits?.windows) ? limits.windows : []) {
-    if (w?.severity !== 'handoff' || !Number.isFinite(w.remaining) || w.remaining < 0 || w.remaining > 100) continue;
-    const window = w.windowDurationMins === 300 ? '5-hour window'
-      : w.windowDurationMins === 10080 ? 'Weekly window'
-      : typeof w.key === 'string' && w.key.endsWith('/individual') ? 'Individual allowance' : 'Quota window';
+    if (!Number.isFinite(w?.remaining) || w.remaining < 0 || w.remaining > 100) continue;
+    // Beta 1 kept the decision in the pending warning, separate from the window.
+    const legacy = !Object.hasOwn(w, 'severity') && limits.canStart === false &&
+      pendingWarnings?.some(p => p.severity === 'handoff' && p.key === w.key &&
+        p.remaining === w.remaining && p.resetsAt === (w.resetsAt ?? null));
+    if (w.severity !== 'handoff' && !legacy) continue;
     const reason = w.remaining === 0 ? 'exhausted' : 'handoff threshold reached';
-    reasons.push(`${window}: ${w.remaining}% remaining (${reason}).`);
+    reasons.push(`${windowLabel(w)}: ${w.remaining}% remaining (${reason}).`);
   }
   if (limits?.health === 'unknown' || !reasons.length) {
     // Saved issues include pool IDs. Display only known window names and reasons.
@@ -63,7 +93,7 @@ function quotaBlockSummary({ limits, monitor }) {
   ];
 }
 
-export function formatRunSummary(state, checkpointWarning) {
+export function formatRunSummary(state) {
   const { checkpoint, tools } = state;
   const unknownActions = tools && Object.entries(tools)
     .filter(([, tool]) => tool?.status === 'outcome-unknown')
@@ -71,7 +101,7 @@ export function formatRunSummary(state, checkpointWarning) {
   const unknownDeliveries = (state.warnings || [])
     .filter(warning => warning.status === 'delivery-outcome-unknown')
     .map(warning => `Turn ${warning.turnId || 'unknown'}${warning.at ? ` at ${warning.at}` : ''}`);
-  let checkpointStatus = checkpointWarning;
+  let checkpointStatus = checkpointWarning(state);
   if (!checkpointStatus && state.lastTurnCheckpointSaved !== true) {
     checkpointStatus = `Last turn checkpoint status: ${missing}`;
   }

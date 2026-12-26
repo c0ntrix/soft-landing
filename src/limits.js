@@ -137,6 +137,7 @@ export class LimitMonitor {
     if (profile) {
       const { warningRemaining, handoffRemaining } = fiveHourThresholds;
       result.fiveHourPolicy = { weekday, timeZone: profile.timeZone, fallback: !dayThresholds, warningRemaining, handoffRemaining };
+      if (this.config.mode === 'pause') result.fiveHourPolicy.pauseAtWarning = true;
     }
     return result;
   }
@@ -159,5 +160,7 @@ export function formatFiveHourPolicy(policy) {
   if (typeof weekday !== 'string' || typeof timeZone !== 'string' || typeof fallback !== 'boolean' ||
       !Number.isFinite(warningRemaining) || !Number.isFinite(handoffRemaining)) return null;
   const source = fallback ? 'top-level fallback' : 'weekday profile';
-  return `5h thresholds (${weekday}, ${timeZone}, ${source}) | warn at ${warningRemaining}% | handoff at ${handoffRemaining}%`;
+  const policyLabel = policy.pauseAtWarning ? `pause at ${warningRemaining}%`
+    : `warn at ${warningRemaining}% | handoff at ${handoffRemaining}%`;
+  return `5h thresholds (${weekday}, ${timeZone}, ${source}) | ${policyLabel}`;
 }

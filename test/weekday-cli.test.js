@@ -156,6 +156,26 @@ test('setup and plain quota checks honor exhaustion reported during a read', t =
   assert.doesNotMatch(requests(), /thread\/|turn\//);
 });
 
+test('retrying a blocked beta 1 task does not require the new configuration format', t => {
+  const { cwd, run, setQuota } = fixture(t);
+  const store = new RunStore(cwd, 'old');
+  store.save({ cwd, status: 'waiting-for-budget', goal: 'test', config: { warningRemaining: 30, handoffRemaining: 15 } });
+  setQuota({ rateLimits: { primary: { ...quota.rateLimits.primary, usedPercent: 90 } } });
+  assert.equal(run(monday, 'resume', '--run', store.id).status, 1);
+  assert.equal(Object.hasOwn(store.load().config, 'weekdayThresholds'), false);
+  assert.equal(store.load().config.handoffRemaining, 15);
+});
+
+test('a pause profile reports the threshold that actually blocks a new turn', t => {
+  const { run, config } = fixture(t);
+  const profile = JSON.parse(readFileSync(config, 'utf8'));
+  writeFileSync(config, JSON.stringify({ ...profile, mode: 'pause' }));
+  const result = run(monday, 'limits', '--config', config);
+  assert.equal(result.status, 2);
+  assert.match(result.stdout, /pause at 35%/);
+  assert.doesNotMatch(result.stdout, /handoff at 25%/);
+});
+
 test('a live quota check and resume both honor exhaustion reported during the read', t => {
   const { cwd, run, requests } = fixture(t, {
     read: 1, response: quota,

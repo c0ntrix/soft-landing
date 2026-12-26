@@ -7,9 +7,9 @@ import { loadConfig } from './config.js';
 import { Controller } from './controller.js';
 import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy } from './limits.js';
-import { RunStore, acquireLock, compareCheckpointFiles, unlock } from './store.js';
+import { RunStore, acquireLock, unlock } from './store.js';
 import { doctor, readQuotaOnce } from './doctor.js';
-import { formatRunSummary, listRuns } from './runs.js';
+import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns } from './runs.js';
 
 const help = `Codex Soft Landing 0.2.0-beta.1
 Usage:
@@ -59,28 +59,17 @@ export async function main(args = process.argv.slice(2)) {
   if (command === 'unlock') { unlock(cwd); console.log('Stale controller lock removed. Inspect the saved run before resume.'); return; }
   if (command === 'status') {
     if (values.files) {
-      const state = new RunStore(cwd, values.run).load();
-      const files = compareCheckpointFiles(cwd, state.checkpoint);
-      const checkpoint = state.checkpointFile ? ` (${JSON.stringify(state.checkpointFile)})` : '';
-      console.log(`Checkpoint files${checkpoint}`);
-      console.log(files?.length ? files.join('\n') : files ? 'No files listed.' : 'File list not recorded.');
+      console.log(formatRunFiles(cwd, new RunStore(cwd, values.run).load()));
       return;
     }
     const states = values.run ? [new RunStore(cwd, values.run).load()] : listRuns(cwd);
     if (!states.length) console.log('No Soft Landing tasks in this project yet.');
     for (const state of states) {
-      let checkpointWarning;
-      if (state.lastTurnCheckpointSaved === false) {
-        const fallback = state.checkpoint && state.checkpoint.source !== 'controller-initial'
-          ? 'Showing the previous checkpoint.'
-          : 'No valid agent checkpoint has been saved yet.';
-        checkpointWarning = `No new valid checkpoint was saved for the last turn. ${fallback}`;
-      }
       if (values.summary) {
-        console.log(formatRunSummary(state, checkpointWarning));
+        console.log(formatRunSummary(state));
         return;
       }
-      console.log(JSON.stringify({ id: state.id, status: state.status, threadId: state.threadId, goal: state.goal, checkpoint: state.checkpointFile, nextStep: state.checkpoint?.nextStep, checkpointWarning, tools: state.tools, warnings: state.warnings, error: state.error, needsAttention: state.needsAttention }, null, 2));
+      console.log(JSON.stringify({ id: state.id, status: state.status, threadId: state.threadId, goal: state.goal, checkpoint: state.checkpointFile, nextStep: state.checkpoint?.nextStep, checkpointWarning: checkpointWarning(state), tools: state.tools, warnings: state.warnings, error: state.error, needsAttention: state.needsAttention }, null, 2));
     }
     return;
   }

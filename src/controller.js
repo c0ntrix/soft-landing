@@ -123,7 +123,11 @@ export class Controller extends EventEmitter {
       this.state = this.store.load();
       if (this.state.cwd !== this.cwd) throw new Error('Run belongs to a different workspace');
       if (!this.state.threadId && !['created', 'waiting-for-budget'].includes(this.state.status)) throw new Error('Thread creation outcome is unknown. Inspect Codex history before starting a new run.');
-      this.state.config = this.config;
+      // The first beta rejects unknown keys. Leave its configuration readable
+      // on rollback unless this run actually opts into weekday thresholds.
+      const { weekdayThresholds, ...base } = this.config;
+      this.state.config = weekdayThresholds || Object.hasOwn(this.state.config ?? {}, 'weekdayThresholds')
+        ? this.config : base;
       // A manual pause belongs to the old turn, never to its continuation.
       this.state.pendingWarnings = (this.state.pendingWarnings || []).filter(w => w.key !== 'user');
       this.state.warnings ||= [];

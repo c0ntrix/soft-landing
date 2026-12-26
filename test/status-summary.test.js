@@ -268,6 +268,33 @@ test('CLI summary keeps missing and stale quota observations offline for profile
   }
 });
 
+test('a beta 1 quota block uses its saved handoff only for the matching window', t => {
+  const { cwd, status, contents } = workspace(t);
+  const store = new RunStore(cwd, 'older');
+  const short = { key: 'codex/primary', remaining: 14, windowDurationMins: 300, resetsAt: 9000 };
+  const weekly = { key: 'codex/secondary', remaining: 65, windowDurationMins: 10080, resetsAt: 80000 };
+  store.save({
+    cwd, status: 'waiting-for-budget', config: { handoffRemaining: 15 },
+    limits: { health: 'fresh', canStart: false, windows: [short, weekly] },
+    pendingWarnings: [{ ...short, severity: 'handoff' }, { ...weekly, resetsAt: 70000, severity: 'handoff' }],
+  });
+  const saved = contents();
+  const summary = status('--run', store.id, '--summary');
+  assert.equal(summary.status, 0, summary.stderr);
+  assert.match(summary.stdout, /5-hour window: 14% remaining/);
+  assert.doesNotMatch(summary.stdout, /Quota unknown|Weekly window/);
+  assert.deepEqual(contents(), saved);
+});
+
+test('tool activity after an otherwise valid checkpoint is visible in both status views', t => {
+  const { cwd, status } = workspace(t);
+  const store = new RunStore(cwd);
+  store.save({ cwd, status: 'paused', lastTurnCheckpointSaved: true, toolActivitySinceCheckpoint: true });
+  const warning = JSON.parse(status('--run', store.id).stdout).checkpointWarning;
+  assert.match(warning, /Tools ran after this checkpoint/);
+  assert.ok(status('--run', store.id, '--summary').stdout.includes(warning));
+});
+
 test('blocked summaries explain missing or unusable data without revealing pool IDs or writing state', t => {
   const { cwd, status, contents } = workspace(t);
   const store = new RunStore(cwd, 'waiting');
