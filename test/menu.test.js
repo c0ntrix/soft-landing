@@ -587,3 +587,25 @@ test('the menu requests confirmation again for each edit since the preview, even
   assert.match(confirmed, /Checking quota before starting[\s\S]*Turn completed/);
   assert.equal(readFileSync(draft, 'utf8'), 'Draft C');
 });
+
+test('Desktop MCP setup prints project JSON without opening clients or writing settings', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft landing MCP '));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const cwd = join(realpathSync(root), "Editor's $ draft 中文");
+  mkdirSync(cwd);
+  for (const choice of ['1', '2']) {
+    const { stdout, stderr } = await offlineMenu(root, cwd, [
+      ['Choose: ', '7'], ['Agent (', choice],
+      ['Project folder (paste its full path): ', cwd], ['Press Enter to return', ''],
+    ]);
+    assert.equal(stderr, '');
+    const config = JSON.parse(stdout.match(/^\{[\s\S]*?^\}$/m)[0]);
+    const args = [join(menu, '..', 'cli.js'), 'mcp', '--cwd', cwd];
+    assert.deepEqual(config, choice === '1'
+      ? { mcpServers: { 'soft-landing': { type: 'stdio', command: process.execPath, args } } }
+      : { mcp: { servers: { soft_landing: { type: 'local', command: [process.execPath, ...args] } } } });
+    assert.match(stdout, /No quota monitoring or automatic pause/);
+    assert.deepEqual(readdirSync(cwd), []);
+  }
+  assert.deepEqual(readdirSync(root).sort(), ["Editor's $ draft 中文", 'guard.cjs']);
+});

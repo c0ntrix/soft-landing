@@ -9,10 +9,10 @@ export function lastActivity(run) {
     .find(value => typeof value === 'string' && Number.isFinite(Date.parse(value)));
 }
 
-export function listRuns(cwd) {
+export function listRuns(cwd, include = () => true) {
   const root = runsRoot(cwd);
   if (!existsSync(root)) return [];
-  return readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory() && !e.isSymbolicLink()).map(entry => {
+  return readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory() && !e.isSymbolicLink() && include(e.name)).map(entry => {
     try { return new RunStore(cwd, entry.name).load(); }
     catch (error) { return { id: entry.name, status: 'unreadable', error: error.message }; }
   }).sort((a, b) => (Date.parse(lastActivity(b)) || 0) - (Date.parse(lastActivity(a)) || 0) || a.id.localeCompare(b.id));
@@ -119,10 +119,13 @@ export function reviewDetails(state) {
     .filter(warning => warning.status === 'delivery-outcome-unknown')
     .map(warning => `Turn ${warning.turnId || 'unknown'}${warning.at ? ` at ${warning.at}` : ''}`);
   let checkpointStatus = checkpointWarning(state);
-  if (!checkpointStatus && state.lastTurnCheckpointSaved !== true) {
+  if (!checkpointStatus && state.kind !== 'portable' && state.lastTurnCheckpointSaved !== true) {
     checkpointStatus = `Last turn checkpoint status: ${missing}`;
   }
   const notes = [];
+  if (state.kind === 'portable') {
+    notes.push('Portable checkpoint. Review it in your agent with review_checkpoint. No thread or quota is attached.');
+  }
   if (actions && (pending.length > actions.length || actions.some(a => a.shortened))) {
     notes.push(`Preview of ${actions.length} of ${pending.length} unconfirmed actions. Check full details in .soft-landing/runs/${state.id}/state.json.`);
   }

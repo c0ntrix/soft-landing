@@ -1,7 +1,8 @@
 # Command line
 
 `status` works offline. `doctor` and `limits` contact Codex without starting
-a model turn. Only `start` and `resume` use a model.
+a model turn. Use `start` and `resume` to run a Codex task. To share
+checkpoints through `mcp`, follow the [agent setup guide](AGENT-SETUP.md).
 
 ## Installed commands
 

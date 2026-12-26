@@ -6,7 +6,7 @@ import { formatFiveHourPolicy, percentage } from './limits.js';
 const labels = {
   created: 'Ready to start', ready: 'Ready to start', 'creating-thread': 'Check thread creation',
   starting: 'Starting', running: 'Running at last save', 'waiting-for-budget': 'Waiting for quota',
-  paused: 'Paused', 'turn-completed': 'Turn completed', interrupted: 'Interrupted',
+  paused: 'Paused', saved: 'Portable', 'turn-completed': 'Turn completed', interrupted: 'Interrupted',
   'needs-attention': 'Needs attention', failed: 'Turn failed', unreadable: 'Cannot read saved state',
 };
 export function statusLabel(status) {

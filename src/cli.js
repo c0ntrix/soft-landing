@@ -6,6 +6,8 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
 import { Controller } from './controller.js';
+import { serveMcp } from './mcp.js';
+import { checkpointTools } from './portable.js';
 import { version } from './environment.js';
 import { projectFolder, readInputFile } from './inputs.js';
 import { assertSameHome, sameWorkspace } from './profile.js';
@@ -28,12 +30,14 @@ Usage:
   status [--run ID] [--json]
   status --run ID --summary
   status --run ID --files
+  mcp --cwd DIRECTORY [--run ID]
   resume --run ID [--prompt "GUIDANCE" | --prompt-file FILE] [--config FILE]
   unlock
 
 By default, warn at ${defaults.warningRemaining}% remaining and request a pause at ${defaults.handoffRemaining}%.
 Use --thresholds 30/15 to warn at 30% and request a pause at 15%.
-Use --cwd DIRECTORY to select a project. The default is the current folder.
+Use --cwd DIRECTORY to select a project. The current folder is the default except for mcp.
+The MCP server shares portable checkpoints. Add --run ID to share one managed task.
 Status works offline. Use --version to check your installation.
 Start and resume need Codex signed in with ChatGPT.
 Press Ctrl+C once to request a checkpoint and pause, twice to interrupt.
@@ -49,7 +53,7 @@ const options = {
 const taskOptions = ['config', 'prompt', 'prompt-file'];
 const commands = {
   doctor: ['json'], status: ['run', 'summary', 'files', 'json'], limits: ['config', 'thresholds', 'run'],
-  start: [...taskOptions, 'thresholds'], resume: [...taskOptions, 'run'], unlock: [],
+  start: [...taskOptions, 'thresholds'], resume: [...taskOptions, 'run'], unlock: [], mcp: ['run'],
 };
 
 function parseCommand(args) {
@@ -65,6 +69,7 @@ function parseCommand(args) {
   if (command === 'start' && values.run !== undefined) throw new Error('start creates a new task. Omit --run or use resume --run ID to continue a saved task.');
   if (values.prompt !== undefined && values['prompt-file'] !== undefined) throw new Error('Use either --prompt or --prompt-file.');
   if (command === 'resume' && !values.run) throw new Error('resume requires --run ID');
+  if (command === 'mcp' && !values.cwd) throw new Error('mcp requires --cwd DIRECTORY. Choose the project to share.');
   if (command === 'limits' && values.run !== undefined && values.config !== undefined) throw new Error('Use either limits --run or limits --config.');
   const seen = new Set();
   for (const { kind, name, value } of tokens) {
@@ -111,7 +116,7 @@ function showStatus(cwd, values) {
   // skips tool history. Ask for one ID to get the full observations.
   const records = runs.map(run => ({
     id: run.id, status: run.status, threadId: run.threadId, goal: run.goal,
-    updatedAt: run.updatedAt,
+    updatedAt: run.kind === 'portable' ? run.checkpoint?.at : run.updatedAt, kind: run.kind,
     pendingResumePrompt: run.pendingResumePrompt, unconfirmedResumePrompt: run.unconfirmedResumePrompt,
     checkpoint: run.checkpointFile, nextStep: run.checkpoint?.nextStep,
     checkpointWarning: checkpointWarning(run), error: run.error, needsAttention: run.needsAttention,
@@ -126,6 +131,7 @@ function showStatus(cwd, values) {
 }
 
 function savedSettings(cwd, state, configFile) {
+  if (state.kind === 'portable') throw new Error('This portable checkpoint has no Codex thread or quota. Use review_checkpoint in your agent.');
   if (!sameWorkspace(state.cwd, cwd)) throw new Error('Saved task does not match this workspace.');
   const saved = state.config;
   if (!configFile && (!saved || typeof saved !== 'object' || Array.isArray(saved) || !Object.keys(saved).length)) {
@@ -239,6 +245,7 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
     return result;
   }
   const cwd = projectFolder(values.cwd || process.cwd());
+  if (command === 'mcp') return serveMcp(checkpointTools(cwd, values.run));
   if (command === 'status') return showStatus(cwd, values);
   if (command === 'unlock') {
     unlock(cwd);

@@ -7,6 +7,8 @@ import { randomUUID, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { readLegacyState } from './recovery.js';
 
+export const portablePrefix = 'portable-';
+
 // A workspace itself may be an alias. Controller-owned paths below it must
 // stay local, including when a link appears after the initial load.
 function directory(path) {
@@ -160,6 +162,7 @@ function missingInsideWorkspace(cwd, path) {
   return true;
 }
 
+/** @returns {{ file: string, status: string, reason?: string, sha256?: string }[] | null} */
 export function inspectCheckpointFiles(cwd, checkpoint) {
   if (!Array.isArray(checkpoint?.files)) return null;
   cwd = realpathSync.native(cwd);
@@ -218,11 +221,11 @@ function gitSnapshot(cwd) {
   return { git, head: head.status === 0 && !head.error ? head.stdout.trim() : null };
 }
 
-export function snapshot(cwd, files = []) {
+export function snapshot(cwd, files = [], { includeGit = true } = {}) {
   // macOS /var and user-selected symlink paths may alias the real workspace.
   // Compare canonical roots so an in-project file is not rejected as outside.
   cwd = realpathSync.native(cwd);
-  const result = { at: new Date().toISOString(), ...gitSnapshot(cwd) };
+  const result = { at: new Date().toISOString(), ...(includeGit && gitSnapshot(cwd)) };
   result.files = Object.fromEntries(files.slice(0, maxCheckpointFiles).map(file =>
     [file, fileFingerprint(cwd, checkpointPath(cwd, file))]));
   return result;
@@ -280,6 +283,12 @@ export class RunStore {
       throw new Error(`No saved state for run ${this.id}. ${help}`);
     }
     if (state?.id !== this.id) throw new Error(`Saved task does not match run ${this.id}. ${recovery}`);
+    const portable = state.kind === 'portable';
+    if (portable !== this.id.startsWith(portablePrefix) ||
+        (portable && (state.status !== 'saved' || state.threadId != null || state.config != null ||
+          state.checkpoint?.source !== 'portable' || !Array.isArray(state.checkpoint.files)))) {
+      throw new Error(`Invalid portable checkpoint for run ${this.id}. ${recovery}`);
+    }
     const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
     const invalidText = ['createdAt', 'goal', 'status', 'error', 'threadId', 'turnId', 'lastTurnId', 'startAfterTurnId',
       'priorGuidance', 'pendingResumePrompt', 'unconfirmedResumePrompt']
@@ -320,8 +329,8 @@ export class RunStore {
       fsyncSync(fd);
     });
   }
-  checkpoint(value, state) {
-    const record = { ...value, at: new Date().toISOString(), actualState: snapshot(state.cwd, value.files) };
+  checkpoint(value, state, options) {
+    const record = { ...value, at: new Date().toISOString(), actualState: snapshot(state.cwd, value.files, options) };
     const name = `checkpoint-${Date.now()}-${randomUUID().slice(0, 8)}.json`;
     atomicJson(join(this.dir, name), record);
     const update = { checkpoint: record, checkpointFile: name };

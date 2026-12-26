@@ -5,6 +5,7 @@ import { hash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
+import { mcpConfig } from './mcp-config.js';
 import { main, PreviewChanged } from './cli.js';
 import { defaults, loadConfig, thresholdConfig, weekdayFormatter } from './config.js';
 import { lastActivity, listRuns } from './runs.js';
@@ -231,6 +232,10 @@ async function savedTasks(cwd) {
   if (!run) return;
   console.log();
   const reviewedFiles = showCheckpoint(cwd, run);
+  if (run.kind === 'portable') {
+    console.log('Checkpoint ID: ' + plain(run.id));
+    return;
+  }
   console.log('\nVerify changes and unconfirmed actions before continuing.');
   const options = ['--cwd', cwd, '--run', run.id];
   const context = { menu: true, reviewed: run, reviewedFiles };
@@ -252,13 +257,30 @@ async function savedTasks(cwd) {
   }
 }
 
+async function showMcpConfig() {
+  const choice = await ask('Agent (1 = Claude Code, 2 = OpenCode, Enter = back): ');
+  if (!choice) return;
+  if (!['1', '2'].includes(choice)) throw new Error('Choose 1 or 2.');
+  const claude = choice === '1';
+  const config = mcpConfig(claude ? 'claude' : 'opencode', await project());
+  const file = claude ? '.mcp.json' : 'opencode.json';
+  console.log(`\nCopy into ${file} in this project. Merge with any existing settings.`);
+  console.log('Keep local paths out of Git. No files or settings were changed.\n');
+  console.log(JSON.stringify(config, null, 2));
+  console.log('\nReopen the agent here and ask it to run list_checkpoints.');
+  console.log('Checkpoints only. No quota monitoring or automatic pause.');
+  await ask('\nPress Enter to return to the menu: ');
+}
+
+
 const options = [
-  '1  Check setup', '2  Show live quota (defaults)', '',
-  '3  Start a new task', '4  View or resume a saved task', '',
-  '5  Sign in with ChatGPT', '6  View a paused example (offline)', '0  Exit',
+  '1  Check setup (Codex)', '2  Show live quota (defaults)', '',
+  '3  Start a new task (Codex)', '4  View or resume a saved task', '',
+  '5  Sign in with ChatGPT', '6  View a paused example (offline)',
+  '7  Show setup for Claude Code or OpenCode', '', '0  Exit',
 ];
 const menu = options.map(line => line && '  ' + highlight(line[0], ['bold', 'cyan']) + line.slice(1)).join('\n');
-console.log(`\n  ${highlight('SOFT LANDING')}   ${version}\n  Only tasks started here are monitored.`);
+console.log(`\n  ${highlight('SOFT LANDING')}   ${version}\n  Start a Codex task or connect another coding agent.`);
 while (true) {
   console.log('\n' + menu + '\n');
   const choice = await ask('  Choose: ');
@@ -295,6 +317,7 @@ while (true) {
       if (code !== 0) throw new Error('Sign-in did not complete. Please try again.');
       await main(['doctor']);
     } else if (choice === '6') await showExample();
+    else if (choice === '7') await showMcpConfig();
     else console.log('Please choose a number from the menu.');
   } catch (error) { console.error(plain(`\nNotice: ${error.message}`)); }
 }
