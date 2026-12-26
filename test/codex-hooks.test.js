@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import { spawnSync } from 'node:child_process';
@@ -313,7 +313,7 @@ test('a missing cache identity, broken cache or large result cannot grant a prom
 
 test('the CLI hook and installer never require Codex in a managed or disabled process', t => {
   const { env } = fixture(t);
-  const file = fileURLToPath(new URL('../skills/codex/quota.mjs', import.meta.url));
+  const file = fileURLToPath(new URL('../skills/codex/run.cjs', import.meta.url));
   for (const flags of [{ SOFT_LANDING_INTERNAL: '1' }, { SOFT_LANDING_CODEX: 'off' }]) {
     const result = spawnSync(process.execPath, [file, prompt], {
       env: { ...env, ...flags, CODEX_BIN: 'absent', SystemRoot: process.env.SystemRoot || '' },
@@ -324,6 +324,37 @@ test('the CLI hook and installer never require Codex in a managed or disabled pr
     assert.deepEqual(JSON.parse(result.stdout), {});
   }
   assert.deepEqual(readdirSync(env.CODEX_HOME), []);
+});
+
+test('native shell commands work with spaces, Unicode and punctuation in a plugin path', t => {
+  const { env, home } = fixture(t);
+  const root = join(home, "Alex's $work & 東京 #1");
+  cpSync(new URL('../skills/', import.meta.url), root, { recursive: true });
+  const { hooks } = JSON.parse(readFileSync(join(root, 'codex/hooks.json')));
+  const windows = process.platform === 'win32';
+  const system = windows ? join(process.env.SystemRoot, 'System32') : '/usr/bin';
+  const runtime = {
+    ...env, PLUGIN_ROOT: root, CODEX_BIN: 'absent', PATH: dirname(process.execPath) + delimiter + system,
+    SystemRoot: process.env.SystemRoot || '', PATHEXT: '.EXE', TEMP: home, TMP: home,
+  };
+  writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
+  for (const event of [prompt, tool]) {
+    const [{ command, commandWindows }] = hooks[event][0].hooks;
+    const cases = windows ? [
+      [join(system, 'WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', commandWindows]],
+      [join(system, 'cmd.exe'), ['/d', '/c', commandWindows]],
+    ] : [['/bin/sh', ['-c', command]], ['/bin/sh', ['-c', commandWindows]]];
+    for (const [shell, args] of cases) {
+      const result = spawnSync(shell, args, {
+        cwd: home, env: runtime, input: payload(event), encoding: 'utf8', windowsHide: true,
+        windowsVerbatimArguments: shell.endsWith('cmd.exe'), timeout: 10000,
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stderr, '');
+      assert.deepEqual(JSON.parse(result.stdout), {});
+    }
+  }
 });
 
 test('the native quota read omits reset details and preserves an overlapping critical update', async () => {

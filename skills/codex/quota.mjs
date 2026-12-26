@@ -1,6 +1,4 @@
 import { hash } from 'node:crypto';
-import { realpathSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 import { pluginSettings } from '../soft-landing/app/src/config.js';
 import { percentage } from '../soft-landing/app/src/limits.js';
 import { assess, checkProfile } from '../soft-landing/app/src/plugin-quota.js';
@@ -99,9 +97,4 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
     }
     return notice(event, result.level, result.window);
   } finally { cache.release?.(); }
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
-  const result = await quotaHook(process.argv[2]).catch(() => failure);
-  process.stdout.write(JSON.stringify(result));
 }

@@ -1,10 +1,28 @@
 {
   "hooks": {
     "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "command": "node \"${PLUGIN_ROOT}/codex/quota.mjs\" UserPromptSubmit", "timeout": 9 }] }
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$PLUGIN_ROOT/codex/run.cjs\" UserPromptSubmit",
+            "commandWindows": "node -e \"require(process.env.PLUGIN_ROOT + '/codex/run.cjs')\" UserPromptSubmit",
+            "timeout": 9
+          }
+        ]
+      }
     ],
     "PostToolUse": [
-      { "hooks": [{ "type": "command", "command": "node \"${PLUGIN_ROOT}/codex/quota.mjs\" PostToolUse", "timeout": 9 }] }
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$PLUGIN_ROOT/codex/run.cjs\" PostToolUse",
+            "commandWindows": "node -e \"require(process.env.PLUGIN_ROOT + '/codex/run.cjs')\" PostToolUse",
+            "timeout": 9
+          }
+        ]
+      }
     ]
   }
 }
