@@ -1546,6 +1546,60 @@ test('a failed completion journal leaves the tool unconfirmed, even if saving st
   assert.equal(store.state.toolActivitySinceCheckpoint, true);
 });
 
+test('a beta 1 disconnect without a turn ID survives upgrade and a quota hold', async t => {
+  for (const previous of [undefined, 'old']) {
+    const { cwd, store } = statusWorkspace(t);
+    const rpc = new FakeRpc();
+    const c = reopen(t, { cwd, store, config: validateConfig() }, rpc);
+    // Beta 1 replaced the monitor on every save. After a rollback it could
+    // leave a newer version's checkpoint flag on the preceding turn.
+    store.save({ ...c.state, status: 'needs-attention', error: 'App-server disconnected',
+      threadId: 'thread', lastTurnId: previous, lastTurnCheckpointSaved: previous ? true : undefined,
+      monitor: { sent: {}, expected: {} } });
+    rpc.used = 96;
+    await assert.rejects(c.prepare({ resume: true }), /No safe start/);
+    assert.equal(store.load().startPending, true);
+    assert.equal(store.load().lastTurnCheckpointSaved, undefined);
+    await c.close();
+    const next = new FakeRpc();
+    const resumed = reopen(t, c, next);
+    const history = holdRequest(next, 'thread/resume');
+    const turns = previous ? [{ id: previous, items: [{ type: 'fileChange', id: 'old-edit' }] }] : [];
+    turns.push({ id: 'lost', status: 'interrupted', items: [{ id: 'receipt', type: 'commandExecution', command: 'request review' }] });
+    history.reply({ thread: { id: 'thread', status: { type: 'idle' }, turns } });
+    await resumed.prepare({ resume: true });
+    const { tools } = store.load();
+    assert.deepEqual(Object.keys(tools), ['receipt']);
+    assert.equal(tools.receipt.status, 'outcome-unknown');
+    assert.equal(tools.receipt.recoveredFromTurn, 'lost');
+  }
+});
+
+test('a beta 1 interruption remains visible until history includes its actions', async t => {
+  for (const status of ['interrupted', 'failed']) {
+    const { cwd, store } = statusWorkspace(t);
+    const rpc = new FakeRpc();
+    const c = reopen(t, { cwd, store, config: validateConfig() }, rpc);
+    store.save({ ...c.state, status, threadId: 'thread', lastTurnId: 'old', monitor: { sent: {}, expected: {} } });
+    const old = { id: 'old', status, itemsView: 'notLoaded', items: [] };
+    const history = holdRequest(rpc, 'thread/resume');
+    history.reply({ thread: { id: 'thread', status: { type: 'idle' }, turns: [old] } });
+    await c.prepare({ resume: true });
+    assert.deepEqual(store.load().incompleteTurnIds, ['old']);
+    const running = c.run(); await settle();
+    complete(rpc);
+    await running;
+    await c.close();
+    const next = new FakeRpc();
+    const resumed = reopen(t, c, next);
+    const full = { ...old, itemsView: 'full', items: [{ type: 'commandExecution', id: 'action' }] };
+    holdRequest(next, 'thread/resume').reply({ thread: { id: 'thread', status: { type: 'idle' }, turns: [full, { id: 'turn', items: [] }] } });
+    await resumed.prepare({ resume: true });
+    assert.equal(store.load().historyIncomplete, undefined);
+    assert.equal(store.load().tools.action.recoveredFromTurn, 'old');
+  }
+});
+
 test('a continuation checks missing history actions without importing unrelated turns or raw output', async t => {
   const { c, rpc, store, events } = create();
   t.after(() => c.close());

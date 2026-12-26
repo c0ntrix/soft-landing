@@ -286,6 +286,23 @@ test('a beta 1 quota block uses its saved handoff only for the matching window',
   assert.deepEqual(contents(), saved);
 });
 
+test('a beta 1 save cannot carry a previous beta 2 checkpoint approval past a later command', t => {
+  const { cwd, status, contents } = workspace(t);
+  const store = new RunStore(cwd, 'older');
+  store.save({
+    cwd, status: 'turn-completed', monitor: { sent: {}, expected: {} },
+    checkpoint: { at: '2026-12-20T08:30:00Z' }, lastTurnCheckpointSaved: true,
+    updatedAt: '2026-12-20T08:31:00Z', toolActivitySinceCheckpoint: false,
+    tools: { save: { status: 'completed', at: '2026-12-21T11:00:00Z' } },
+  });
+  const before = contents();
+  const result = JSON.parse(status('--run', store.id).stdout);
+  assert.match(result.checkpointWarning, /Tools ran after this checkpoint/);
+  assert.equal(result.updatedAt, undefined);
+  assert.equal(store.load().lastTurnCheckpointSaved, undefined);
+  assert.deepEqual(contents(), before);
+});
+
 test('tool activity after an otherwise valid checkpoint is visible in both status views', t => {
   const { cwd, status } = workspace(t);
   const store = new RunStore(cwd);

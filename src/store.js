@@ -5,6 +5,7 @@ import {
 import { resolve, relative, isAbsolute, join, dirname, sep } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { readLegacyState } from './recovery.js';
 
 // A workspace itself may be an alias. Controller-owned paths below it must
 // stay local, including when a link appears after the initial load.
@@ -263,7 +264,7 @@ export class RunStore {
     if (invalidText || invalidWarnings || invalidTools || invalidHistory || invalidCheckpoint) {
       throw new Error(`Invalid saved state for run ${this.id}. ${recovery}`);
     }
-    return state;
+    return readLegacyState(state);
   }
   save(state) {
     if (state.id !== undefined && state.id !== this.id) throw new Error(`Saved task does not match run ${this.id}.`);

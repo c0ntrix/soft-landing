@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { AppServer } from './rpc.js';
 import { journalItem } from './journal.js';
 import { LimitMonitor } from './limits.js';
-import { beginTurn, checkResumeThread, confirmTurn, continuationPrompt, observeTool, queueGuidance, recoverActions } from './recovery.js';
+import { beginTurn, checkResumeThread, confirmTurn, continuationPrompt, observeTool, prepareHistory, queueGuidance, recoverActions } from './recovery.js';
 import { assertSameHome, checkedOwner, mismatchedSetting, sameWorkspace } from './profile.js';
 import { RunStore, snapshot } from './store.js';
 import { parseAgentMessage } from './checkpoints.js';
@@ -190,8 +190,7 @@ export class Controller extends EventEmitter {
       // Future checkpoints must use the selected folder even if an old link moves.
       this.state.cwd = this.cwd;
       checkResumeThread(this.state);
-      // Older versions only recorded the status before sending turn/start.
-      if (this.state.status === 'starting' && !this.state.turnId) this.state.startPending = true;
+      prepareHistory(this.state);
       this.state.config = storedConfig(this.config);
       queueGuidance(this.state, resumePrompt);
       // A manual pause belongs to the old turn, never to its continuation.
@@ -199,12 +198,6 @@ export class Controller extends EventEmitter {
       this.state.warnings ||= [];
       this.state.tools ||= {};
       this.monitor = new LimitMonitor(this.config, this.state.monitor);
-      if (this.state.turnId || this.state.startPending) this.state.historyIncomplete = true;
-      if (this.state.turnId) {
-        this.state.lastTurnId = this.state.turnId;
-        this.state.incompleteTurnIds = [...new Set([...(this.state.incompleteTurnIds || []), this.state.turnId])];
-      }
-      this.state.turnId = null;
     } else {
       this.state.goal = goal;
       this.store.checkpoint({ source: 'controller-initial', goal, completed: [], files: [], tests: [], open: [goal], uncertain: [], nextStep: 'Inspect workspace and begin the task.' }, this.state);

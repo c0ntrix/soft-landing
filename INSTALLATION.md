@@ -69,8 +69,9 @@ You can also open a new Codex chat and ask
 3. Extract the new download into an empty folder and run its installer.
    Check the version at the top of the menu. Choose **4** to review an old task
    before discarding the backup.
-4. Keep tasks that use weekday settings on beta 2 or later. Beta 1 cannot
-   read those settings.
+4. Once you resume a task in beta 2, keep using beta 2 or later for that
+   task. Beta 1 can miss pending instructions and recovery warnings.
+   It also cannot read weekday settings.
 
 | What | Default location |
 | --- | --- |

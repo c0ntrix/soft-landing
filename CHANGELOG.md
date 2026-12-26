@@ -19,7 +19,8 @@
   New projects get a private Git ignore rule inside `.soft-landing/`.
 
 See the [update steps](INSTALLATION.md#update) and [CLI guide](docs/CLI.md).
-Beta 1 cannot read the optional weekday settings.
+Keep upgraded tasks on beta 2 or later. Beta 1 can skip pending instructions
+and recovery warnings, and cannot read weekday settings.
 
 ## 0.2.0-beta.1
 

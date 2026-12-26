@@ -12,6 +12,38 @@ export function checkResumeThread(state) {
   if (!state.goal?.trim()) throw new Error('The saved task has no objective. Inspect its checkpoint before starting a new run.');
 }
 
+// Beta 1 replaced the monitor on every save, even after a rollback. It
+// never wrote the ordinary usage flag or maintained the newer timestamps
+// and checkpoint flags. Interpret those records the same way in every view.
+export function readLegacyState(state) {
+  if (!state.monitor?.sent || state.monitor.ordinaryUsageBlocked !== undefined) return state;
+  delete state.updatedAt;
+  delete state.lastTurnCheckpointSaved;
+  const checkpoint = Date.parse(state.checkpoint?.at);
+  if (Object.values(state.tools || {}).some(tool => Date.parse(tool.at) > checkpoint)) {
+    state.toolActivitySinceCheckpoint = true;
+  }
+  if (state.threadId && !state.turnId) {
+    // A disconnect could replace "starting" before any turn ID arrived.
+    if (state.status === 'needs-attention' && state.error) {
+      state.startPending = true;
+      state.startAfterTurnId = state.lastTurnId;
+      state.historyIncomplete = true;
+    } else if (['interrupted', 'failed'].includes(state.status)) state.historyIncomplete = true;
+  }
+  return state;
+}
+
+export function prepareHistory(state) {
+  if (state.status === 'starting' && !state.turnId) state.startPending = true;
+  if (state.turnId || state.startPending) state.historyIncomplete = true;
+  if (state.turnId) {
+    state.lastTurnId = state.turnId;
+    state.incompleteTurnIds = [...new Set([...(state.incompleteTurnIds || []), state.turnId])];
+  }
+  state.turnId = null;
+}
+
 const separator = '\n\n';
 const append = (previous, text) => previous ? previous + separator + text : text;
 
