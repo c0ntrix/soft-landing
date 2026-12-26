@@ -38,10 +38,11 @@ async function selectRun(t, prepare, canResume, answer = 'n', drive = offlineMen
   return result;
 }
 
-async function offlineMenu(root, cwd, steps, columns) {
+async function offlineMenu(root, cwd, steps, columns, rows) {
   const guard = join(root, 'guard.cjs');
   writeFileSync(guard, `
     process.stdout.columns = ${columns};
+    if (${rows}) Object.assign(process.stdout, { rows: ${rows}, isTTY: true });
     const fs = require('node:fs');
     const child = require('node:child_process');
     child.spawn = child.spawnSync = () => {
@@ -268,6 +269,23 @@ test('portable reviews stay visible and offer the agent only in the original pro
     assert.equal(stdout.includes('Offline review only.'), moved);
     assert.doesNotMatch(stdout, /Resume this task\?/);
   }
+});
+
+test('A small terminal keeps the empty-project instructions visible above the returning menu', async t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'soft landing empty '));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const { stdout, stderr } = await offlineMenu(cwd, cwd, [
+    ['Choose: ', '4'], ['Project folder', cwd],
+  ], 40, 18);
+  assert.equal(stderr, '');
+  const [first, returned] = stdout.split('Choose: ');
+  assert.match(first, /\n\n  3  Start/);
+  const choices = text => text.match(/^  \d  .+$/gm);
+  assert.deepEqual(choices(returned), choices(first));
+  assert.match(returned, /No tasks in this project yet\. Choose 3/);
+  const result = returned.slice(returned.indexOf('No tasks')) + 'Choose: ';
+  const rows = result.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 40)), 0);
+  assert.ok(rows <= 18, result);
 });
 
 test('Desktop history fits long status labels and wide goals to narrow windows', async t => {

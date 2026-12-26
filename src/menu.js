@@ -281,10 +281,12 @@ const options = [
   ...(process.platform !== 'win32' ? ['8  Run Claude Code with quota monitoring (preview)'] : []),
   '', '0  Exit',
 ];
-const menu = options.map(line => line && '  ' + highlight(line[0], ['bold', 'cyan']) + line.slice(1)).join('\n');
+const menu = options.map(line => line && '  ' + highlight(line[0], ['bold', 'cyan']) + line.slice(1));
 console.log(`\n  ${highlight('SOFT LANDING')}   ${version}\n  Start a Codex task or connect another coding agent.`);
-while (true) {
-  console.log('\n' + menu + '\n');
+for (let first = true; ; first = false) {
+  // Keep the last result or session ID visible when menu lines wrap or space is short.
+  const compact = !first && stdout.isTTY && (stdout.rows < 24 || options.some(line => line.length + 2 > stdout.columns));
+  console.log(compact ? menu.filter(Boolean).join('\n') : '\n' + menu.join('\n') + '\n');
   const choice = await ask('  Choose: ');
   if (choice === null || choice === '0') { process.exitCode = 0; break; }
   process.exitCode = 0;
