@@ -22,9 +22,11 @@ with `node "<skill>/app/src/cli.js"` (Node.js 22+). In a desktop ZIP or
 installation, use the bundled `app/runtime/node` or `app/runtime/node.exe`
 instead of system Node. Use absolute paths and pass `--cwd DIR` if needed.
 
-For a Soft Landing demo, run `demo` on its own. It uses a temporary
-project and a simulated pause. Show what changed and which version the
-receipt covers. Leave the user's project alone.
+For a Soft Landing demo, run `demo` on its own. Start your reply with
+“Offline simulation”. The command uses a temporary project and simulated
+quota readings. In a real chat, the plugin asks the agent to save and a
+save can fail. Say what changed and which version the receipt covers.
+Leave the user's project alone.
 
 ## Save my place
 

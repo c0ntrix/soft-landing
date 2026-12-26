@@ -421,7 +421,8 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
     if (values.cwd) throw new Error('Use demo on its own. It creates a temporary project.');
     const { offlineExample } = await import('./demo.js');
     const { warning, pause, preview, result } = offlineExample();
-    return console.log(['Soft Landing · Offline demo', `Simulated warning · ${warning}% quota left · Saved progress`,
+    return console.log(['Soft Landing · Offline simulation · No account data used',
+      `Simulated warning · ${warning}% quota left · Agent saved progress`,
       `Simulated pause · ${pause}% quota left · No reply from the review service`, '', preview, '', result].join('\n'));
   }
   if (command === 'doctor') {
