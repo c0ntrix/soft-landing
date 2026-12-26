@@ -10,6 +10,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,6 +22,18 @@ def run(args, expected=0, stderr=subprocess.PIPE, **kwargs):
     if result.returncode != expected:
         raise AssertionError(f'{args}: exit {result.returncode}\n{result.stdout}\n{result.stderr}')
     return result.stdout
+
+def move_used_installation(installed, backup):
+    # Windows can briefly keep a handle to the bundled executable after
+    # the last test exits. Retry only the move, never the installer.
+    deadline = time.monotonic() + 3
+    while True:
+        try:
+            return installed.rename(backup)
+        except PermissionError as error:
+            if getattr(error, 'winerror', None) not in (5, 32, 33) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.1)
 
 def verify_source_rebuild(base):
     # Keep this source-only regression offline and out of release artifacts.
@@ -276,7 +289,7 @@ def verify(target, codex_check=False):
             pins.write_bytes(original)
         # The documented manual update preserves the backup and unrelated desktop files.
         backup = base / 'previous installation'
-        installed.rename(backup)
+        move_used_installation(installed, backup)
         launcher.write_text('user shortcut')
         update_env = dict(env, CODEX_HOME=str(base / 'unused'))
         if os.name == 'nt':
