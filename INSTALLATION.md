@@ -93,7 +93,8 @@ Choose the task by its description. No run ID needs to be copied in the menu.
 - Installed skill: `~/.codex/skills/soft-landing`, under your user profile on Windows.
   An existing `CODEX_HOME` is respected.
 - Desktop launcher: `Soft Landing.lnk` on Windows; `Soft Landing.command` on Mac.
-- Project records: `<project>/.soft-landing/`. Add it to the project's `.gitignore`.
+- Project records: `<project>/.soft-landing/`. New runs add an ignore rule inside
+  that directory. Check for [already tracked files](SECURITY.md) before publishing.
 - No background service, administrator install, PATH change or separate sign-in.
   The Windows launcher uses a process-local PowerShell execution-policy override.
 - After installation you may delete the extracted download folder.

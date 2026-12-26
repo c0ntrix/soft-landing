@@ -5,8 +5,12 @@ edit its selected project in the configured sandbox and uses your existing allow
 
 - Codex handles authentication; the controller does not parse login-token files.
 - Model API-key environment variables are removed from its app-server subprocess.
-- Checkpoints/prompts/tool results may contain private project text. Keep the
-  project's `.soft-landing/` folder out of Git and public uploads.
+- Checkpoints, prompts and tool output can contain private project text.
+  At startup the controller creates `.soft-landing/.gitignore` with a `*`
+  rule if that file is absent. Existing rules and the project's root
+  `.gitignore` are left alone. Check `git ls-files -- .soft-landing`
+  before publishing. Ignore rules cannot protect files already tracked,
+  force-added files, or uploads made outside Git.
 - No controller telemetry, hosted backend or automatic updater. Codex still
   communicates with OpenAI normally.
 - Installers copy a skill/runtime and add a launcher. No administrator rights or

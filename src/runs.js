@@ -1,10 +1,9 @@
 import { existsSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { RunStore } from './store.js';
+import { RunStore, runsRoot } from './store.js';
 import { formatFiveHourPolicy } from './limits.js';
 
 export function listRuns(cwd) {
-  const root = join(cwd, '.soft-landing', 'runs');
+  const root = runsRoot(cwd);
   if (!existsSync(root)) return [];
   return readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory() && !e.isSymbolicLink()).map(entry => {
     try { return new RunStore(cwd, entry.name).load(); }
@@ -80,6 +79,9 @@ export function formatRunSummary(state, checkpointWarning) {
   const lines = [
     `Run: ${state.id || missing}`,
     `Status: ${state.status || missing}`,
+    ...(['creating-thread', 'starting', 'running'].includes(state.status) ? [
+      'This run was in progress at its last save. Check the Codex thread and verify the controller and app-server have stopped before unlocking or resuming.',
+    ] : []),
     ...(state.status === 'waiting-for-budget' ? quotaBlockSummary(state) : []),
     `Goal: ${state.goal || checkpoint?.goal || missing}`,
     `Checkpoint: ${state.checkpointFile || checkpoint?.at || missing}${initial}`,

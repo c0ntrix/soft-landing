@@ -1,44 +1,106 @@
-import { existsSync, mkdirSync, writeFileSync, readFileSync, renameSync, openSync, closeSync, fsyncSync, appendFileSync, unlinkSync, statSync, lstatSync, realpathSync, constants } from 'node:fs';
-import { resolve, relative, isAbsolute, join, dirname } from 'node:path';
+import {
+  mkdirSync, writeFileSync, readFileSync, renameSync, linkSync, copyFileSync, openSync, closeSync,
+  fsyncSync, appendFileSync, unlinkSync, statSync, lstatSync, realpathSync, constants,
+} from 'node:fs';
+import { resolve, relative, isAbsolute, join, dirname, sep } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
-export function atomicJson(file, value) {
-  mkdirSync(resolve(file, '..'), { recursive: true });
+// A workspace itself may be an alias. Controller-owned paths below it must
+// stay local, including when a link appears after the initial load.
+function directory(path) {
+  const info = lstatSync(path, { throwIfNoEntry: false });
+  if (info && !info.isDirectory()) throw new Error(`Expected a local directory at ${path}`);
+  return path;
+}
+function storageRoot(cwd) { return directory(join(cwd, '.soft-landing')); }
+export function runsRoot(cwd) { return directory(join(storageRoot(cwd), 'runs')); }
+
+const readFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+function readJson(file) {
+  if (!lstatSync(file).isFile()) throw new Error(`Expected a regular file at ${file}`);
+  return JSON.parse(readFileSync(file, { encoding: 'utf8', flag: readFlags }));
+}
+
+function publishExclusive(temp, file) {
+  // Link a complete record in one step where possible. Removable volumes
+  // without hard links still need exclusive creation, never replacement.
+  try { linkSync(temp, file); }
+  catch (error) {
+    if (!['ENOTSUP', 'ENOSYS', 'EPERM', 'EINVAL'].includes(error.code)) throw error;
+    copyFileSync(temp, file, constants.COPYFILE_EXCL);
+  }
+}
+
+function atomicWrite(file, text, exclusive = false) {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${randomUUID()}.tmp`;
-  const fd = openSync(temp, 'wx');
-  try { writeFileSync(fd, JSON.stringify(value, null, 2) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }
-  renameSync(temp, file);
+  const fd = openSync(temp, 'wx', 0o600);
+  let renamed = false;
+  try {
+    try { writeFileSync(fd, text); fsyncSync(fd); }
+    finally { closeSync(fd); }
+    if (exclusive) publishExclusive(temp, file);
+    else { renameSync(temp, file); renamed = true; }
+  } finally { if (!renamed) unlinkSync(temp); }
+}
+export function atomicJson(file, value, exclusive = false) {
+  atomicWrite(file, JSON.stringify(value, null, 2) + '\n', exclusive);
 }
 export function alive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
 }
+function readLock(file) {
+  let lock;
+  try { lock = readJson(file); }
+  catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+  if (!lock || !Object.hasOwn(lock, 'pid') || [lock.pid, lock.childPid].some(pid => pid != null && (!Number.isInteger(pid) || pid <= 0))) {
+    throw new Error('Cannot verify controller.lock. Check that the controller and app-server stopped before removing the damaged lock manually.');
+  }
+  return lock;
+}
 export function acquireLock(cwd) {
-  const root = join(cwd, '.soft-landing'); mkdirSync(root, { recursive: true });
+  const root = storageRoot(cwd);
   const file = join(root, 'controller.lock');
-  let fd;
-  try { fd = openSync(file, 'wx'); } catch (e) {
+  const owner = { pid: process.pid, token: randomUUID() };
+  try { atomicJson(file, { ...owner, childPid: null }, true); } catch (e) {
     if (e.code === 'EEXIST') throw new Error('Workspace locked. Inspect status; use unlock only after the previous controller and its app-server have stopped.');
     throw e;
   }
-  const token = randomUUID();
-  const update = childPid => { writeFileSync(file, JSON.stringify({ pid: process.pid, childPid, token })); };
-  closeSync(fd); update(null);
-  return { update, release() { const current = JSON.parse(readFileSync(file, 'utf8')); if (current.token === token) unlinkSync(file); } };
+  const owned = () => {
+    try { return readLock(join(storageRoot(cwd), 'controller.lock')).token === owner.token; }
+    catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  };
+  const release = () => { if (owned()) unlinkSync(file); };
+  // Keep new private records out of a routine git add. Never edit project
+  // ignore rules or overwrite a user's existing controller-specific rules.
+  try { atomicWrite(join(root, '.gitignore'), '*\n', true); }
+  catch (error) {
+    if (error.code !== 'EEXIST') { release(); throw error; }
+  }
+  return {
+    update(childPid) {
+      if (!owned()) throw new Error('Workspace lock ownership changed.');
+      atomicJson(file, { ...owner, childPid });
+    },
+    release,
+  };
 }
 export function unlock(cwd) {
-  const file = join(cwd, '.soft-landing/controller.lock');
-  const lock = JSON.parse(readFileSync(file, 'utf8'));
+  const file = join(storageRoot(cwd), 'controller.lock');
+  const lock = readLock(file);
   if (alive(lock.pid) || alive(lock.childPid)) throw new Error('Controller or app-server PID is still alive; unlock refused.');
+  if (readLock(file).token !== lock.token) throw new Error('Workspace lock ownership changed.');
   unlinkSync(file);
 }
 const maxCheckpointFiles = 200;
 const maxCheckpointFileBytes = 5 * 1024 * 1024;
+const maxGitStatusBytes = 16 * 1024;
 
 function outsideWorkspace(cwd, path) {
   const rel = relative(cwd, path);
-  return rel.startsWith('..') || isAbsolute(rel);
+  return rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel);
 }
 
 function fileFingerprint(cwd, path) {
@@ -48,7 +110,7 @@ function fileFingerprint(cwd, path) {
     if (outsideWorkspace(cwd, actualPath)) return 'symlink outside workspace; inspect manually';
     const stat = statSync(actualPath);
     if (!stat.isFile() || stat.size > maxCheckpointFileBytes) return 'directory or >5 MB; inspect manually';
-    const file = readFileSync(actualPath, { flag: constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK });
+    const file = readFileSync(actualPath, { flag: readFlags });
     if (file.length > maxCheckpointFileBytes) return 'directory or >5 MB; inspect manually';
     return { sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length };
   } catch (error) {
@@ -73,6 +135,7 @@ function missingInsideWorkspace(cwd, path) {
 
 export function compareCheckpointFiles(cwd, checkpoint) {
   if (!Array.isArray(checkpoint?.files)) return null;
+  cwd = realpathSync(cwd);
   const saved = checkpoint.actualState?.files;
   return checkpoint.files.map((file, index) => {
     const label = JSON.stringify(file);
@@ -92,57 +155,95 @@ export function compareCheckpointFiles(cwd, checkpoint) {
   });
 }
 
+function gitStatus(cwd) {
+  // Both the previous and current observations travel in the resume prompt.
+  const git = spawnSync('git', [
+    '--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=normal', '--', '.', ':(exclude).soft-landing/',
+  ], { cwd, windowsHide: true, timeout: 10000, maxBuffer: maxGitStatusBytes });
+  if (git.error?.code === 'ENOBUFS') {
+    const text = git.stdout?.subarray(0, maxGitStatusBytes).toString() || '';
+    return text.slice(0, text.lastIndexOf('\n') + 1) + '[Git status truncated. Inspect the full git status before continuing.]';
+  }
+  return git.status === 0 ? git.stdout.toString() : 'unavailable (not a Git worktree or git failed)';
+}
+
 export function snapshot(cwd, files = []) {
   // macOS /var and user-selected symlink paths may alias the real workspace.
   // Compare canonical roots so an in-project file is not rejected as outside.
   cwd = realpathSync(cwd);
-  const result = { at: new Date().toISOString(), git: null, files: {} };
-  const git = spawnSync('git', ['status', '--porcelain=v1', '--untracked-files=normal'], { cwd, encoding: 'utf8', windowsHide: true, timeout: 10000, maxBuffer: 1024 * 1024 });
-  result.git = git.status === 0 ? git.stdout : 'unavailable (not a Git worktree or git failed)';
+  const result = { at: new Date().toISOString(), git: gitStatus(cwd) };
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8', windowsHide: true, timeout: 10000 });
   result.head = head.status === 0 ? head.stdout.trim() : null;
-  for (const file of files.slice(0, maxCheckpointFiles)) {
-    result.files[file] = fileFingerprint(cwd, resolve(cwd, file));
-  }
+  result.files = Object.fromEntries(files.slice(0, maxCheckpointFiles).map(file =>
+    [file, fileFingerprint(cwd, resolve(cwd, file))]));
   return result;
 }
-export function parseCheckpoints(text) {
+export function parseCheckpoints(text, onInvalid = error => { throw error; }) {
   const found = [];
-  for (const match of text.matchAll(/<soft-landing-checkpoint>\s*([\s\S]*?)\s*<\/soft-landing-checkpoint>/g)) {
-    const value = JSON.parse(match[1]);
-    for (const key of ['goal', 'nextStep']) if (typeof value[key] !== 'string' || !value[key].trim()) throw new Error(`Checkpoint missing ${key}`);
-    for (const key of ['completed', 'files', 'tests', 'open', 'uncertain']) if (!Array.isArray(value[key]) || value[key].some(x => typeof x !== 'string')) throw new Error(`Checkpoint requires string array ${key}`);
-    found.push(value);
+  if (typeof text !== 'string') { onInvalid(new Error('Checkpoint message must be text')); return found; }
+  for (const block of text.split('<soft-landing-checkpoint>').slice(1)) {
+    try {
+      const end = block.indexOf('</soft-landing-checkpoint>');
+      if (end < 0) throw new Error('Checkpoint missing closing tag');
+      const value = JSON.parse(block.slice(0, end));
+      for (const key of ['goal', 'nextStep']) if (typeof value?.[key] !== 'string' || !value[key].trim()) throw new Error(`Checkpoint missing ${key}`);
+      for (const key of ['completed', 'files', 'tests', 'open', 'uncertain']) if (!Array.isArray(value[key]) || value[key].some(x => typeof x !== 'string')) throw new Error(`Checkpoint requires string array ${key}`);
+      found.push(value);
+    } catch (error) { onInvalid(error); }
   }
   return found;
 }
 export class RunStore {
   constructor(cwd, id = randomUUID()) {
-    if (!/^[a-zA-Z0-9-]+$/.test(id)) throw new Error('Invalid run ID');
-    this.dir = join(cwd, '.soft-landing', 'runs', id);
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(id)) throw new Error('Invalid run ID');
+    this.cwd = cwd;
     this.id = id;
   }
+  get dir() { return directory(join(runsRoot(this.cwd), this.id)); }
   load() {
-    try { return JSON.parse(readFileSync(join(this.dir, 'state.json'), 'utf8')); }
+    const dir = this.dir;
+    const recovery = `Inspect checkpoint-*.json and events.jsonl in ${dir} before continuing.`;
+    let state;
+    try { state = readJson(join(dir, 'state.json')); }
     catch (error) {
+      if (error instanceof SyntaxError) throw new Error(`Invalid JSON in state.json for run ${this.id}. ${recovery}`);
       if (error.code !== 'ENOENT') throw error;
-      throw new Error(`No saved state for run ${this.id}. Use status without --run in this workspace to list saved tasks.`);
+      const help = lstatSync(dir, { throwIfNoEntry: false }) ? recovery : 'Use status without --run in this workspace to list saved tasks.';
+      throw new Error(`No saved state for run ${this.id}. ${help}`);
     }
+    if (state?.id !== this.id) throw new Error(`Saved task does not match run ${this.id}. ${recovery}`);
+    const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+    const invalidText = ['createdAt', 'goal', 'status', 'error', 'threadId'].some(key => state[key] != null && typeof state[key] !== 'string');
+    const invalidWarnings = ['warnings', 'pendingWarnings'].some(key => state[key] != null && (!Array.isArray(state[key]) || !state[key].every(record)));
+    const invalidTools = state.tools != null && (!record(state.tools) || !Object.values(state.tools).every(record));
+    const files = state.checkpoint?.files;
+    const invalidCheckpoint = (state.checkpoint != null && !record(state.checkpoint)) ||
+      (files != null && (!Array.isArray(files) || files.some(file => typeof file !== 'string')));
+    if (invalidText || invalidWarnings || invalidTools || invalidCheckpoint) {
+      throw new Error(`Invalid saved state for run ${this.id}. ${recovery}`);
+    }
+    return state;
   }
-  save(state) { atomicJson(join(this.dir, 'state.json'), state); }
+  save(state) {
+    if (state.id !== undefined && state.id !== this.id) throw new Error(`Saved task does not match run ${this.id}.`);
+    atomicJson(join(this.dir, 'state.json'), { ...state, id: this.id });
+  }
   event(type, data) {
-    mkdirSync(this.dir, { recursive: true });
-    const file = join(this.dir, 'events.jsonl');
-    const fd = openSync(file, 'a');
+    const dir = this.dir;
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = join(dir, 'events.jsonl');
+    const info = lstatSync(file, { throwIfNoEntry: false });
+    if (info && (!info.isFile() || info.nlink > 1)) throw new Error('Expected a local, unlinked events.jsonl file.');
+    const fd = openSync(file, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
     try { appendFileSync(fd, JSON.stringify({ at: new Date().toISOString(), type, data }) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }
   }
   checkpoint(value, state) {
-    const record = { at: new Date().toISOString(), ...value, actualState: snapshot(state.cwd, value.files) };
+    const record = { ...value, at: new Date().toISOString(), actualState: snapshot(state.cwd, value.files) };
     const name = `checkpoint-${Date.now()}-${randomUUID().slice(0, 8)}.json`;
     atomicJson(join(this.dir, name), record);
-    state.checkpoint = record;
-    state.checkpointFile = name;
-    this.save(state);
+    const update = { checkpoint: record, checkpointFile: name };
+    this.save({ ...state, ...update });
+    Object.assign(state, update);
     return record;
   }
 }

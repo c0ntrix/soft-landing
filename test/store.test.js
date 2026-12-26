@@ -1,11 +1,200 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, symlinkSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import fs, { mkdtempSync, mkdirSync, symlinkSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RunStore, acquireLock, unlock, atomicJson, snapshot, parseCheckpoints } from '../src/store.js';
+import { RunStore, acquireLock, unlock, atomicJson, snapshot, parseCheckpoints, compareCheckpointFiles } from '../src/store.js';
+import { listRuns } from '../src/runs.js';
 
 export const cp = { goal: 'test', completed: ['one'], files: ['file.txt'], tests: ['verified'], open: ['two'], uncertain: [], nextStep: 'two' };
+function workspace(t) {
+  const cwd = mkdtempSync(join(tmpdir(), 'landing-storage-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  return cwd;
+}
+
+function gitFixture(t, cwd) {
+  const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull };
+  const git = (...args) => spawnSync('git', args, { cwd, env, windowsHide: true, encoding: 'utf8', timeout: 10000 });
+  const init = git('init', '--quiet', '--template=');
+  if (init.error?.code === 'ENOENT') { t.skip('Git unavailable'); return; }
+  assert.equal(init.status, 0, init.stderr);
+  return git;
+}
+
+test('only lock acquisition seeds private ignore rules and never edits existing rules', t => {
+  const cwd = workspace(t);
+  const git = gitFixture(t, cwd);
+  if (!git) return;
+  const root = join(cwd, '.soft-landing');
+  const projectRules = join(cwd, '.gitignore');
+  const privateRules = join(root, '.gitignore');
+  writeFileSync(projectRules, 'other.tmp\n');
+  assert.deepEqual(listRuns(cwd), []);
+  assert.equal(existsSync(root), false);
+  const lock = acquireLock(cwd);
+  const store = new RunStore(cwd);
+  store.checkpoint(cp, { cwd });
+  store.event('test', { message: 'private' });
+  assert.equal(readFileSync(privateRules, 'utf8'), '*\n');
+  const add = git('add', '--dry-run', '.');
+  assert.equal(add.status, 0, add.stderr);
+  assert.match(add.stdout, /\.gitignore/);
+  assert.doesNotMatch(add.stdout, /\.soft-landing/);
+  lock.release();
+  writeFileSync(privateRules, 'custom rules\n');
+  acquireLock(cwd).release();
+  assert.equal(readFileSync(privateRules, 'utf8'), 'custom rules\n');
+  assert.equal(readFileSync(projectRules, 'utf8'), 'other.tmp\n');
+});
+
+test('large git snapshots end after a complete path and flag truncation for resume', t => {
+  const cwd = workspace(t);
+  if (!gitFixture(t, cwd)) return;
+  for (let i = 0; i < 200; i++) writeFileSync(join(cwd, `part-${i}-${'x'.repeat(84)}.txt`), '');
+  const { git } = snapshot(cwd);
+  assert.match(git, /^(\?\? part-\d+-x{84}\.txt\r?\n)+\[Git status truncated/);
+  assert.ok(Buffer.byteLength(git) < 17 * 1024);
+});
+
+test('lock setup cleans up after errors and stays exclusive on volumes without hard links', t => {
+  const cwd = workspace(t);
+  let denyRules = true;
+  const links = t.mock.method(fs, 'linkSync', (_, target) => {
+    const code = denyRules && target.endsWith('.gitignore') ? 'EIO' : 'ENOTSUP';
+    throw Object.assign(new Error(code), { code });
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => acquireLock(cwd), /EIO/);
+    assert.deepEqual(readdirSync(join(cwd, '.soft-landing')), []);
+    denyRules = false;
+    const lock = acquireLock(cwd);
+    assert.throws(() => acquireLock(cwd), /locked/);
+    lock.release();
+  } finally { links.mock.restore(); syncBuiltinESMExports(); }
+});
+
+test('a process exit during lock update leaves a complete owner record for manual unlock', t => {
+  const cwd = workspace(t);
+  const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { acquireLock } from ${JSON.stringify(new URL('../src/store.js', import.meta.url).href)};
+    const lock = acquireLock(process.cwd());
+    fs.writeFileSync = target => {
+      if (typeof target === 'number') fs.writeSync(target, '{"pid":');
+      else fs.truncateSync(target);
+      process.exit(17);
+    };
+    syncBuiltinESMExports();
+    lock.update(12345);
+  `], { cwd, encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  assert.equal(child.status, 17, child.stderr);
+  const saved = JSON.parse(readFileSync(join(cwd, '.soft-landing/controller.lock'), 'utf8'));
+  assert.equal(saved.pid, child.pid);
+  assert.equal(saved.childPid, null);
+  assert.throws(() => acquireLock(cwd), /locked/);
+  unlock(cwd);
+  acquireLock(cwd).release();
+});
+
+test('a previous owner cannot update or release a replacement lock', t => {
+  const cwd = workspace(t);
+  const previous = acquireLock(cwd);
+  rmSync(join(cwd, '.soft-landing/controller.lock'));
+  const current = acquireLock(cwd);
+  assert.throws(() => previous.update(process.pid), /ownership/);
+  previous.release();
+  assert.throws(() => acquireLock(cwd), /locked/);
+  current.release();
+  assert.deepEqual(readdirSync(join(cwd, '.soft-landing')), ['.gitignore']);
+});
+
+test('a damaged or live child lock is preserved for manual inspection', t => {
+  const cwd = workspace(t);
+  const file = join(cwd, '.soft-landing/controller.lock');
+  atomicJson(file, { pid: null, childPid: process.pid });
+  assert.throws(() => unlock(cwd), /alive/);
+  for (const damaged of ['', '{"pid":', '{"pid":"invalid"}']) {
+    writeFileSync(file, damaged);
+    assert.throws(() => unlock(cwd), /controller and app-server stopped/);
+    assert.equal(readFileSync(file, 'utf8'), damaged);
+  }
+});
+
+test('failed state publication leaves the committed checkpoint selected and cleans up temporary files', t => {
+  const cwd = workspace(t);
+  const store = new RunStore(cwd);
+  const state = { id: store.id, cwd };
+  store.checkpoint(cp, state);
+  const before = store.load();
+  state.unserializable = 1n;
+  assert.throws(() => store.checkpoint({ ...cp, nextStep: 'uncommitted step' }, state), /BigInt/);
+  assert.deepEqual(store.load(), before);
+  assert.equal(state.checkpointFile, before.checkpointFile);
+  assert.deepEqual(state.checkpoint, before.checkpoint);
+  assert.ok(readdirSync(store.dir).every(file => !file.endsWith('.tmp')));
+});
+
+test('invalid saved records stay isolated and cannot select another run', t => {
+  const cwd = workspace(t);
+  new RunStore(cwd, 'good').save({ id: 'good', goal: 'keep', status: 'paused', cwd: 'prior project path' });
+  const broken = new RunStore(cwd, 'broken');
+  mkdirSync(broken.dir);
+  assert.throws(() => broken.load(), /checkpoint-\*\.json and events\.jsonl/);
+  for (const value of [
+    null, {}, { id: 'good' }, { id: 'broken', goal: [] }, { id: 'broken', createdAt: 123 },
+    { id: 'broken', checkpoint: { files: [null] } }, { id: 'broken', warnings: [null] }, { id: 'broken', tools: [] },
+  ]) {
+    writeFileSync(join(broken.dir, 'state.json'), JSON.stringify(value));
+    assert.throws(() => broken.load(), /run broken.*checkpoint-\*\.json and events\.jsonl/);
+    const tasks = listRuns(cwd);
+    assert.deepEqual(tasks.map(task => task.id).sort(), ['broken', 'good']);
+    assert.equal(tasks.find(task => task.id === 'broken').status, 'unreadable');
+    assert.equal(tasks.find(task => task.id === 'good').goal, 'keep');
+  }
+});
+
+test('controller paths refuse directory links even after the store has been opened', t => {
+  const cwd = workspace(t);
+  const outside = workspace(t);
+  const store = new RunStore(cwd, 'saved');
+  store.save({ id: store.id, status: 'paused' });
+  const root = join(cwd, '.soft-landing');
+  rmSync(root, { recursive: true });
+  symlinkSync(outside, root, process.platform === 'win32' ? 'junction' : 'dir');
+  for (const operation of [() => listRuns(cwd), () => store.load(), () => store.save({}), () => store.event('test', {}), () => acquireLock(cwd)]) {
+    assert.throws(operation, /local directory/);
+  }
+  assert.deepEqual(readdirSync(outside), []);
+});
+
+test('new run files and controller directories are private on POSIX', { skip: process.platform === 'win32' }, t => {
+  const cwd = workspace(t);
+  const store = new RunStore(cwd);
+  const state = { cwd };
+  const lock = acquireLock(cwd);
+  store.checkpoint(cp, state);
+  store.event('sentinel', {});
+  const root = join(cwd, '.soft-landing');
+  for (const path of [root, join(root, 'controller.lock'), store.dir, ...readdirSync(store.dir).map(name => join(store.dir, name))]) {
+    assert.equal(statSync(path).mode & 0o077, 0, path);
+  }
+  lock.release();
+});
+
+test('independent checkpoint blocks preserve valid progress on either side of a malformed block', () => {
+  const block = value => `<soft-landing-checkpoint>${JSON.stringify(value)}</soft-landing-checkpoint>`;
+  const next = { ...cp, nextStep: 'verified' };
+  const errors = [];
+  const text = block(cp) + block({}) + '<soft-landing-checkpoint>unfinished' + block(next);
+  assert.deepEqual(parseCheckpoints(text, error => errors.push(error)), [cp, next]);
+  assert.equal(errors.length, 2);
+});
+
 test('atomic state survives reopen, immutable checkpoints and file change inspection', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'landing-store-'));
   try {
@@ -48,8 +237,16 @@ test('workspace aliases preserve file hashes while links escaping the workspace 
     const type = process.platform === 'win32' ? 'junction' : 'dir';
     symlinkSync(workspace, alias, type);
     symlinkSync(outside, join(workspace, 'external'), type);
-    const result = snapshot(alias, ['inside.txt', 'external/private.txt']);
+    const files = ['inside.txt', 'external/private.txt', '__proto__', '..config'];
+    writeFileSync(join(workspace, '__proto__'), 'ordinary filename');
+    writeFileSync(join(workspace, '..config'), 'local configuration');
+    const result = snapshot(alias, files);
     assert.match(result.files['inside.txt'].sha256, /^[a-f0-9]{64}$/);
     assert.equal(result.files['external/private.txt'], 'symlink outside workspace; inspect manually');
+    const saved = JSON.parse(JSON.stringify({ files, actualState: result }));
+    assert.deepEqual(compareCheckpointFiles(alias, saved), [
+      'unchanged "inside.txt"', 'unchecked "external/private.txt" (no saved fingerprint)',
+      'unchanged "__proto__"', 'unchanged "..config"',
+    ]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

@@ -130,6 +130,17 @@ test('CLI summary distinguishes an initial checkpoint from confirmed progress', 
   assert.deepEqual(contents(), before);
 });
 
+test('an in-progress status is a saved observation and prompts manual checks before unlocking', t => {
+  const { cwd, status, contents } = workspace(t);
+  const store = new RunStore(cwd, 'interrupted');
+  store.save({ id: store.id, cwd, status: 'running', threadId: 'old-thread' });
+  const before = contents();
+  const summary = status('--run', store.id, '--summary');
+  assert.equal(summary.status, 0, summary.stderr);
+  assert.match(summary.stdout, /in progress at its last save.*controller and app-server.*before unlocking or resuming/);
+  assert.deepEqual(contents(), before);
+});
+
 test('CLI summary requires a valid saved run without creating state', t => {
   const { status, contents } = workspace(t);
   const before = contents();
