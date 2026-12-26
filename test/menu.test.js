@@ -333,6 +333,23 @@ test('Desktop live check uses the saved profile once and returns without resumin
   assert.match(live, /Quota blocks resume/);
 });
 
+test('Ctrl+C cancels a live check without leaving the selected task or exiting the menu', async t => {
+  const { stdout, stderr } = await selectRun(t, cwd => {
+    new RunStore(cwd, 'saved').save({ cwd, status: 'paused', config: { mode: 'finish' } });
+    writeFileSync(join(cwd, 'app-server'), 'process.stdin.resume();\n');
+  }, true, 'q', async (root, cwd, steps) => {
+    const guard = join(root, 'terminal.cjs');
+    writeFileSync(guard, 'process.stdin.isTTY = process.stdout.isTTY = true; process.stdin.setRawMode = () => {};');
+    const interrupt = Buffer.from([3]);
+    steps.splice(-1, 0, ['Checking live quota', interrupt]);
+    steps.push(['Choose: ', '1'], ['Checking setup', interrupt], ['Choose: ', '2'], ['Checking live quota', interrupt]);
+    return driveMenu({ cwd, steps, guard, env: { CODEX_BIN: process.execPath, SystemRoot: process.env.SystemRoot || '' } });
+  });
+  assert.equal((stdout + stderr).match(/Check cancelled\./g)?.length, 3);
+  assert.equal(stdout.split(resumePrompt).length, 3);
+  assert.doesNotMatch(stdout, /Checking quota before starting/);
+});
+
 test('a reply during a quota check cannot confirm the subsequent resume prompt', async t => {
   const { stdout, stderr } = await selectRun(t, cwd => {
     const store = new RunStore(cwd, 'saved');
@@ -742,6 +759,25 @@ test('menu sharing previews only the outgoing checkpoint before offering pinned 
     assert.deepEqual(store.load(), before);
     assert.deepEqual(readdirSync(cwd), ['.soft-landing']);
   }
+});
+
+test('Desktop reports a failed Claude exit and returns to the menu', { skip: process.platform === 'win32' }, async t => {
+  const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing Claude ')));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const guard = join(cwd, 'terminal.cjs');
+  writeFileSync(guard, 'process.stdin.isTTY = process.stdout.isTTY = true;');
+  const executable = join(cwd, 'claude');
+  writeFileSync(executable, '#!/bin/sh\nexit 42\n', { mode: 0o700 });
+  const { stdout, stderr } = await driveMenu({
+    cwd, guard, env: { HOME: cwd, TMPDIR: cwd, CLAUDE_BIN: executable },
+    steps: [
+      ['Choose: ', '8'], ['Project folder', cwd], ['Claude session ID', ''],
+      ['Warn/pause', ''], ['Open Claude Code? (y/N): ', 'yes'],
+    ],
+  });
+  assert.match(stderr, /Claude Code exited with code 42\./);
+  assert.doesNotMatch(stdout, /If Claude saved/);
+  assert.ok(!readdirSync(cwd).some(path => path.startsWith('soft-landing-claude-')));
 });
 
 test('Claude preview shows the selected policy and requires explicit confirmation', { skip: process.platform === 'win32' }, async t => {

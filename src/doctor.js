@@ -6,12 +6,14 @@ import { assertSameHome, checkedOwner } from './profile.js';
 
 // Listen before initialization. Only updates that overlap the actual
 // quota request can supersede an explicit recovery in its reply.
-export async function readQuotaOnce(rpc, monitor, { state, checks } = {}) {
+export async function readQuotaOnce(rpc, monitor, { state, checks, menu } = {}) {
   let updates;
+  const cancel = () => rpc.fail(new Error('Check cancelled.'));
   const onUpdate = ({ method, params }) => {
     if (method === 'account/rateLimits/updated') monitor.ingest(params, Date.now(), false, updates);
   };
   rpc.on('notification', onUpdate);
+  if (menu) process.on('SIGINT', cancel);
   try {
     const server = await rpc.initialize();
     assertSameHome(state?.server?.codexHome, server?.codexHome);
@@ -28,18 +30,19 @@ export async function readQuotaOnce(rpc, monitor, { state, checks } = {}) {
     if (state) checkedOwner(state, 'quotaOwner', data?.accountId);
     return monitor.ingest(data, Date.now(), true, updates);
   } finally {
+    if (menu) process.off('SIGINT', cancel);
     rpc.off('notification', onUpdate);
   }
 }
 
-export async function doctor({ rpcFactory = () => new AppServer(), executable = () => findCodex() } = {}) {
+export async function doctor({ rpcFactory = () => new AppServer(), executable = () => findCodex(), menu } = {}) {
   const result = { ok: false, node: process.version, codex: null, checks: [], canStart: false };
   let rpc;
   try {
     if (Number(process.versions.node.split('.')[0]) < 22) throw new Error('Node.js 22 or later is required. Use the complete download for your operating system.');
     result.codex = executable();
     rpc = rpcFactory();
-    const limits = await readQuotaOnce(rpc, new LimitMonitor(defaults), { checks: result.checks });
+    const limits = await readQuotaOnce(rpc, new LimitMonitor(defaults), { checks: result.checks, menu });
     result.canStart = limits.canStart;
     result.limitHealth = limits.health;
     if (limits.health === 'unknown') throw new Error('Limit data is missing or incomplete. Check your connection and run Check setup again.');

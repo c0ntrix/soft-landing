@@ -169,7 +169,7 @@ async function checkLimits(config, state, menu) {
   const monitor = new LimitMonitor(config, { expected, ordinaryUsageBlocked });
   const rpc = new AppServer();
   try {
-    const result = await readQuotaOnce(rpc, monitor, { state });
+    const result = await readQuotaOnce(rpc, monitor, { state, menu });
     if (state) console.log('Live quota using saved task settings (default provider, thread not loaded)');
     if (menu) console.log(liveQuota(result, config));
     else displayLimits(result);
@@ -263,7 +263,7 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
   const { command, values, info } = parseCommand(args);
   if (info) return console.log(info);
   if (command === 'doctor') {
-    const result = await doctor();
+    const result = await doctor({ menu });
     const outcome = result.error || (result.canStart ? 'Setup is ready.' : 'Setup is complete. New tasks are on hold.');
     console.log(values.json ? JSON.stringify(result) : plain([...result.checks, outcome].join('\n')));
     if (menu && result.ok) console.log('This check uses the defaults. For a saved task, choose 4, then q.');

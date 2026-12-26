@@ -92,12 +92,9 @@ export async function discardInputWhile(action) {
   const interrupt = data => {
     for (const key of data) {
       if (key !== 3 && key !== '\x03') continue;
-      // Preserve the controller's first and second Ctrl+C handlers.
-      if (!process.emit('SIGINT')) {
-        stdin.setRawMode(false);
-        process.kill(process.pid, 'SIGINT');
-        return;
-      }
+      // The active check or turn owns Ctrl+C. A late key during shutdown
+      // must not kill the menu after that operation removed its handler.
+      process.emit('SIGINT');
     }
   };
   if (raw) {

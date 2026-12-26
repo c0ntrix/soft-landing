@@ -17,6 +17,8 @@ import { codexEnv, sameWorkspace } from './profile.js';
 import { RunStore, inspectCheckpointFiles } from './store.js';
 
 function runCodex(args, context = {}) {
+  if (args[0] === 'doctor') console.log('Checking setup… Press Ctrl+C to cancel.');
+  if (args[0] === 'limits') console.log('Checking live quota… Press Ctrl+C to cancel.');
   return discardInputWhile(() => main(args, { ...context, menu: true }));
 }
 
@@ -198,7 +200,6 @@ async function savedTasks(cwd) {
       }
     }
     if (action !== 'q') return;
-    console.log('Checking live quota…');
     try { await runCodex(['limits', ...options], context); }
     catch (error) { console.error(plain('Could not check live quota. ' + error.message)); }
   }

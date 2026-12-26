@@ -60,8 +60,9 @@ export async function launchClaude(cwd, { warningRemaining, handoffRemaining }, 
     // this runtime while preserving Claude's usual tool search order.
     const PATH = [process.env.PATH, dirname(process.execPath)].filter(Boolean).join(delimiter);
     child = spawn(executable, args, { cwd, stdio: 'inherit', env: { ...process.env, PATH } });
-    const [code] = await once(child, 'close');
+    const [code, signal] = await once(child, 'close');
     process.exitCode = code ?? 1;
+    if (menu && code !== 0) throw new Error('Claude Code exited with ' + (signal || 'code ' + code) + '.');
     if (code === 0) {
       const thresholds = warningRemaining + '/' + handoffRemaining;
       if (menu) {
