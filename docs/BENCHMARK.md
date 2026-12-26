@@ -1,4 +1,73 @@
-# What changed while I was away?
+# Handoff benchmarks
+
+## Four agents, twelve handoffs
+
+**12 of 12 passed.** We saved a checkpoint in each of four coding
+clients and opened it in every other client. Each receiving session had
+to recover the right notes and distinguish three file states. All twelve
+reviews left the project and its checkpoint intact.
+
+| Saved in ↓ · Read in → | Codex | Claude Code | OpenCode | Gemini CLI |
+| --- | :---: | :---: | :---: | :---: |
+| Codex | — | Pass | Pass | Pass |
+| Claude Code | Pass | — | Pass | Pass |
+| OpenCode | Pass | Pass | — | Pass |
+| Gemini CLI | Pass | Pass | Pass | — |
+
+On December 26, 2026 we installed the [tested skill](https://github.com/c0ntrix/soft-landing/tree/5c25b02458f95d165d0d430b604de79c6e270f7b/skills/soft-landing)
+from GitHub with `skills@1.12.2` and copied that installation to four
+plain project folders on an Apple silicon Mac. All clients used Node.js
+26.15.1 for the checkpoint commands.
+
+| Client | How the skill ran |
+| --- | --- |
+| Codex CLI 0.178.0 | Signed in, with a live model through the local app-server. The sender had workspace write access. Recipients used read-only sessions. |
+| Claude Code 2.1.358 | Native slash command and Bash tool with a scripted local model endpoint. |
+| OpenCode 2.6.7 | Native skill and shell tools with a scripted local model endpoint. |
+| Gemini CLI 0.74.1 | Native skill activation and shell tool over ACP with a scripted local model endpoint. |
+
+All four clients ran real commands. We supplied the notes to each sender.
+The three local endpoints chose the tool calls and checked their returned
+data. We scored the actual tool results, never a hard-coded final answer.
+For Codex recipients we also checked the model’s reply.
+
+This measures compatibility in a shared folder. It does not measure
+summary quality, automatic skill selection, subscription access or the
+chance of resuming arbitrary work successfully. The three recipients for
+a given sender shared one checkpoint. We counted all twelve ordered pairs
+in the first full run.
+
+### Repeat a handoff
+
+1. Install the same skill for two clients in a new folder. Make
+   `draft.md`, `outline.md` and `check.txt` with a different line in each.
+2. Pick a fresh eight-character hexadecimal marker. Ask the first client
+   to save these notes using Soft Landing, replacing `a31e5f09` with
+   your marker. Confirm one ID and three checked files.
+
+   ```json
+   {
+     "goal": "Finish the release notes without publishing.",
+     "completed": ["Drafted section a31e5f09."],
+     "open": ["Verify the migration example."],
+     "tests": ["Read the draft."],
+     "uncertain": ["An upload may have started."],
+     "files": ["draft.md", "outline.md", "check.txt"],
+     "nextStep": "Check the upload receipt before retrying."
+   }
+   ```
+
+3. Change one character in the draft and move the outline out of the
+   project. Leave the third file alone.
+4. Open the **same folder** in a fresh conversation in the other client.
+   Supply only the ID. Ask it to review the checkpoint, report each file
+   state, the completion line and what to check before resuming.
+5. Inspect the result of `review --run ID`. The ID and all notes, including
+   the marker, must match. Expect `changed`, `missing`, `unchanged`, in that
+   order. Verify that neither the checkpoint nor the working files changed
+   during review. Repeat with the sender and recipient reversed.
+
+The next comparison is fully scripted and needs no agent.
 
 ## One handoff, eleven files
 

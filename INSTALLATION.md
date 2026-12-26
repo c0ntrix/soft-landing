@@ -1,10 +1,57 @@
 # Install Soft Landing
 
-You can open the desktop menu without installing anything. The Mac and
-Windows ZIPs include Node.js. Choose **6** for an offline example that
-uses a temporary folder and no quota. Press `r` to check the simulated receipt.
+**Already have a coding agent?** Add the skill to that agent. Your work
+stays in your current project and conversation.
+
+| What you want | Choose one path |
+| --- | --- |
+| Save on demand in Codex, Claude Code, OpenCode or Gemini CLI | [Install the skill](#install-the-skill) |
+| Save on demand and check quota in Codex | [Codex plugin](docs/AGENT-SETUP.md#codex-plugin) |
+| Save on demand and check reported usage in Claude Code | [Claude Code plugin](docs/AGENT-SETUP.md#claude-code-plugin) |
+| Try an offline demo or supervise a separate Codex task | [Mac or Windows desktop menu](#1-download-your-zip) |
+
+The two plugins already include the skill. Installing multiple copies in
+one client can give you duplicate entries.
+
+## Install the skill
+
+In your project folder, run
+
+```sh
+npx skills add c0ntrix/soft-landing
+```
+
+Choose the agent you use. This requires Git, npm and Node.js 22.20+ for
+the [skills installer](https://github.com/vercel-labs/skills).
+Review the destination and permissions before confirming. The installer
+can replace an existing copy. Project installs can add a
+`skills-lock.json` file. Add `-g` to install for your user account instead.
+
+**Return to the same conversation.** Ask
+`Soft Landing, save my place.` Look for a checkpoint ID. Use
+`Soft Landing, review my last save.` when you return.
+[Commands and reload instructions](docs/AGENT-SETUP.md#use-your-existing-chat)
+
+### Manual installation
+
+For a project with Node.js 22+, copy the **entire**
+[`skills/soft-landing` directory](skills/soft-landing) to the location
+below. No package install is required. Keep `app/` beside `SKILL.md`.
+
+| Agent | Project location |
+| --- | --- |
+| Codex, Gemini CLI and OpenCode | `.agents/skills/soft-landing/` |
+| Claude Code | `.claude/skills/soft-landing/` |
+
+This installs the on-demand skill without hooks. Your agent needs
+permission to run Node.js and write the checkpoint. Connected Soft
+Landing MCP clients can read saves in the same project. Keep secrets
+out. [What gets stored](SECURITY.md)
 
 ## 1. Download your ZIP
+
+The desktop downloads below are from the previous beta. Use the skill
+or plugins above for the current in-chat workflow.
 
 Choose the [0.3.0-beta.2 ZIP](https://github.com/c0ntrix/soft-landing/releases/tag/v0.3.0-beta.2)
 for your computer. Save the matching SHA-256 file to
@@ -46,8 +93,8 @@ profile, run the installer from a shell with the intended absolute
 
 ## 3. Start and return
 
-**Claude Code or OpenCode?** [Connect your agent](docs/AGENT-SETUP.md).
-The next steps are for Codex.
+These steps start a separate supervised Codex thread. For a conversation
+already in progress, [use the skill](docs/AGENT-SETUP.md#use-your-existing-chat).
 
 Enter a menu number and press **Enter** after each answer.
 
@@ -80,7 +127,7 @@ For example, “The review is already queued. Don't send it again.”
 Enter `y` to resume with your note, or press Enter to discard it and go
 back. If a quota check takes too long, press **Ctrl+C** to cancel it.
 
-With the skill installed, you can also open a new Codex chat and ask
+With the current skill installed, you can also ask in your existing chat
 `Use $soft-landing to review my saved tasks in this project.`
 
 ## Update
@@ -140,11 +187,20 @@ no longer need them.
 
 ## For Codex performing installation
 
+For a request to add Soft Landing to the current workflow, install the
+standalone skill for the requested agent and scope. Use the plugin instead
+when the user requests quota checks. Follow the relevant section above.
+Keep existing settings, ask before replacing a skill and leave hook review
+to the user. Confirm the installed version with the skill’s CLI. Do not start
+a separate task or create a checkpoint just to verify the installation.
+
+### Desktop installation only
+
 Use this repository's [releases list](https://github.com/c0ntrix/soft-landing/releases)
 including prereleases. Match the OS and CPU. Download the platform ZIP and
 its `.zip.sha256` file from the same release. Compare SHA-256 before extraction.
 If either file is missing or the digest differs, stop and report the problem.
-Copying the source skill alone omits the controller and runtime.
+The desktop ZIP includes a runtime and shortcuts.
 
 Review the installer and the helpers it calls in `soft-landing/`. For a
 requested installation, run `/bin/bash ./install.sh` on Mac or

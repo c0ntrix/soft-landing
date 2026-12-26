@@ -1,9 +1,132 @@
-# Take a checkpoint to another agent
+# Use Soft Landing in your coding agent
 
-You can leave a review in Claude Code and pick it up in OpenCode. Both
-agents work in the same project folder. They share notes and file checks
-through a local [MCP](https://modelcontextprotocol.io/) server. Each keeps
-its own conversation, permissions and account.
+## Use your existing chat
+
+Install the [skill](../INSTALLATION.md#install-the-skill) for the agent
+you already use. The [Codex plugin](#codex-plugin) and
+[Claude Code plugin](#claude-code-plugin) each include it. Pick one
+installation per agent to avoid duplicate skills.
+
+| Client | Save now | If the skill is missing |
+| --- | --- | --- |
+| [Codex](https://learn.chatgpt.com/docs/build-skills) | `$soft-landing save my place` | Look under `/skills`. Reopen the same thread if necessary. |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `/soft-landing save my place` | Use `/reload-skills` for the standalone skill or `/reload-plugins` for the plugin. |
+| [OpenCode](https://opencode.ai/docs/skills/) | `Use Soft Landing to save my place.` | Allow skill discovery to refresh, then reopen the same session if needed. |
+| [Gemini CLI](https://geminicli.com/docs/cli/skills/) | `Use Soft Landing to save my place.` | Check that you trust the project, then use `/skills reload`. |
+
+For a plugin, the full skill name can appear as
+`soft-landing:soft-landing`. Select the entry offered by your client.
+If it asks for permission, check that the command runs the installed
+skill’s `app/src/cli.js` in the intended project.
+
+A successful save returns a `portable-` ID. The agent chooses what to
+record. Tell it about any constraints, files or uncertain actions you
+especially want to remember. Checkpoints can be read by other local
+Soft Landing MCP clients connected to the same project. Keep secrets out.
+
+After a reset, reopen the same project folder. Use the same chat or a
+different agent with the skill installed. Ask for a review before doing
+any more work.
+
+> Soft Landing, review my last checkpoint. What changed and what should
+> I verify first?
+
+If several tasks could match, give the ID. When ready, ask your agent
+to continue. A different agent sees the saved notes and current files.
+Your chat history and permissions stay with the original client.
+
+## Codex plugin
+
+Use a current local Codex CLI signed in with ChatGPT, Git and Node.js 22+.
+In a terminal with the same Codex profile, run
+
+```sh
+codex plugin marketplace add c0ntrix/soft-landing
+codex plugin add soft-landing@soft-landing
+```
+
+Reopen the thread with `codex resume` and select the original chat.
+Review the two [hook commands](https://learn.chatgpt.com/docs/hooks) in
+`/hooks` before trusting them. In the desktop app use **Settings → Hooks**
+if available. We tested the CLI. A terminal already open during
+installation needed to resume the same chat to see both hooks.
+
+- **Before a prompt**, Soft Landing checks the default profile’s quota.
+  At or below the pause threshold, the prompt is held before dispatch.
+  No checkpoint is created by a blocked prompt. Submit it again in the
+  same chat once quota has recovered.
+- **During a turn**, a successful tool call can trigger another check
+  after a minute. The first tool after a prompt warning can check sooner.
+  At the warning threshold, Soft Landing asks Codex to save progress.
+  At the pause threshold it asks Codex to save and end the turn.
+  The running model can keep working. Parallel calls may already be in flight.
+
+To change the default 20/10 pair, create `~/.codex/soft-landing.json`
+or put the file in your custom `CODEX_HOME`. Keep your existing settings
+if the file is already there. Changes apply at the next check.
+
+```json
+{ "warningRemaining": 30, "handoffRemaining": 15 }
+```
+
+Percentages mean quota **left**. Choose 0 to 100, with the warning higher
+than the pause. The profile also accepts
+[`weekdayThresholds`](CLI.md#configuration). A launcher environment
+variable such as `SOFT_LANDING_THRESHOLDS=30/15` takes precedence.
+Ask the skill for `limits --plugin` to check this policy. Plain `limits`
+uses 20/10.
+
+Each check starts a short-lived local Codex app-server. It reads account
+usage without starting a model turn. This adds latency. The default profile
+can differ from a custom provider, gateway or another account. Missing
+readings trigger a warning and let work continue unless we already saw a
+critical reading or explicit denial during that check.
+
+Use `/hooks` to turn off both hooks or launch a CLI with
+`SOFT_LANDING_CODEX=off`. This leaves the skill available. For the
+stronger controls of a separate supervised run, see
+[desktop tools](../INSTALLATION.md#3-start-and-return).
+
+## Claude Code plugin
+
+Use a Claude Code version with [mods](https://code.claude.com/docs/en/plugins/mods/overview),
+Git and Node.js 22+. We tested Claude Code 2.1.358. In the conversation
+where you’re working, run
+
+```text
+/plugin install soft-landing --marketplace c0ntrix/soft-landing
+```
+
+Review the marketplace and the installation scope. The plugin leaves
+your status line in place. If the command is missing, try `/reload-plugins`.
+
+| In your Claude Code chat | Effect |
+| --- | --- |
+| `/soft-landing-quota` | Show the last reported reading and thresholds. |
+| `/soft-landing-quota 30/15` | Warn at 30% and pause at 15% for this session. |
+| `/soft-landing-quota off` | Keep the skill and turn off quota checks for this session. |
+| `/soft-landing-quota on` | Restore checks with this session’s thresholds. |
+
+For a lasting change, adjust the plugin’s two percentage settings in
+`/config`. A new conversation or `/clear` resets session overrides.
+
+The plugin reads the [windows Claude Code reports](https://github.com/anthropics/claude-code/blob/main/mods/types/claude-code.d.ts)
+from the last response. There is no live account preflight. It uses
+five-hour and seven-day windows and a gateway’s estimated spending
+limit when supplied. It ignores readings without a plausible future
+reset. API-key sessions and new chats may have no readings. When
+`/soft-landing-quota` says unavailable, save manually.
+
+At 20% left, the plugin asks Claude to save at the next prompt or tool
+batch. At 10% it holds a new prompt or stops after the current tool
+batch. A jump straight to 10% can skip the save entirely. Check the
+original chat before retrying anything. After the reset, submit your
+next prompt yourself. Use one quota integration at a time.
+
+## Optional integrations
+
+The sections below cover the older terminal launcher and local MCP
+clients. The standalone skill and native plugins need neither.
 
 ## Claude Code quota preview
 
@@ -115,7 +238,7 @@ dates and statuses. Portable checkpoints have no Codex thread to resume.
 
 ### Review the handoff in Codex
 
-With the [Codex skill installed](../INSTALLATION.md#2-open-the-menu), open
+With the [Codex skill installed](../INSTALLATION.md#install-the-skill), open
 the same project in Codex. Replace `ID` with the portable ID.
 
 ```text
@@ -125,7 +248,7 @@ Leave all files unchanged.
 ```
 
 Giving the ID lets the skill go directly to that checkpoint. It uses
-local `status` commands to read the notes and compare files. Asking Codex to
+`review --run ID` to read the notes and compare files. Asking Codex to
 interpret the result uses your account. Choose **4** in Soft Landing for
 an offline review without a model.
 
