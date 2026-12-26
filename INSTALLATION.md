@@ -55,6 +55,11 @@ If Finder reports missing execution permission, open Terminal, type
 `/bin/bash ` (including the space), drag **INSTALL.command** into Terminal, and press Enter.
 This runs the same visible installer.
 
+The installer checks the bundled runtime and verifies the skill files before
+moving them into place. If extraction is incomplete, start again in a fresh
+folder. If the desktop launcher cannot be created, the installer prints a
+command to open the menu and leaves existing files alone.
+
 The installer reports missing Codex/sign-in prerequisites after copying the files.
 Open **Soft Landing** on your desktop, choose **Sign in with ChatGPT** if needed,
 then **Check setup**. That check does not run a model. A real task also needs a working
@@ -107,7 +112,8 @@ Codex and your account are unaffected.
 Use the latest release asset matching OS and architecture. Do not install the
 source-only skill folder: release packaging adds the controller and runtime.
 Download the ZIP and its `.sha256` from this repository's release. Compare SHA256,
-extract into a fresh folder, read `install.ps1` or `install.sh`, and run the installer
+extract into a fresh folder, and read the platform script (`install.ps1` or
+`install.sh`) and `soft-landing/install.cjs` if present. Run the installer
 within the user's installation request.
 
 Windows: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <install.ps1>`.

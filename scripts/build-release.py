@@ -3,11 +3,13 @@
 Maintainer tool only; end users need neither Python nor a system Node install.
 """
 import argparse
+from functools import lru_cache
 import hashlib
 import io
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tarfile
 import tempfile
 import urllib.request
@@ -25,9 +27,31 @@ PINS = {
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
+@lru_cache(maxsize=1)
+def tracked_paths():
+    # A release built from a checkout must not scoop up local files in src/, docs/, etc.
+    # The standalone source ZIP also supports building without Git.
+    if not (ROOT / '.git').exists():
+        return None
+    names = subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode('utf-8')
+    files = {ROOT / name for name in names.split('\0') if name}
+    return files | {parent for file in files for parent in file.parents}
+
+def ignore_local(folder, names):
+    tracked = tracked_paths()
+    private = {'.git', '.research', '.soft-landing', 'auth.json', 'HANDOFF.md',
+               'artifacts', 'node_modules', '__pycache__', '.DS_Store', 'Thumbs.db'}
+    ignored = []
+    for name in names:
+        path = Path(folder) / name
+        if (name in private or name.startswith('.env') or name.endswith(('.pyc', '.log'))
+                or path.is_symlink() or (tracked is not None and path not in tracked)):
+            ignored.append(name)
+    return ignored
+
 def normalize_text(folder):
     # Packages built on Windows must contain runnable Unix scripts too.
-    extensions = {'.md', '.js', '.json', '.yaml', '.yml', '.py', '.svg', '.sh', '.command', '.txt', '.sha256'}
+    extensions = {'.md', '.js', '.cjs', '.json', '.yaml', '.yml', '.py', '.svg', '.sh', '.command', '.txt', '.sha256'}
     for path in folder.rglob('*'):
         if path.is_file() and (path.suffix in extensions or path.name in ('soft-landing', 'LICENSE', '.gitignore', '.gitattributes')):
             path.write_bytes(path.read_bytes().replace(b'\r\n', b'\n'))
@@ -88,10 +112,11 @@ def build(platform, out):
     with tempfile.TemporaryDirectory(prefix='landing-build-') as temp:
         stage = Path(temp) / name
         stage.mkdir()
-        shutil.copytree(ROOT / 'packaging/soft-landing', stage / 'soft-landing')
+        shutil.copytree(ROOT / 'packaging/soft-landing', stage / 'soft-landing', ignore=ignore_local)
+        shutil.copy2(ROOT / 'packaging/install.cjs', stage / 'soft-landing')
         app = stage / 'soft-landing/skills/soft-landing/app'
         app.mkdir()
-        shutil.copytree(ROOT / 'src', app / 'src')
+        shutil.copytree(ROOT / 'src', app / 'src', ignore=ignore_local)
         for file in ('package.json', 'soft-landing.example.json', 'LICENSE'):
             shutil.copy2(ROOT / file, app / file)
         add_runtime(app / 'runtime', platform)
@@ -108,11 +133,11 @@ def build(platform, out):
             shutil.copy2(ROOT / file, stage / file)
         for file in ('SECURITY.md', 'CHANGELOG.md', 'CONTRIBUTING.md'):
             shutil.copy2(ROOT / file, stage / file)
-        shutil.copytree(ROOT / 'docs', stage / 'docs')
+        shutil.copytree(ROOT / 'docs', stage / 'docs', ignore=ignore_local)
         normalize_text(stage)
         # Machine-readable provenance for every shipped source and binary.
         manifest = {p.relative_to(stage).as_posix(): digest(p.read_bytes()) for p in sorted(stage.rglob('*')) if p.is_file()}
-        (stage / 'CONTENTS.sha256.json').write_text(json.dumps(manifest, indent=2) + '\n')
+        (stage / 'CONTENTS.sha256.json').write_bytes((json.dumps(manifest, indent=2) + '\n').encode())
         write_zip(stage, out / (name + '.zip'))
 
 def source(out):
@@ -122,7 +147,7 @@ def source(out):
         for name in ('src', 'test', 'scripts', 'docs', 'packaging', '.github', 'AGENTS.md', 'README.md', 'INSTALLATION.md', 'LICENSE', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'package.json', 'soft-landing.ps1', 'soft-landing.example.json', 'task.example.md', '.gitignore', '.gitattributes'):
             path = ROOT / name
             if path.is_dir():
-                shutil.copytree(path, stage / name, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+                shutil.copytree(path, stage / name, ignore=ignore_local)
             else:
                 shutil.copy2(path, stage / name)
         normalize_text(stage)
@@ -132,6 +157,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--platform', choices=[*PINS, 'all', 'source'], default='all')
     args = parser.parse_args()
+    plugin = json.loads((ROOT / 'packaging/soft-landing/.codex-plugin/plugin.json').read_text(encoding='utf-8'))
+    if plugin['version'] != VERSION:
+        parser.error('Plugin version must match package.json before building a release.')
     out = ROOT / 'dist'
     out.mkdir(exist_ok=True)
     for platform in PINS if args.platform == 'all' else ([] if args.platform == 'source' else [args.platform]):

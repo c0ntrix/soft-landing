@@ -11,51 +11,49 @@ try {
         $landingCodexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
         $SkillRoot = Join-Path $landingCodexHome 'skills'
     }
-    if (-not [System.IO.Path]::IsPathRooted($SkillRoot)) { throw 'The skill folder must be an absolute path.' }
+    if ($SkillRoot -notmatch '^(?:[a-z]:[\\/]|\\\\)') { throw 'The skill folder must be an absolute path.' }
     $SkillRoot = [System.IO.Path]::GetFullPath($SkillRoot)
-    $landingSource = Join-Path $PSScriptRoot 'soft-landing\skills\soft-landing'
-    $landingTarget = [System.IO.Path]::GetFullPath((Join-Path $SkillRoot 'soft-landing'))
-    if (-not $landingTarget.StartsWith($SkillRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid installation target.' }
-    if (Test-Path -LiteralPath $landingTarget) {
-        throw ('Soft Landing is already installed here: ' + $landingTarget + '. To update, stop active tasks and rename the old skill folder first; see INSTALLATION.md. Nothing was overwritten.')
+    $landingTarget = Join-Path $SkillRoot 'soft-landing'
+    $landingInstaller = Join-Path $PSScriptRoot 'soft-landing\install.cjs'
+    $landingRuntime = Join-Path $PSScriptRoot 'soft-landing\skills\soft-landing\app\runtime'
+    $landingNode = Join-Path $landingRuntime 'node.exe'
+    $landingPin = Join-Path $landingRuntime 'runtime.json'
+    foreach ($file in @($landingInstaller, $landingNode, $landingPin)) {
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Extract the entire Windows release ZIP into a new folder, then open INSTALL.cmd.' }
     }
-    $landingNode = Join-Path $landingSource 'app\runtime\node.exe'
-    $landingPin = Get-Content -LiteralPath (Join-Path $landingSource 'app\runtime\runtime.json') -Raw | ConvertFrom-Json
-    $landingStream = [System.IO.File]::OpenRead($landingNode)
-    $landingHasher = [System.Security.Cryptography.SHA256]::Create()
-    try { $landingHash = [BitConverter]::ToString($landingHasher.ComputeHash($landingStream)).Replace('-', '').ToLowerInvariant() }
-    finally { $landingStream.Dispose(); $landingHasher.Dispose() }
-    if ($landingHash -ne $landingPin.sha256) { throw 'The Node runtime is damaged. Download the ZIP again and extract it completely.' }
-    & $landingNode --version
-    if ($LASTEXITCODE -ne 0) { throw 'The bundled runtime could not start.' }
-    New-Item -ItemType Directory -Path $SkillRoot -Force | Out-Null
-    $landingStage = Join-Path $SkillRoot ('.soft-landing-install-' + [guid]::NewGuid().ToString('N'))
-    Copy-Item -LiteralPath $landingSource -Destination $landingStage -Recurse
-    # Move only this verified staging directory into the exact, previously absent target.
-    $landingStageFull = [System.IO.Path]::GetFullPath($landingStage)
-    if (-not $landingStageFull.StartsWith($SkillRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid staging folder.' }
-    Move-Item -LiteralPath $landingStageFull -Destination $landingTarget
-    Write-Host ('Installed: ' + $landingTarget) -ForegroundColor Green
-    if (-not $ShortcutDirectory) { $ShortcutDirectory = [Environment]::GetFolderPath('Desktop') }
+    $landingHash = (Get-FileHash -LiteralPath $landingNode -Algorithm SHA256).Hash
+    $landingExpected = (Get-Content -LiteralPath $landingPin -Raw | ConvertFrom-Json).sha256
+    if (-not $landingHash -or $landingHash -ne $landingExpected) { throw 'The bundled runtime is damaged. Download and extract the entire ZIP again.' }
+    & $landingNode $landingInstaller $SkillRoot
+    if ($LASTEXITCODE -ne 0) { exit 1 }
+
+    $landingMenu = Join-Path $landingTarget 'app\Start-Soft-Landing.ps1'
+    $landingArguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + $landingMenu + '"'
     try {
-        if (-not (Test-Path -LiteralPath $ShortcutDirectory)) { New-Item -ItemType Directory -Path $ShortcutDirectory -Force | Out-Null }
-        $landingShell = New-Object -ComObject WScript.Shell
+        if (-not $ShortcutDirectory) { $ShortcutDirectory = [Environment]::GetFolderPath('Desktop') }
+        [System.IO.Directory]::CreateDirectory($ShortcutDirectory) | Out-Null
         $landingShortcutPath = Join-Path $ShortcutDirectory 'Soft Landing.lnk'
-        if (Test-Path -LiteralPath $landingShortcutPath) { throw 'A desktop shortcut with this name already exists.' }
+        if (Test-Path -LiteralPath $landingShortcutPath) { throw 'A shortcut with this name already exists.' }
+        $landingShell = New-Object -ComObject WScript.Shell
         $landingShortcut = $landingShell.CreateShortcut($landingShortcutPath)
         $landingShortcut.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $landingShortcut.Arguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $landingTarget 'app\Start-Soft-Landing.ps1') + '"'
+        $landingShortcut.Arguments = $landingArguments
         $landingShortcut.WorkingDirectory = Join-Path $landingTarget 'app'
         $landingShortcut.Description = 'Soft Landing - Graceful checkpoints for Codex tasks'
         $landingShortcut.Save()
-        Write-Host ('Start: ' + $landingShortcutPath)
-    } catch { Write-Host ('Desktop shortcut was not created: ' + $_.Exception.Message + '. You can also run app\Start-Soft-Landing.ps1 in the installed skill folder.') -ForegroundColor Yellow }
-    if (-not $NoCheck) {
-        & (Join-Path $landingTarget 'app\runtime\node.exe') (Join-Path $landingTarget 'app\src\cli.js') doctor
-        if ($LASTEXITCODE -ne 0) { Write-Host 'Files are installed. Resolve the prerequisite shown above, then choose Check setup from the menu.' -ForegroundColor Yellow }
+        Write-Host ('Open the menu by double-clicking ' + $landingShortcutPath)
+    } catch {
+        Write-Host ('Desktop launcher unavailable. ' + $_.Exception.Message) -ForegroundColor Yellow
+        Write-Host ('Open the menu with Win+R and run' + [Environment]::NewLine + '  powershell.exe ' + $landingArguments)
     }
-    Write-Host 'Open a new Codex task (restart Codex if needed). Then: Use $soft-landing to check my setup.'
-    Write-Host 'Or double-click the Soft Landing desktop shortcut. No administrator access or Node installation required.'
+    if (-not $NoCheck) {
+        Write-Host "`nChecking Codex setup without starting a task..."
+        & (Join-Path $landingTarget 'app\runtime\node.exe') (Join-Path $landingTarget 'app\src\cli.js') doctor
+        if ($LASTEXITCODE -ne 0) { Write-Host 'After fixing the issue above, choose Check setup in the menu.' -ForegroundColor Yellow }
+    }
+    Write-Host ''
+    Write-Host 'Try the menu option "View a paused example (offline)" without a Codex account.'
+    Write-Host 'In a new Codex task, type "Use $soft-landing to check my setup."'
     exit 0
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red

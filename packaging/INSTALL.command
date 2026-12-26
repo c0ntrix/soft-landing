@@ -1,9 +1,10 @@
 #!/bin/bash
 set -eu
 landing_root="$(cd "$(dirname "$0")" && pwd)"
-if /bin/bash "$landing_root/install.sh"; then
-  printf '\nInstallation complete.\n'
-else
+landing_exit=0
+/bin/bash "$landing_root/install.sh" || landing_exit=$?
+if [ "$landing_exit" -ne 0 ]; then
   printf '\nInstallation did not complete. Please read the message above.\n'
 fi
-read -r -p 'Press Enter to close: ' landing_answer
+if [ -t 0 ]; then read -r -p 'Press Enter to close: ' landing_answer || true; fi
+exit "$landing_exit"

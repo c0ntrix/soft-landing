@@ -1,5 +1,6 @@
 """Install and exercise a built release on its native platform, without an account."""
 import argparse
+from functools import partial
 import hashlib
 import json
 import os
@@ -19,7 +20,12 @@ def run(args, expected=0, **kwargs):
     return result.stdout
 
 def verify(target, codex_check=False):
-    native = 'windows-x64' if os.name == 'nt' else 'macos-arm64' if platform.machine() == 'arm64' else 'macos-x64'
+    if not __debug__:
+        raise SystemExit('Run package verification without Python optimization so all checks execute.')
+    native = {('Windows', 'amd64'): 'windows-x64', ('Darwin', 'arm64'): 'macos-arm64',
+              ('Darwin', 'x86_64'): 'macos-x64'}.get((platform.system(), platform.machine().lower()))
+    if not native:
+        raise SystemExit('Run this check on a supported Windows x64 or macOS machine.')
     assert target == native, f'Run {target} package on its native OS/architecture, not {native}'
     archive = ROOT / 'dist' / f'soft-landing-{VERSION}-{target}.zip'
     expected = archive.with_suffix('.zip.sha256').read_text().split()[0]
@@ -29,60 +35,107 @@ def verify(target, codex_check=False):
         with zipfile.ZipFile(archive) as zipped:
             for member in zipped.infolist():
                 relative = Path(member.filename)
-                assert not relative.is_absolute() and '..' not in relative.parts
+                assert not relative.anchor and '..' not in relative.parts and relative.parts[0] == archive.stem
                 zipped.extract(member, base)
                 path = base / member.filename
                 if os.name != 'nt': path.chmod((member.external_attr >> 16) & 0o777)
-                assert not any(part in relative.parts for part in ('.research', 'artifacts', '.soft-landing', 'auth.json', '.git'))
+                assert not any(part in relative.parts for part in ('.research', 'artifacts', '.soft-landing', 'auth.json', '.git', '.env', '.DS_Store', 'node_modules'))
         package = base / archive.stem
         manifest = json.loads((package / 'CONTENTS.sha256.json').read_text())
         actual = {p.relative_to(package).as_posix() for p in package.rglob('*') if p.is_file()}
         assert actual == set(manifest) | {'CONTENTS.sha256.json'}
         for name, digest in manifest.items():
             assert hashlib.sha256((package / name).read_bytes()).hexdigest() == digest, name
-        skill_root, desktop = base / 'isolated codex' / 'skills', base / 'desktop'
+        plugin = package / 'soft-landing/.codex-plugin/plugin.json'
+        assert json.loads(plugin.read_text(encoding='utf-8'))['version'] == VERSION
+        skill_root, desktop = base / "User's [Codex] $ home" / 'skills', base / 'desktop'
         installed = skill_root / 'soft-landing'
+        # Exercise CODEX_HOME and the real setup path without ever discovering a runner account.
+        env = {k: v for k, v in os.environ.items() if not k.startswith(('CODEX_', 'OPENAI_', 'SOFT_LANDING_', 'NODE_', 'TEST_'))}
+        env.update(HOME=str(base), USERPROFILE=str(base), CODEX_HOME=str(skill_root.parent), CODEX_BIN=str(base / 'missing-codex.exe'))
+        offline = partial(run, env=env)
+        payload = package / 'soft-landing/skills/soft-landing'
+        launcher = desktop / ('Soft Landing.lnk' if os.name == 'nt' else 'Soft Landing.command')
         if os.name == 'nt':
-            command = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', package / 'install.ps1', '-SkillRoot', skill_root, '-ShortcutDirectory', desktop, '-NoCheck']
-            env = os.environ.copy()
+            powershell = ['powershell.exe', '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass']
+            command = [*powershell, '-File', package / 'install.ps1', '-ShortcutDirectory', desktop]
         else:
-            command = ['/bin/bash', package / 'install.sh']
-            env = dict(os.environ, SOFT_LANDING_SKILL_ROOT=str(skill_root), SOFT_LANDING_SHORTCUT_DIR=str(desktop), SOFT_LANDING_NO_CHECK='1')
-        output = run(command, env=env)
-        assert 'Installed:' in output
+            command = [package / 'INSTALL.command']
+            env['SOFT_LANDING_SHORTCUT_DIR'] = str(desktop)
+            # Some extractors drop execute permissions. The installer must restore them.
+            for name in ('runtime/node', 'soft-landing', 'Start-Soft-Landing.command'):
+                file = payload / 'app' / name
+                assert os.access(file, os.X_OK)
+                file.chmod(0o644)
+
+        # A partial or damaged extraction must leave no active skill, shortcut or staging files.
+        menu = payload / 'app/src/menu.js'
+        original = menu.read_bytes()
+        menu.write_bytes(b'truncated')
+        offline(command, expected=1)
+        assert not installed.exists() and not launcher.exists() and not list(skill_root.glob('.soft-landing-install-*'))
+        menu.write_bytes(original)
+        (payload / 'local-file.txt').write_text('must stay in the download')
+        output = offline(command)
+        assert f'Installed Soft Landing {VERSION}' in output and 'Check setup' in output
+        assert 'View a paused example (offline)' in output
         assert (installed / 'SKILL.md').exists()
+        assert not (installed / 'local-file.txt').exists()
         app = installed / 'app'
         node = app / 'runtime' / ('node.exe' if os.name == 'nt' else 'node')
         cli = app / 'src/cli.js'
-        assert '0.2.0-beta.1' in run([node, cli, '--help'])
+        assert json.loads((app / 'package.json').read_text())['version'] == VERSION
+        assert VERSION in offline([node, cli, '--help']).splitlines()[0].split()
+        assert offline([node, '--version']).strip() == json.loads((app / 'runtime/runtime.json').read_text())['version']
         project = base / 'project with spaces'
         project.mkdir()
-        assert 'No Soft Landing tasks' in run([node, cli, 'status', '--cwd', project])
-        assert 'SOFT LANDING' in run([node, app / 'src/menu.js'], input='0\n')
+        assert 'No Soft Landing tasks' in offline([node, cli, 'status', '--cwd', project])
+        assert 'SOFT LANDING' in offline([node, app / 'src/menu.js'], input='0\n')
+        assert launcher.exists()
         if os.name == 'nt':
-            assert (desktop / 'Soft Landing.lnk').exists()
+            # Read the saved shortcut and exercise its exact menu command with redirected input.
+            start = app / 'Start-Soft-Landing.ps1'
+            check = """$link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:TEST_LINK)
+            if ($link.TargetPath -ne (Get-Command powershell.exe).Source -or
+                $link.Arguments -ne ('-NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + $env:TEST_MENU + '"')) { exit 1 }"""
+            offline([*powershell, '-Command', check], env=dict(env, TEST_LINK=str(launcher), TEST_MENU=str(start)))
+            assert 'SOFT LANDING' in offline([*powershell, '-File', start], input='0\n')
         else:
-            assert 'SOFT LANDING' in run(['/bin/bash', desktop / 'Soft Landing.command'], input='0\n')
-            assert 'Usage:' in run([app / 'soft-landing', '--help'])
+            assert 'SOFT LANDING' in offline([launcher], input='0\n')
+            assert 'Usage:' in offline([app / 'soft-landing', '--help'])
         # Drive the installed menu by prompt, including option 6 with child processes blocked.
-        run([node, ROOT / 'test/menu.test.js', '--installed-app', app])
+        offline([node, ROOT / 'test/menu.test.js', '--installed-app', app])
         # An update must not silently overwrite the user's existing installation.
         marker = installed / 'keep-my-file.txt'
         marker.write_text('preserve me')
-        run(command, expected=1, env=env)
+        offline(command, expected=1)
         assert marker.read_text() == 'preserve me'
+        # The documented manual update preserves the backup and unrelated desktop files.
+        backup = base / 'previous installation'
+        installed.rename(backup)
+        launcher.unlink()
+        launcher.write_text('user shortcut')
+        update_env = dict(env, CODEX_HOME=str(base / 'unused'))
+        if os.name == 'nt':
+            output = offline([*command, '-SkillRoot', skill_root, '-NoCheck'], env=update_env)
+        else:
+            update_env.update(SOFT_LANDING_SKILL_ROOT=str(skill_root), SOFT_LANDING_NO_CHECK='1')
+            output = offline(['/bin/bash', package / 'install.sh'], env=update_env)
+        assert 'Checking Codex setup' not in output and not (base / 'unused').exists()
+        assert 'Desktop launcher unavailable' in output and 'double-clicking' not in output
+        assert launcher.read_text() == 'user shortcut'
+        assert (backup / marker.name).read_text() == 'preserve me' and not marker.exists()
         # Report a missing prerequisite as JSON; do not accidentally use runner auth.
-        offline = dict(os.environ, CODEX_BIN=str(base / 'missing-codex.exe'))
-        result = json.loads(run([node, cli, 'doctor', '--json'], expected=2, env=offline))
+        result = json.loads(offline([node, cli, 'doctor', '--json'], expected=2))
         assert result['ok'] is False and result['canStart'] is False
         # Exercise the installed controller via a real stdio process with fake quota.
-        run([node, ROOT / 'scripts/package-smoke.js', app, project])
+        offline([node, ROOT / 'scripts/package-smoke.js', app, project])
         if codex_check:
             setup = json.loads(run([node, cli, 'doctor', '--json']))
             assert setup['ok'], setup
             run([node, ROOT / 'scripts/verify-skill-discovery.js', app, skill_root.parent, project])
             print('PASS real Codex: setup/account read and installed skill discovery, no model calls')
-        print(f'PASS {target}: manifest, install, bundled runtime, menu with offline preview, status, conflict preservation, doctor, start/resume')
+        print(f'PASS {target}: manifest, damage rejection, install, bundled runtime, launcher, menu, status, safe manual update, doctor, simulated start/resume')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
