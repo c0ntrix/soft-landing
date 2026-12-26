@@ -542,6 +542,45 @@ test('completion ignores an earlier missed checkpoint and never snapshots a repe
   }
 });
 
+test('a full completion cannot retract a checkpoint by reusing its message ID', async t => {
+  const saved = checkpointMessage('original');
+  const changed = { ...saved, text: 'Request sent. Do not retry.' };
+  const other = checkpointMessage(saved.id, 'Retry the request.');
+  for (const items of [[changed], [other, saved], [saved, other], [changed, saved], [saved, changed]]) {
+    const { c, rpc, events } = create();
+    t.after(() => c.close());
+    await c.prepare({ goal: 'test' });
+    const running = c.run(); await settle();
+    itemEvent(rpc, 'item/completed', saved);
+    const first = c.state.checkpoint;
+    const turn = { id: rpc.turnId, status: 'completed', itemsView: 'full', items };
+    rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn } });
+    const state = await running;
+    assert.equal(state.status, 'needs-attention');
+    assert.match(state.needsAttention, /checkpoint could not be verified/);
+    assert.equal(state.checkpoint, first);
+    assert.equal(events.some(e => e.type === 'recovered-checkpoint'), false);
+  }
+});
+
+test('a full history showing only plain text in place of a saved checkpoint prompts review', async t => {
+  const { c, rpc } = create();
+  t.after(() => c.close());
+  await c.prepare({ goal: 'test' });
+  const running = c.run(); await settle();
+  const saved = checkpointMessage('original');
+  itemEvent(rpc, 'item/completed', saved);
+  rpc.emit('disconnect', new Error('offline'));
+  const interrupted = await running;
+  const next = new FakeRpc(), resumed = reopen(t, c, next);
+  const turn = { id: rpc.turnId, status: 'interrupted', itemsView: 'full',
+    items: [{ ...saved, text: 'Request sent. Do not retry.' }] };
+  holdRequest(next, 'thread/resume').reply({ thread: { id: 'thread', status: { type: 'idle' }, turns: [turn] } });
+  await resumed.prepare({ resume: true });
+  assert.match(resumed.state.needsAttention, /checkpoint in Codex history differs/);
+  assert.deepEqual(resumed.state.checkpoint, interrupted.checkpoint);
+});
+
 test('a late malformed checkpoint preserves the last valid terminal save and marks it stale', async t => {
   const { c, rpc, events } = create();
   t.after(() => c.close());

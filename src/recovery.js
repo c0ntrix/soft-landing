@@ -136,24 +136,27 @@ const isTool = item => item && !contextItems.has(item.type);
 const fullItems = turn => Array.isArray(turn.items) && (turn.itemsView ?? 'full') === 'full';
 
 // Keep only a fixed-size receipt for each completed message in a long turn.
-export function messageReceipt(item) {
-  return hash('sha256', JSON.stringify([item.id, item.text]));
-}
-
 export class StreamedMessages {
   #ids = new Map();
   #checkpointTexts = new Map();
   receipts = [];
 
-  record(item, hasCheckpoint) {
-    const receipt = messageReceipt(item);
+  compare(item, hasCheckpoint) {
+    const receipt = hash('sha256', JSON.stringify([item.id, item.text]));
     const id = typeof item.id === 'string' && item.id ? hash('sha256', item.id) : null;
     const previous = id && this.#ids.get(id);
-    if (previous?.receipt === receipt) return 'duplicate';
+    const duplicate = previous?.receipt === receipt;
+    const conflict = previous && !duplicate && (hasCheckpoint || previous.hasCheckpoint);
+    return { receipt, id, duplicate, conflict };
+  }
+
+  record(item, hasCheckpoint) {
+    const { receipt, id, duplicate, conflict } = this.compare(item, hasCheckpoint);
+    if (duplicate) return 'duplicate';
     // Keep conflicting observations in order so the final item list cannot
     // silently replace a disputed message with a different snapshot.
     this.receipts.push(receipt);
-    if (previous && (hasCheckpoint || previous.hasCheckpoint)) return 'conflict';
+    if (conflict) return 'conflict';
     if (id) this.#ids.set(id, { receipt, hasCheckpoint });
     if (hasCheckpoint) {
       // Identical text can be a new save under a different ID. If either
@@ -169,10 +172,13 @@ export class StreamedMessages {
 
 // Only a live completion can supply a missing snapshot. Earlier notes
 // cannot be paired with files observed after a subsequent tool or on resume.
-export function completionCheckpoint(turn, streamed, toolIds) {
+export function completionCheckpoint(turn, messages, toolIds) {
   if (!Array.isArray(turn.items)) return;
+  const warning = 'The final checkpoint could not be verified. Check the Codex thread and files before relying on the saved step.';
+  const streamed = messages.receipts;
   const ids = new Set(), missing = new Set(toolIds);
-  let trusted = fullItems(turn), matched = 0, laterTool = false;
+  const full = fullItems(turn);
+  let trusted = full, matched = 0, laterTool = false;
   let pending, unseen = false;
   for (const item of turn.items) {
     if (!item?.type) { trusted = false; continue; }
@@ -185,9 +191,13 @@ export function completionCheckpoint(turn, streamed, toolIds) {
     if (item.type !== 'agentMessage') continue;
     if (typeof item.id !== 'string' || !item.id || ids.has(item.id)) trusted = false;
     ids.add(item.id);
-    const known = streamed[matched] === messageReceipt(item);
-    if (known) matched++;
     const { blocks } = parseAgentMessage(item.text);
+    const { receipt, conflict } = messages.compare(item, blocks.length > 0);
+    // The full list can repeat the original after a contradiction, or
+    // replace the checkpoint with plain text under the same message ID.
+    if (full && conflict) return { warning };
+    const known = streamed[matched] === receipt;
+    if (known) matched++;
     const last = blocks.at(-1);
     if (!last) continue;
     const valid = blocks.findLast(block => block.checkpoint);
@@ -206,19 +216,18 @@ export function completionCheckpoint(turn, streamed, toolIds) {
     }
   }
   if (!unseen || (!pending && matched === streamed.length)) return;
-  if (!trusted || matched !== streamed.length || missing.size || laterTool) {
-    return { warning: 'The final checkpoint could not be verified. Check the Codex thread and files before relying on the saved step.' };
-  }
+  if (!trusted || matched !== streamed.length || missing.size || laterTool) return { warning };
   return pending;
 }
 
 // A historical message may be newer than the last local snapshot, but
 // the files available during thread/resume can already include manual edits.
 function checkHistoricalCheckpoint(state, turn) {
-  let checkpoint, invalid = false;
+  let checkpoint, invalid = false, hasMessages = false;
   for (let i = turn.items.length - 1; i >= 0; i--) {
     const item = turn.items[i];
     if (item?.type !== 'agentMessage') continue;
+    hasMessages = true;
     const { blocks } = parseAgentMessage(item.text);
     if (blocks.at(-1)?.error) invalid = true;
     checkpoint = blocks.findLast(block => block.checkpoint)?.checkpoint;
@@ -226,7 +235,8 @@ function checkHistoricalCheckpoint(state, turn) {
   }
   const changed = checkpoint && Object.keys(checkpoint)
     .some(key => !isDeepStrictEqual(checkpoint[key], state.checkpoint?.[key]));
-  if (changed || (invalid && !state.invalidCheckpoint)) {
+  const missing = state.lastTurnCheckpointSaved && hasMessages && !checkpoint;
+  if (missing || changed || (invalid && !state.invalidCheckpoint)) {
     state.needsAttention ||= 'The last checkpoint in Codex history differs from the local save. Check the thread and current files before relying on the saved step.';
   }
 }

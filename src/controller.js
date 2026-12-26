@@ -537,7 +537,7 @@ export class Controller extends EventEmitter {
       // Completion can include actions missing from the item stream. Recover
       // their identities without duplicating raw results or reasoning.
       this.recordHistory([p.turn]);
-      const final = completionCheckpoint(p.turn, this.streamedMessages.receipts, this.streamedTools);
+      const final = completionCheckpoint(p.turn, this.streamedMessages, this.streamedTools);
       if (final?.warning) this.state.needsAttention ||= final.warning;
       else if (final) {
         this.saveBlocks(final.blocks, final.invalidCheckpoint);
