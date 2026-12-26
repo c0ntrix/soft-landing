@@ -191,22 +191,38 @@ test('a lost turn receipt carries guidance as unconfirmed evidence, never as a f
   assert.equal(read('receipt.txt'), 'recorded\n');
 });
 
-test('after a hard kill, resume reports an unfinished command found only in the interrupted turn history', posix, async t => {
-  const { child, closed, state, read, run, resume } = await start(t, 'crash');
-  const { childPid } = JSON.parse(read('.soft-landing/controller.lock'));
+async function checkHardKill(t, scenario) {
+  const { child, closed, state, file, read, run, resume } = await start(t, scenario);
+  // Windows can terminate the app-server with the controller. Wait for the
+  // full write in that case, and exercise the later pipe-close write on POSIX.
+  if (scenario === 'crash-after-receipt') {
+    await until(() => existsSync(file('receipt.txt')) && read('receipt.txt') === 'recorded\n');
+  } else assert.equal(existsSync(file('receipt.txt')), false);
+  const lock = '.soft-landing/controller.lock';
+  const { pid, childPid } = JSON.parse(read(lock));
+  assert.equal(pid, child.pid);
+  assert.equal(alive(childPid), true);
   assert.equal(child.kill('SIGKILL'), true);
   assert.deepEqual(await closed, [null, 'SIGKILL']);
   await until(() => !alive(childPid));
   assert.equal(read('receipt.txt'), 'recorded\n');
   assert.deepEqual(state().tools, {});
+  assert.equal(existsSync(file(lock)), true);
   const unlocked = run('unlock');
   assert.equal(unlocked.status, 0, unlocked.stderr);
+  assert.equal(existsSync(file(lock)), false);
   const handoff = resume();
   assert.equal(handoff.uncertainTools.review?.status, 'outcome-unknown');
   assert.equal(handoff.uncertainTools.review.command, 'record receipt');
   assert.equal(handoff.toolActivitySinceCheckpoint, true);
   assert.equal(read('receipt.txt'), 'recorded\n');
-});
+}
+
+test('after a hard kill, resume reports an unfinished command found only in the interrupted turn history',
+  t => checkHardKill(t, 'crash-after-receipt'));
+
+test('resume also recovers a command that writes after a hard kill of the controller', posix,
+  t => checkHardKill(t, 'crash'));
 
 test('Ctrl+C during shutdown keeps the workspace locked until the app-server exits, then releases it', posix, async t => {
   const { child, closed, state, file, read } = await start(t, 'shutdown');

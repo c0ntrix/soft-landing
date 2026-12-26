@@ -75,6 +75,7 @@ input.on('line', line => {
     writeFileSync('draft.md', 'original\n', { flag: 'wx' });
     reply({ turn: { id: 'one' } });
     notify('item/completed', { item: message });
+    if (scenario === 'crash-after-receipt') receipt();
     if (scenario === 'shutdown' || scenario === 'complete') send(completed);
     if (scenario === 'late-denial') notify('account/rateLimits/updated', quota(85));
     if (scenario === 'reject') notify('account/rateLimits/updated', quota(95));
