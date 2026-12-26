@@ -4,7 +4,7 @@
 
 The plugins use the agent’s own lifecycle events. The agent still owns
 the conversation, permissions and tools. Both plugins include the same
-[skill](../skills/soft-landing/SKILL.md) as the standalone install.
+[skill](AGENT-SETUP.md#use-your-existing-chat) as the standalone install.
 
 | Boundary | Codex | Claude Code |
 | --- | --- | --- |

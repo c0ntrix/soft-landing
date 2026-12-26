@@ -1,6 +1,6 @@
 # Verify a download
 
-Download a **platform ZIP** and the matching **.zip.sha256** file from the
+Download a **ZIP** and the matching **.zip.sha256** file from the
 [same release](https://github.com/c0ntrix/soft-landing/releases). Put the two
 files together. Open a terminal in that folder and use the exact ZIP filename
 in place of `FILE.zip`.
@@ -13,6 +13,14 @@ tr -d '\r' < FILE.zip.sha256 | shasum -a 256 -c -
 
 Look for `OK` beside the correct filename. The first command handles
 Windows line endings in checksum files. It leaves both files intact.
+
+**Linux**
+
+```sh
+tr -d '\r' < FILE.zip.sha256 | sha256sum -c -
+```
+
+Look for `OK` beside the correct filename.
 
 **Windows PowerShell**
 
@@ -36,9 +44,14 @@ gh attestation verify FILE.zip --repo c0ntrix/soft-landing
 
 Check the signing workflow and source revision against the release tag.
 GitHub documents [what a build attestation establishes](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds).
-The launchers and installers are unsigned. Review [what they change](../SECURITY.md)
-and [extract into an empty folder](../INSTALLATION.md#2-open-the-menu).
-Use **OPEN** from that folder or **INSTALL** for a Codex skill and shortcut.
+
+Extract the verified ZIP into an empty folder.
+
+- **Skill** · Copy the entire [skill folder](../INSTALLATION.md#manual-installation)
+  to your agent’s directory. It requires Node.js 22+.
+- **Desktop** · Use [OPEN or INSTALL](../INSTALLATION.md#2-open-the-menu).
+  The launchers and installers are unsigned. Review [what they change](../SECURITY.md).
+- **Source** · Use the rebuild instructions below.
 
 ## Rebuild from source
 
@@ -58,6 +71,10 @@ includes `SOURCE-FILES.json`. Rebuilding it ignores unrelated local notes.
 The [package workflow](https://github.com/c0ntrix/soft-landing/actions/workflows/release.yml)
 runs on Windows x64, macOS Apple silicon and macOS Intel. Each native job
 builds its ZIP, verifies the manifest and exercises both launch paths.
+The workflow checks local documentation paths inside the archives.
+It also tests the portable skill separately from the desktop
+install. It saves a draft in a plain folder, edits it and verifies that a
+fresh process detects the change.
 
 - Reject damaged files and a truncated installer. Preserve an existing skill,
   its backup and unrelated shortcuts on update.

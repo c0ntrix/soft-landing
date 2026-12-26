@@ -6,11 +6,13 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import runpy
 import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import unquote, urlsplit
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,6 +42,17 @@ def verify_checksum(archive):
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     assert archive.with_suffix('.zip.sha256').read_bytes() == f'{digest}  {archive.name}\n'.encode('ascii')
 
+def verify_doc_paths(folder):
+    # A link that works on GitHub can be missing in a smaller desktop ZIP.
+    for doc in folder.rglob('*.md'):
+        text = re.sub(r'^```.*?^```', '', doc.read_text(encoding='utf-8'), flags=re.M | re.S)
+        for link in re.findall(r'(?:\]\(|(?:href|src)=")([^\s)"]+)', text):
+            url = urlsplit(link)
+            if url.scheme or url.netloc or not url.path:
+                continue
+            target = (doc.parent / unquote(url.path)).resolve()
+            assert target.is_relative_to(folder.resolve()) and target.exists(), (doc, link)
+
 def verify_source_rebuild(base, node, env):
     # Keep both archives out of dist on platform-only jobs.
     offline = partial(run, env=env)
@@ -49,6 +62,7 @@ def verify_source_rebuild(base, node, env):
     with zipfile.ZipFile(source) as zipped:
         zipped.extractall(base)
     tree = base / source.stem
+    verify_doc_paths(tree)
     expected = {p.relative_to(tree / 'skills').as_posix(): p
                 for p in (tree / 'skills/soft-landing').rglob('*') if p.is_file()}
     expected['soft-landing/LICENSE'] = tree / 'LICENSE'
@@ -58,6 +72,7 @@ def verify_source_rebuild(base, node, env):
             assert zipped.read(name) == path.read_bytes(), name
         zipped.extractall(base)
 
+    verify_doc_paths(base / 'soft-landing')
     # Use only the bundled executable, with the standalone CLI outside a plain project.
     project = base / 'plain project with spaces'
     project.mkdir()
@@ -140,6 +155,7 @@ def verify(target, codex_check=False):
         manifest = json.loads(manifest_file.read_text())
         actual = {p.relative_to(package).as_posix() for p in package.rglob('*') if p.is_file()}
         assert actual == set(manifest) | {'CONTENTS.sha256.json'}
+        verify_doc_paths(package)
         assert {'INSTALLATION.md', 'docs/CLI.md', 'docs/banner.svg', 'docs/PACKAGE-CHECK.md',
                 'docs/AGENT-SETUP.md', 'docs/BENCHMARK.md'} <= actual
         assert not actual.intersection({'docs/LAUNCH.md', 'docs/RELEASE-PLAN.md'})
@@ -307,7 +323,10 @@ def verify(target, codex_check=False):
         assert not observed.exists() and 'Checking Codex setup' not in output
         assert f'Installed Soft Landing {VERSION}' in output and 'Check setup' in output
         assert 'View a paused example (offline)' in output
-        assert '$soft-landing save my place.' in output
+        invitation = 'Use Soft Landing. Save my place at each milestone.'
+        assert invitation in output and '$soft-landing save my place.' in output
+        assert output.index(invitation) < output.index('$soft-landing save my place.')
+        assert 'Automatic quota checks' in output
         assert (installed / 'SKILL.md').exists()
         assert not (installed / 'local-file.txt').exists()
         app = installed / 'app'

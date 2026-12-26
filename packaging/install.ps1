@@ -86,7 +86,10 @@ public static class LandingShortcut {
         Write-Host ('Open the menu with Win+R and run' + [Environment]::NewLine + '  powershell.exe ' + ($landingArguments -f $landingApp))
     }
     Write-Host ''
-    Write-Host 'Installation finished offline. In your Codex chat, try "$soft-landing save my place."'
+    Write-Host 'Codex skill installed offline. Add this to your next prompt'
+    Write-Host '  Use Soft Landing. Save my place at each milestone.'
+    Write-Host 'To save right now, try "$soft-landing save my place."'
+    Write-Host 'Automatic quota checks require the plugin. See INSTALL.md in the ZIP.'
     Write-Host 'If the skill is missing, restart Codex and reopen the same chat.'
     Write-Host 'Menu options    1  Check setup    6  View a paused example (offline)'
     exit 0

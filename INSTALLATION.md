@@ -1,6 +1,8 @@
 # Install Soft Landing
 
-Ask your coding agent to handle setup or follow the steps below.
+Ask your coding agent to handle setup or follow the steps below. To
+choose [individual chats](docs/AGENT-SETUP.md#choose-which-chats-to-protect),
+replace `for all my chats` with `only when I ask`.
 
 ```text
 Install Soft Landing for all my chats using
@@ -40,9 +42,10 @@ can replace an existing copy. Project installs can add a
 
 ### Manual installation
 
-For a project with Node.js 22+, copy the **entire**
-[`skills/soft-landing` directory](skills/soft-landing) to the location
-below. No package install is required. Keep `app/` beside `SKILL.md`.
+With Node.js 22+, extract the [skill ZIP](#1-download-your-zip) or use
+`skills/soft-landing` from the source ZIP. Copy the
+**entire `soft-landing` folder** to the location below. Keep `app/` beside
+`SKILL.md`. No package install is required.
 
 | Agent | Project location |
 | --- | --- |
@@ -56,18 +59,17 @@ out. [What gets stored](SECURITY.md)
 
 ## 1. Download your ZIP
 
-The desktop downloads below are from the previous beta. Use the skill
-or plugins above for the current in-chat workflow.
+For [Soft Landing releases](https://github.com/c0ntrix/soft-landing/releases),
+open **Assets** under the version you want. Download the ZIP and its
+matching `.zip.sha256` file. [Verify both](docs/PACKAGE-CHECK.md) before
+extracting. The skill ZIP is available from 0.4.0-beta.1 onward.
 
-Choose the [0.3.0-beta.2 ZIP](https://github.com/c0ntrix/soft-landing/releases/tag/v0.3.0-beta.2)
-for your computer. Save the matching SHA-256 file to
-[verify the download](docs/PACKAGE-CHECK.md).
-
-| Platform ZIP | Checksum |
+| Choose | Filename ending |
 | --- | --- |
-| [Apple silicon Mac](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.2/soft-landing-0.3.0-beta.2-macos-arm64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.2/soft-landing-0.3.0-beta.2-macos-arm64.zip.sha256) |
-| [Intel Mac](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.2/soft-landing-0.3.0-beta.2-macos-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.2/soft-landing-0.3.0-beta.2-macos-x64.zip.sha256) |
-| [Windows x64](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.2/soft-landing-0.3.0-beta.2-windows-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.2/soft-landing-0.3.0-beta.2-windows-x64.zip.sha256) |
+| [Standalone skill](#manual-installation) · Linux, Mac or Windows with Node.js 22+ | `-skill.zip` |
+| Desktop · Apple silicon Mac | `-macos-arm64.zip` |
+| Desktop · Intel Mac | `-macos-x64.zip` |
+| Desktop · Windows x64 | `-windows-x64.zip` |
 
 On a Mac, check **Apple menu → About This Mac**. On Windows, choose x64
 for a 64-bit Intel or AMD processor. The
@@ -124,7 +126,7 @@ Enter a menu number and press **Enter** after each answer.
    leave files alone. By default it can edit them, and Soft Landing saves
    records in `.soft-landing/`. Enter `y` or `yes` to start a separate
    Codex task that uses your quota. Leave the window open. Press **Ctrl+C**
-   once to request an early checkpoint and pause.
+   once to ask Codex to save and pause early.
 
 To return, choose **4** and the same project. Select the task and check
 the recorded progress, changed files and uncertain actions. Press `q` for
