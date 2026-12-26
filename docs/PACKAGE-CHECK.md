@@ -25,9 +25,9 @@ built its native ZIP, verified its manifest and installed it into an isolated pa
 with spaces. Bundled-runtime CLI/menu startup, reinstallation protection and a
 simulated task/checkpoint/resume flow passed on each platform.
 
-The Mac checks use a simulated Codex server. Real Mac account, sandbox and model
-behavior still need user testing. The tagged release workflow repeats these checks
-and publishes only after all three platform jobs pass.
+These Mac checks use a simulated Codex server. See the [validation report](TEST-REPORT.md)
+for the separate signed-in Apple Silicon test. The tagged release workflow
+repeats the package checks and publishes only after all three platform jobs pass.
 
 The builder downloads Node 24.21.0 distributions using pinned SHA256 values, extracts
 only runtime/license files, copies an explicit source allowlist and generates
