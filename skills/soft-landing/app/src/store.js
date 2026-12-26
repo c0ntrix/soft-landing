@@ -3,6 +3,7 @@ import {
   fsyncSync, appendFileSync, fstatSync, readSync, unlinkSync, rmSync, statSync, lstatSync, realpathSync, constants,
 } from 'node:fs';
 import { resolve, relative, isAbsolute, join, dirname, sep } from 'node:path';
+import { isUtf8 } from 'node:buffer';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { readLegacyState } from './recovery.js';
@@ -23,7 +24,10 @@ export function runsRoot(cwd) { return directory(join(storageRoot(cwd), 'runs'))
 const readFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 function readJson(file) {
   if (!lstatSync(file).isFile()) throw new Error(`Expected a regular file at ${file}`);
-  return JSON.parse(readFileSync(file, { encoding: 'utf8', flag: readFlags }));
+  // Lossy decoding can turn an existing path into an apparently missing file.
+  const bytes = readFileSync(file, { flag: readFlags });
+  if (!isUtf8(bytes)) throw new SyntaxError('Invalid UTF-8 in saved JSON.');
+  return JSON.parse(bytes.toString());
 }
 
 function publishExclusive(temp, file) {

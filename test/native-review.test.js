@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { main } from '#app/cli.js';
 import { checkpointTools } from '#app/portable.js';
-import { RunStore } from '#app/store.js';
+import { RunStore, snapshot } from '#app/store.js';
 
 const cli = fileURLToPath(import.meta.resolve('#app/cli.js'));
 
@@ -145,4 +145,53 @@ test('a replaced portable folder never silently redirects review to an older sav
     assert.match(run(['status', '--list']), /portable-new.*Cannot read saved state/);
     assert.equal(JSON.parse(run(['review', '--run', old.id])).id, old.id);
   }
+});
+
+test('offline status warns before showing a copied project’s notes or file comparisons', t => {
+  const { cwd, run } = project(t);
+  const original = join(cwd, 'private original'), copy = join(cwd, 'copy');
+  mkdirSync(original);
+  writeFileSync(join(original, 'draft.md'), 'First');
+  const notes = { goal: 'Draft a note', files: ['draft.md'], nextStep: 'Read the draft.' };
+  const { id } = JSON.parse(run(['save', '--json', '--cwd', original], 0, JSON.stringify(notes)));
+  cpSync(original, copy, { recursive: true });
+  writeFileSync(join(copy, 'draft.md'), 'Second');
+  assert.match(run(['review', '--run', id, '--cwd', copy], 1), /Cannot review/);
+  const status = ['status', '--cwd', copy, '--run', id];
+  const warning = /Offline review only.*original project folder/;
+  const summary = run([...status, '--summary']);
+  assert.match(summary, warning);
+  assert.match(summary, /Read the draft/);
+  const files = run([...status, '--files']);
+  assert.match(files, warning);
+  assert.match(files, /changed "draft.md"/);
+  assert.match(JSON.parse(run([...status, '--json'])).checkpointWarning, warning);
+  assert.match(JSON.parse(run(['status', '--json', '--cwd', copy]))[0].checkpointWarning, warning);
+  const alias = join(cwd, 'alias');
+  symlinkSync(original, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const originalFiles = run(['status', '--cwd', alias, '--run', id, '--files']);
+  assert.doesNotMatch(originalFiles, /Offline review only/);
+  assert.match(originalFiles, /unchanged "draft.md"/);
+});
+
+test('damaged UTF-8 cannot turn an existing file into a missing one during pickup', t => {
+  const { cwd, run, save } = project(t);
+  const older = save('portable-old', 1);
+  const newer = save('portable-new', 2);
+  const file = 'Résumé.md';
+  writeFileSync(join(cwd, file), 'Draft');
+  const state = newer.load();
+  state.checkpoint.files = [file];
+  state.checkpoint.actualState = snapshot(cwd, [file], { includeGit: false });
+  newer.save(state);
+  assert.equal(JSON.parse(run(['review', '--latest'])).files[0].status, 'unchanged');
+  const path = join(newer.dir, 'state.json');
+  const bytes = readFileSync(path);
+  // Damage both the listed path and its matching key in the fingerprint map.
+  for (let i = bytes.indexOf(file); i >= 0; i = bytes.indexOf(file, i + 1)) bytes[i + 1] = 0xff;
+  writeFileSync(path, bytes);
+  assert.match(run(['status', '--list']), /portable-new.*Cannot read saved state/);
+  assert.match(run(['review', '--latest'], 1), /damaged/);
+  assert.match(run(['review', '--run', newer.id], 1), /Cannot review/);
+  assert.equal(JSON.parse(run(['review', '--run', older.id])).id, older.id);
 });

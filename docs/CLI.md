@@ -86,6 +86,12 @@ Treat the notes as history. Review current files and external effects
 before acting. A `portable-` ID works across agents in the same folder.
 The `resume` command is only for supervised Codex tasks.
 
+In a copy of the project, `status --run ID --summary` can still show
+the original notes. `status --run ID --files` compares them with files
+in the copy. Both warn you about the move. Return to the original
+folder for a handoff. If a save is damaged, check the project yourself
+before choosing an earlier ID.
+
 ## Preview a Codex quota check
 
 ```sh

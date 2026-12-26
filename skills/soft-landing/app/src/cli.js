@@ -210,11 +210,21 @@ function reviewCheckpoint({ cwd, run, latest }) {
   printReview(review);
 }
 
+// Keep local recovery available, but don't present another project's notes
+// and this folder's file checks as a current handoff.
+function statusWarning(cwd, run) {
+  if (run.cwd && run.cwd !== cwd && !sameWorkspace(run.cwd, cwd)) {
+    return 'Offline review only. File checks use this folder. Open the original project folder to continue or share this task.';
+  }
+  if (run.kind === 'portable' && !canReviewPortable(cwd, run)) {
+    return 'Offline review only. The saved notes are unavailable for handoff.';
+  }
+}
+
 // Corrupt saves can include invalid IDs, free-form statuses or annotated dates.
 function listEntry(cwd, run, at) {
   const name = validRunId(run.id) ? run.id : '[invalid run ID]';
-  const unavailable = run.kind === 'portable' && !canReviewPortable(cwd, run);
-  const label = unavailable ? 'Unavailable for handoff' : statusLabel(run.status);
+  const label = statusWarning(cwd, run) ? 'Unavailable for handoff' : statusLabel(run.status);
   return `${name}  ${at ? new Date(at).toISOString() : 'No date'}  ${label}`;
 }
 
@@ -225,8 +235,11 @@ function showStatus(cwd, values) {
     return console.log(JSON.stringify(args));
   }
   const state = values.run && new RunStore(cwd, values.run).load();
-  if (values.files) return console.log(plain(formatRunFiles(cwd, state)));
-  if (values.summary) return console.log(plain(formatRunSummary(state)));
+  if (values.files || values.summary) {
+    const warning = statusWarning(cwd, state);
+    if (warning) console.log(warning);
+    return console.log(plain(values.files ? formatRunFiles(cwd, state) : formatRunSummary(state)));
+  }
   if (values.list || (!state && !values.json && process.stdout.isTTY)) {
     const runs = listRuns(cwd, { select: values.list ? (run, at) => listEntry(cwd, run, at) : taskHeading });
     if (!runs.length) return console.log('No Soft Landing tasks in this project yet.');
@@ -242,7 +255,8 @@ function showStatus(cwd, values) {
     updatedAt: run.kind === 'portable' ? run.checkpoint?.at : run.updatedAt, kind: run.kind,
     pendingResumePrompt: run.pendingResumePrompt, unconfirmedResumePrompt: run.unconfirmedResumePrompt,
     checkpoint: run.checkpointFile, nextStep: run.checkpoint?.nextStep,
-    checkpointWarning: checkpointWarning(run), error: run.error, needsAttention: run.needsAttention,
+    checkpointWarning: [statusWarning(cwd, run), checkpointWarning(run)].filter(Boolean).join(' ') || undefined,
+    error: run.error, needsAttention: run.needsAttention,
     ...(values.json && !state ? {
       unknownActions: run.tools && Object.values(run.tools).filter(needsVerification).length,
       unknownDeliveries: run.warnings?.filter(w => w.status === 'delivery-outcome-unknown').length,
