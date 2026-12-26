@@ -3,19 +3,42 @@ import { isAbsolute, join } from 'node:path';
 import { readSmallJson } from '../soft-landing/app/src/inputs.js';
 import { atomicJson } from '../soft-landing/app/src/store.js';
 
-// An explicit invitation lasts for this conversation, including a resume.
-// The empty marker needs no shared index or transcript access.
-export function chatEnabled(dir, session, invite) {
-  if (!session || !dir || !isAbsolute(dir)) throw new Error('Missing chat identity or plugin data');
-  if (invite) mkdirSync(dir, { recursive: true, mode: 0o700 });
+// Both markers use only the chat hash. A turn ID isn't always available.
+function markerPath(dir, session, prefix, create) {
+  if (!/^[a-f0-9]{64}$/.test(session) || !dir || !isAbsolute(dir)) throw new Error('Missing chat identity or plugin data');
+  if (create) mkdirSync(dir, { recursive: true, mode: 0o700 });
   const root = lstatSync(dir, { throwIfNoEntry: false });
-  if (!root) return false;
+  if (!root) return;
   if (!root.isDirectory()) throw new Error('Invalid plugin data directory');
-  const marker = join(dir, 'active-' + session);
+  return join(dir, prefix + session);
+}
+
+// An explicit invitation lasts for this conversation, including a resume.
+export function chatEnabled(dir, session, invite) {
+  const marker = markerPath(dir, session, 'active-', invite);
+  if (!marker) return false;
   if (invite) mkdirSync(marker, { recursive: true, mode: 0o700 });
   const entry = lstatSync(marker, { throwIfNoEntry: false });
   if (entry && !entry.isDirectory()) throw new Error('Invalid chat marker');
   return Boolean(entry);
+}
+
+// A weekly reset can outlast the turn cache. Keep one empty marker per
+// interrupted chat. Only the first admitted prompt can remove it.
+export function rememberPause(dir, session) {
+  try {
+    const marker = markerPath(dir, session, 'paused-', true);
+    mkdirSync(marker, { mode: 0o700 });
+  } catch { /* A reminder must never prevent a pause. */ }
+}
+
+export function takePause(dir, session) {
+  try {
+    const marker = markerPath(dir, session, 'paused-', false);
+    if (!marker || !lstatSync(marker, { throwIfNoEntry: false })?.isDirectory()) return false;
+    rmdirSync(marker);
+    return true;
+  } catch { return false; }
 }
 
 // An empty directory gives concurrent hook processes an exclusive claim. The

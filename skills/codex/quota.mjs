@@ -2,7 +2,7 @@ import { hash } from 'node:crypto';
 import { pluginSettings } from '../soft-landing/app/src/config.js';
 import { percentage } from '../soft-landing/app/src/limits.js';
 import { assess, checkProfile } from '../soft-landing/app/src/plugin-quota.js';
-import { beginCheck, chatEnabled } from './checks.mjs';
+import { beginCheck, chatEnabled, rememberPause, takePause } from './checks.mjs';
 
 export { checkProfile };
 
@@ -18,13 +18,14 @@ async function readEvent(event, input) {
     size += chunk.length;
     if (size <= maxEvent) chunks.push(chunk);
   }
-  if (size > maxEvent) return {};
+  if (size > maxEvent) return { oversized: true };
   const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
   if (data?.hook_event_name !== event) throw new Error('Unexpected event');
   const valid = id => typeof id === 'string' && id.length > 0 && id.length < 256;
   if (!valid(data.session_id)) return {};
   return {
     session: hash('sha256', data.session_id),
+    foreground: data.agent_id == null,
     key: valid(data.turn_id) ? hash('sha256', JSON.stringify([data.session_id, data.turn_id])) : undefined,
     invite: event === 'UserPromptSubmit' && data.agent_id == null && typeof data.prompt === 'string' &&
       /^\s*Use Soft Landing\.(?:\s|$)/i.test(data.prompt),
@@ -80,6 +81,9 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
   try { policy = pluginSettings(env); }
   catch { return { systemMessage: 'Soft Landing could not read its thresholds or activation mode. Check SOFT_LANDING_THRESHOLDS or soft-landing.json. No pause applied.' }; }
   if (policy.onMentionOnly) {
+    if (context.oversized) {
+      return { systemMessage: 'Soft Landing could not verify activation for an event over 4 MiB. No check this time. To enable checks, start a short prompt with "Use Soft Landing."' };
+    }
     try { if (!chatEnabled(env.PLUGIN_DATA, context.session, context.invite)) return {}; }
     catch { return { systemMessage: 'Soft Landing could not verify activation for this chat. No automatic pause for this event.' }; }
   }
@@ -92,9 +96,17 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
     catch { result = { level: 'unknown' }; }
     try { cache.remember?.(result.level); } catch { /* Keep the live decision. */ }
     if (tool && cache.notified?.(result.level)) return {};
-    if (context.invite && policy.onMentionOnly && result.level === 'ok') {
-      return { systemMessage: 'Soft Landing is checking quota in this chat.' };
+    const response = context.invite && policy.onMentionOnly && result.level === 'ok'
+      ? { systemMessage: 'Soft Landing is checking quota in this chat.' }
+      : notice(event, result.level, result.window);
+    if (!context.foreground) return response;
+    if (tool && result.level === 'pause') rememberPause(env.PLUGIN_DATA, context.session);
+    if (!tool && result.level !== 'pause' && takePause(env.PLUGIN_DATA, context.session)) {
+      const hint = 'Soft Landing requested a pause in this chat. Only if the user wants to continue that work, ' +
+        'use the Soft Landing skill to verify the last action before retrying it. A matching save may be missing.';
+      const additionalContext = [hint, response.hookSpecificOutput?.additionalContext].filter(Boolean).join('\n');
+      return { ...response, hookSpecificOutput: { hookEventName: event, additionalContext } };
     }
-    return notice(event, result.level, result.window);
+    return response;
   } finally { cache.release?.(); }
 }

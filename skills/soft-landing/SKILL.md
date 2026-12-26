@@ -60,11 +60,24 @@ give the user the short handoff here and say it was not confirmed.
 
 ## Pick up here
 
-Use `review --run ID` for a `portable-` ID. With no ID, use `review`
-for a single portable save or `review --latest` only if the user
-requested the newest. One call returns the notes and live file checks.
-If the choice is unclear, use `status --list` for IDs, dates and statuses,
-then ask the user. Never silently substitute an older save.
+Match the user's task and constraints to the conversation and the saved
+goal before continuing. Use the ID they supplied or the latest confirmed
+ID for that task in this chat. Even the only save in a project can belong
+to a different task.
+
+After an interruption, a save may be missing or older than the last
+action. Without a matching ID, check this chat, tool results and relevant
+files first. Don't select a project save by recency. Verify the effect of
+an interrupted action before retrying it. Explain what you verified and
+what remains uncertain. If the task or a consequential side effect is
+still ambiguous, ask before acting.
+
+Use `review --run ID` for a `portable-` ID. It returns notes and live
+file checks. For an explicit request to find a save, `review` works
+with a single save and `review --latest` selects the newest. Use the
+latter only when asked for the newest. If the choice is unclear, use
+`status --list` for IDs, dates and statuses, then ask the user. Never
+silently substitute an older save.
 
 For managed tasks, use `status --run ID --summary` and
 `status --run ID --files`. Avoid unscoped `status` and raw state.

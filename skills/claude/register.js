@@ -44,7 +44,7 @@ function notify($, text) {
 }
 
 async function check($, event, next, stateFor) {
-  const result = await next(event);
+  let result = await next(event);
   // Other mods can hide the original prompt for privacy and still allow it to run.
   if (result.block || result.preventContinuation || event.agent_id != null) return result;
   const state = stateFor(event.session_id);
@@ -65,20 +65,29 @@ async function check($, event, next, stateFor) {
   // Limit save requests to one per turn, even if a different limit takes over.
   if (prompt) state.warned = false;
   const usage = await read($);
-  if (!usage) {
-    if (invited) notify($, 'Checks on for this chat. Waiting for Claude Code to report quota.');
-    return result;
-  }
   // Compare before subtraction to include fractional thresholds.
-  if (usage.used + state.pause >= 100) {
+  if (usage && usage.used + state.pause >= 100) {
     if (prompt) {
       const block = 'Soft Landing held this prompt before it ran. ' + describe(usage) +
         ' No progress was saved by this prompt. Check /usage and submit it again in this chat when quota recovers.';
       return { ...result, block, suppressOriginalPrompt: true };
     }
+    state.paused = true;
     const stopReason = 'Soft Landing paused after the tool batch. ' + describe(usage) +
       ' A save may be missing. Check /usage and verify unconfirmed actions before continuing.';
     return { ...result, preventContinuation: true, stopReason };
+  }
+  // The old reading may have expired. Remind the next admitted prompt
+  // to verify interrupted work without claiming that quota has reset.
+  if (prompt && state.paused) {
+    state.paused = false;
+    const hint = 'Soft Landing paused after a tool batch in this chat. Only if the user wants to continue that work, ' +
+      'use soft-landing:soft-landing to verify the last action before retrying it. A matching save may be missing.';
+    result = { ...result, additionalContext: [...(result.additionalContext || []), hint] };
+  }
+  if (!usage) {
+    if (invited) notify($, 'Checks on for this chat. Waiting for Claude Code to report quota.');
+    return result;
   }
   if (invited) notify($, 'Checks on for this chat. ' + describe(usage));
   if (state.warned || usage.used + state.warning < 100) return result;
@@ -98,6 +107,7 @@ async function configure($, event, state) {
   if (args === 'off') {
     state.mode = 'off';
     state.warned = false;
+    state.paused = false;
   } else if (args === 'on') state.mode = 'on';
   else if (args) {
     const pair = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(args);

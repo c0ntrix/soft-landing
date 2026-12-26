@@ -1,6 +1,6 @@
 {
   "name": "soft-landing",
-  "version": "0.4.0-beta.1",
+  "version": "0.4.0-beta.2",
   "description": "Ask Claude to save your progress in this chat as quota runs low. Hold new prompts at your pause threshold.",
   "author": { "name": "c0ntrix" },
   "license": "MIT",

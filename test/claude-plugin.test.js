@@ -92,6 +92,53 @@ test('Claude warns once per turn across changing limits and still checks for a p
   assert.equal(hold.additionalContext, undefined);
 });
 
+test('a stopped batch prompts one recovery check after a hold, even when the reading expired', async () => {
+  const f = await fixture();
+  f.usage(window(94));
+  assert.equal((await f.event(batch)).preventContinuation, true);
+  assert.ok((await f.event(prompt)).block);
+  f.usage(window(94, 'five_hour', iso(-1)));
+  assert.deepEqual(await f.event(prompt, { block: 'Earlier decision' }), { block: 'Earlier decision' });
+  assert.deepEqual(await f.event(prompt, {}, { agent_id: 'child' }), {});
+  const previous = { sessionTitle: 'Draft', additionalContext: ['earlier hook'] };
+  const next = await f.event(prompt, previous, { prompt: 'Continue.' });
+  assert.equal(next.sessionTitle, 'Draft');
+  assert.equal(next.additionalContext[0], 'earlier hook');
+  assert.match(next.additionalContext[1], /Only if the user.*verify the last action.*save may be missing/);
+  assert.doesNotMatch(next.additionalContext[1], /reset|Continue\./);
+  assert.deepEqual(await f.event(prompt), {});
+});
+
+test('session changes, opt-out and a held prompt alone leave no recovery request', async () => {
+  const f = await fixture();
+  f.usage(window(96));
+  assert.ok((await f.event(prompt)).block);
+  f.usage(window(1));
+  assert.deepEqual(await f.event(prompt), {});
+  for (const change of ['off', 'session']) {
+    f.usage(window(96));
+    assert.equal((await f.event(batch)).preventContinuation, true);
+    if (change === 'off') {
+      await f.command('off');
+      await f.command('on');
+    } else f.switchTo('new');
+    f.usage(window(1));
+    assert.deepEqual(await f.event(prompt), {});
+  }
+});
+
+test('recovery and a new warning both reach the agent without repeating either after a batch', async () => {
+  const f = await fixture();
+  f.usage(window(96));
+  await f.event(batch);
+  f.usage(window(84));
+  const { additionalContext } = await f.event(prompt);
+  assert.equal(additionalContext.length, 2);
+  assert.match(additionalContext[0], /verify the last action/);
+  assert.match(additionalContext[1], /16% remaining.*save progress/);
+  assert.deepEqual(await f.event(batch), {});
+});
+
 test('a later turn can request a save in the same weekly window even if the first was read-only', async () => {
   const f = await fixture();
   const low = window(82, 'seven_day');

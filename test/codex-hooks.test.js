@@ -94,11 +94,80 @@ test('unknown activation never starts checks for an unrelated chat', async t => 
   assert.match((await run(prompt, 1)).systemMessage, /activation/);
   writeFileSync(file, '{"onMentionOnly":true}');
   assert.match((await run(prompt, 1, '', '')).systemMessage, /activation/);
-  assert.match((await run(tool, 2, '', '', 'x'.repeat(4 * 1024 * 1024 + 1))).systemMessage, /activation/);
+  const large = 'x'.repeat(4 * 1024 * 1024 + 1);
+  assert.match((await run(tool, 2, '', '', large)).systemMessage, /activation.*4 MiB.*short prompt/);
+  const raw = JSON.stringify({ ...JSON.parse(payload(prompt)), prompt: 'Use Soft Landing. ' + large });
+  assert.match((await run(prompt, 2, '', '', raw)).systemMessage, /activation.*4 MiB.*short prompt/);
+  assert.deepEqual(await run(prompt, 2), {});
   writeFileSync(env.PLUGIN_DATA, 'private');
   assert.match((await run(prompt, 2)).systemMessage, /activation/);
   assert.equal(readFileSync(env.PLUGIN_DATA, 'utf8'), 'private');
   assert.equal(reads(), 0);
+});
+
+function checkMarkers(dir, count) {
+  const entries = readdirSync(dir);
+  assert.ok(entries.includes('recent-checks.json'));
+  const names = entries.filter(name => name !== 'recent-checks.json');
+  assert.equal(names.length, count);
+  for (const name of names) {
+    assert.match(name, /^paused-[a-f0-9]{64}$/);
+    assert.deepEqual(readdirSync(join(dir, name)), []);
+  }
+}
+
+test('a pause before the first turn ID can still leave a reminder for this chat', async t => {
+  const { run } = fixture(t);
+  const raw = JSON.stringify({ hook_event_name: tool, session_id: 'chat' });
+  assert.match((await run(tool, 5, '', '', raw)).systemMessage, /pause/);
+  assert.match((await run(prompt, 90, 'first')).hookSpecificOutput.additionalContext, /verify the last action/);
+  assert.deepEqual(await run(prompt, 90, 'second'), {});
+});
+
+test('only the next admitted prompt in an interrupted chat gets a recovery hint', async t => {
+  const { run, env, advance } = fixture(t);
+  await run(tool, 8, 'tool-turn');
+  assert.equal((await run(prompt, 8, 'blocked')).decision, 'block');
+  advance(7 * 86400000);
+  assert.deepEqual(await run(prompt, 99, 'new', 'other'), {});
+  const child = JSON.stringify({ ...JSON.parse(payload(prompt)), agent_id: 'child' });
+  assert.deepEqual(await run(prompt, 99, '', '', child), {});
+  checkMarkers(env.PLUGIN_DATA, 1);
+
+  const replies = await Promise.all(['one', 'two'].map(id => run(prompt, 99, id)));
+  assert.equal(replies.filter(r => r.hookSpecificOutput).length, 1);
+  const hint = replies.find(r => r.hookSpecificOutput).hookSpecificOutput;
+  assert.equal(hint.hookEventName, prompt);
+  assert.match(hint.additionalContext, /Only if the user.*verify the last action.*save may be missing/);
+  assert.doesNotMatch(hint.additionalContext, /private|tool-turn|reset/i);
+  assert.deepEqual(await run(prompt, 99, 'three'), {});
+  checkMarkers(env.PLUGIN_DATA, 0);
+});
+
+test('recovery keeps existing warnings and never guesses a save or a reset', async t => {
+  const { run } = fixture(t);
+  await run(tool, 8);
+  const warning = await run(prompt, 19, 'low');
+  assert.match(warning.hookSpecificOutput.additionalContext, /verify the last action[\s\S]*19% remaining.*save progress/);
+  await run(tool, 5, 'low');
+  const unknown = await run(prompt, null, 'unavailable');
+  assert.match(unknown.systemMessage, /could not check/);
+  assert.match(unknown.hookSpecificOutput.additionalContext, /save may be missing/);
+  assert.equal((await run(prompt, null, 'another')).hookSpecificOutput, undefined);
+  const child = JSON.stringify({ ...JSON.parse(payload(tool, 'child')), agent_id: 'child' });
+  await run(tool, 8, '', '', child);
+  assert.deepEqual(await run(prompt, 99, 'ok'), {});
+});
+
+test('a damaged recovery marker never gets deleted or changes a quota decision', async t => {
+  const { run, env } = fixture(t);
+  await run(tool, 5);
+  const name = readdirSync(env.PLUGIN_DATA).find(file => file.startsWith('paused-'));
+  const privateFile = join(env.PLUGIN_DATA, name, 'notes');
+  writeFileSync(privateFile, 'private');
+  assert.deepEqual(await run(prompt, 98, 'two'), {});
+  assert.equal((await run(prompt, 8, 'three')).decision, 'block');
+  assert.equal(readFileSync(privateFile, 'utf8'), 'private');
 });
 
 test('one tool boundary after a warning can escalate without a repeat warning loop', async t => {
@@ -118,10 +187,9 @@ test('one tool boundary after a warning can escalate without a repeat warning lo
   assert.equal(reads(), 3);
   assert.match((await run(tool, 4, 'next')).systemMessage, /pause/);
   assert.match((await run(tool, 2, 'next', 'different')).systemMessage, /pause/);
-  for (const file of readdirSync(env.PLUGIN_DATA)) {
-    const record = readFileSync(join(env.PLUGIN_DATA, file), 'utf8');
-    assert.doesNotMatch(record, /chat|private|different|next|(?:remaining|account|output|prompt)/);
-  }
+  checkMarkers(env.PLUGIN_DATA, 2);
+  const record = readFileSync(join(env.PLUGIN_DATA, 'recent-checks.json'), 'utf8');
+  assert.doesNotMatch(record, /chat|private|different|next|(?:remaining|account|output|prompt)/);
   assert.doesNotMatch(JSON.stringify(end), /private/);
 });
 
@@ -208,7 +276,7 @@ test('only one of four concurrent tools asks to pause, without losing other chat
   assert.equal(reads(), 4);
   for (const id of ['one', 'two', 'three']) assert.deepEqual(await run(tool, 50, id), {});
   assert.equal(reads(), 4);
-  assert.deepEqual(readdirSync(env.PLUGIN_DATA), ['recent-checks.json']);
+  checkMarkers(env.PLUGIN_DATA, 1);
 });
 
 test('a stalled tool cannot block prompt reads or silence checks indefinitely', async t => {
@@ -223,7 +291,7 @@ test('a stalled tool cannot block prompt reads or silence checks indefinitely', 
   await run(prompt, 15);
   utimesSync(lock, 1, 1);
   assert.match((await run(tool, 1)).systemMessage, /pause/);
-  assert.deepEqual(readdirSync(env.PLUGIN_DATA), ['recent-checks.json']);
+  checkMarkers(env.PLUGIN_DATA, 1);
 });
 
 test('the most depleted critical window wins even when other data is missing', async t => {

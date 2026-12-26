@@ -28,10 +28,16 @@ The Codex plugin reads `soft-landing.json` in the Codex profile. Its
 `PLUGIN_DATA` folder holds a short list of turn hashes, check times,
 event flags and alert levels. Entries expire from the list on later writes.
 An unreadable cache can leave the original file beside a replacement.
-In **Only when I ask** mode, each invited Codex conversation also has an
-empty directory named with a hash of the chat ID. The plugin does not
-copy transcripts, account identifiers, raw prompts or tool output into
-these files. Codex and Claude Code manage their own histories separately.
+Two kinds of empty directories use a hash of the Codex chat ID.
+`active-` remembers an invitation in **Only when I ask** mode.
+`paused-` remembers a mid-turn pause request in either mode. The hook
+removes it when it lets the next prompt through in that chat. Both
+survive restarts and can remain indefinitely for an abandoned chat.
+Claude Code keeps its reminder in the running session only.
+
+The plugins do not copy transcripts, account identifiers, raw prompts
+or tool output into these records. Codex and Claude Code manage their
+own histories separately.
 
 **A warning can cause a write.** The plugin asks your agent to save useful
 progress when allowed. Your agent may use tokens, send project information
@@ -90,7 +96,7 @@ The client can send them to a remote model. Use trusted projects and clients,
 keep local settings out of shared commits and check paths before approving
 a server. The server does not start commands from saved notes.
 
-A client can see **every portable checkpoint** in that project. The server
+A client can see **every portable save** in that project. The server
 omits managed Codex tasks unless you [share one checkpoint](docs/AGENT-SETUP.md#share-one-managed-codex-checkpoint).
 An agent with file access can still read `.soft-landing/` directly. Inspect
 the preview for private text. It omits command logs and queued prompts, but
@@ -114,7 +120,7 @@ The preview cannot enforce a spending limit.
 
 Prompts, tool results, file paths and Git status can include sensitive text.
 The controller saves them in `<project>/.soft-landing/`. On first start or
-resume, or when saving a portable checkpoint, it creates
+resume, or when saving a portable save, it creates
 `.soft-landing/.gitignore` with a `*` rule if absent. It preserves existing
 rules and the root `.gitignore`. New managed and portable records also
 carry their own ignore rule. Interrupted portable saves can leave hidden

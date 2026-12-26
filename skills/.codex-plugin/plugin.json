@@ -1,6 +1,6 @@
 {
   "name": "soft-landing",
-  "version": "0.4.0-beta.1",
+  "version": "0.4.0-beta.2",
   "description": "Check the default Codex profile's quota in your current chat. Save your place and review what changed.",
   "author": { "name": "c0ntrix" },
   "skills": "./soft-landing/",
