@@ -1,4 +1,4 @@
-import { stripVTControlCharacters } from 'node:util';
+import { stripVTControlCharacters, styleText } from 'node:util';
 import { checkpointWarning, reviewDetails, windowLabel } from './runs.js';
 import { inspectCheckpointFiles } from './store.js';
 import { formatFiveHourPolicy, percentage } from './limits.js';
@@ -11,6 +11,14 @@ const labels = {
 };
 export function statusLabel(status) {
   return Object.hasOwn(labels, status) ? labels[status] : 'Check saved task';
+}
+
+// Only decorate our own labels. Redirected output must stay plain, even
+// when color is forced for another program in the same shell.
+export function highlight(label, style = 'bold', stream = process.stdout) {
+  if (!stream.isTTY || process.env.NO_COLOR !== undefined || process.env.TERM === 'dumb' ||
+      process.env.FORCE_COLOR === '0' || !stream.hasColors?.(8)) return label;
+  return styleText(style, label, { validateStream: false });
 }
 
 // Treat model responses, workspace paths and saved observations as text.
@@ -52,20 +60,22 @@ export function taskPreview(cwd, state) {
   const { checkpoint } = state;
   const { actions, unknownDeliveries, checkpointStatus, notes, policy } = reviewDetails(state);
   const lines = [];
-  const row = (label, text) => {
-    const prefix = label.padEnd(Math.max(12, label.length + 1));
-    if (text) lines.push(prefix + plain(text).replaceAll('\n', '\n' + ' '.repeat(prefix.length)));
+  const row = (label, text, style) => {
+    if (!text) return;
+    const width = Math.max(12, label.length + 1);
+    const prefix = highlight(label, style) + ' '.repeat(width - label.length);
+    lines.push(prefix + plain(text).replaceAll('\n', '\n' + ' '.repeat(width)));
   };
-  row(statusLabel(state.status), state.goal || checkpoint?.goal || state.id);
+  row(statusLabel(state.status), state.goal || checkpoint?.goal || state.id, ['bold', 'cyan']);
   row('Earlier guidance', state.priorGuidance);
-  row('Unconfirmed guidance', state.unconfirmedResumePrompt);
+  row('Unconfirmed guidance', state.unconfirmedResumePrompt, 'yellow');
   row('Pending guidance', state.pendingResumePrompt);
   if (checkpoint?.source === 'controller-initial') row('Saved', 'Original task only');
   else row('Saved', localTime(checkpoint?.at));
-  lines.push(...notes, ...policy);
-  row('Check', checkpointStatus);
-  row('Error', state.error);
-  row('Check', state.needsAttention);
+  lines.push(...notes.map(plain), ...policy.map(plain));
+  row('Check', checkpointStatus, 'yellow');
+  row('Error', state.error, 'yellow');
+  row('Check', state.needsAttention, 'yellow');
   lines.push('');
   for (const [label, values] of [['Done', checkpoint?.completed], ['Tests', checkpoint?.tests],
     ['Open', checkpoint?.open], ['Uncertain', checkpoint?.uncertain]]) {
@@ -76,16 +86,17 @@ export function taskPreview(cwd, state) {
   else row('Files', files ? 'No files listed.' : 'File list not recorded.');
   for (const { file, status, reason } of files ?? []) {
     const path = /[\s\x00-\x1f]/.test(file) ? JSON.stringify(file) : file;
-    row(status[0].toUpperCase() + status.slice(1), reason ? `${path} (${reason})` : path);
+    row(status[0].toUpperCase() + status.slice(1), reason ? `${path} (${reason})` : path,
+      status === 'unchanged' ? 'bold' : 'yellow');
   }
   lines.push('');
   for (const { id, type, text, shortened } of actions || []) {
     const suffix = actions.length > 1 || shortened || !text ? ` (${id})` : '';
-    row('Unconfirmed', (text || type || 'Action') + suffix);
+    row('Unconfirmed', (text || type || 'Action') + suffix, 'yellow');
   }
-  for (const delivery of unknownDeliveries) row('Unconfirmed', 'Warning delivery for ' + delivery);
-  row(checkpointStatus ? 'Saved step' : 'Next', checkpoint?.nextStep);
-  return plain(lines.join('\n').trimEnd());
+  for (const delivery of unknownDeliveries) row('Unconfirmed', 'Warning delivery for ' + delivery, 'yellow');
+  row(checkpointStatus ? 'Saved step' : 'Next', checkpoint?.nextStep, checkpointStatus ? 'bold' : 'cyan');
+  return lines.join('\n').trimEnd();
 }
 
 export function liveQuota(result) {

@@ -1,7 +1,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { parseAgentMessage } from '../src/checkpoints.js';
 import { agentText, liveQuota, plain, quotaNotice, shortGoal, taskResult } from '../src/terminal.js';
+
+test('only trusted menu labels get color and plain terminals keep the same text', () => {
+  const moduleUrl = new URL('../src/terminal.js', import.meta.url);
+  const preview = (settings, tty = true) => {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { taskPreview } from ${JSON.stringify(moduleUrl.href)};
+      process.stdout.isTTY = ${tty};
+      process.stdout.hasColors = () => true;
+      const state = {
+        status: 'paused', goal: '\\x1b[31mReview\\x1b[0m', lastTurnCheckpointSaved: true,
+        tools: { r: { status: 'outcome-unknown', command: 'request\\x1b[2J review' } },
+        checkpoint: { nextStep: 'Check the review.' },
+      };
+      console.log(taskPreview(process.cwd(), state));
+    `], { encoding: 'utf8', windowsHide: true, timeout: 10000,
+      env: { SystemRoot: process.env.SystemRoot || '', TERM: 'xterm-256color', ...settings } });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const rich = preview({});
+  assert.match(rich, /\x1b\[36mPaused/);
+  assert.match(rich, /\x1b\[33mUnconfirmed/);
+  assert.doesNotMatch(rich, /\x1b\[(31m|2J)/);
+  assert.match(plain(rich), /Paused +Review\n/);
+  assert.match(plain(rich), /Unconfirmed request review/);
+  for (const settings of [{ NO_COLOR: '1' }, { TERM: 'dumb' }, { FORCE_COLOR: '0' }]) {
+    assert.equal(preview(settings), plain(rich));
+  }
+  assert.equal(preview({ FORCE_COLOR: '1' }, false), plain(rich));
+});
 
 test('goal previews fit terminal cells without breaking graphemes', () => {
   for (const glyph of ['界', '。', 'ア', 'ㄅ', '한', 'Ａ', '👩🏿‍💻', '🏳️‍🌈', '🇯🇵', '❤️']) {

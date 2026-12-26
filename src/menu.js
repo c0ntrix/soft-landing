@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { main } from './cli.js';
 import { lastActivity, listRuns } from './runs.js';
-import { localTime, plain, shortGoal, statusLabel, taskPreview } from './terminal.js';
+import { highlight, localTime, plain, shortGoal, statusLabel, taskPreview } from './terminal.js';
 import { findCodex, version } from './environment.js';
 import { codexEnv } from './profile.js';
 import { RunStore } from './store.js';
@@ -151,12 +151,13 @@ async function chooseTask(runs) {
     const range = runs.length > pageSize ? `${first + 1}–${end} of ${runs.length}` : '';
     const heading = ['Saved tasks', 'Most recent first', range].filter(Boolean).join('   ·   ');
     const brief = ['Saved tasks', range].filter(Boolean).join(compact ? '\n' : '   ·   ');
-    console.log('\n' + (heading.length <= width ? heading : brief) + '\n');
+    console.log('\n' + highlight(heading.length <= width ? heading : brief) + '\n');
     for (let i = first; i < end; i++) {
       const run = runs[i];
       const status = statusLabel(run.status);
-      const prefix = `${i + 1}  ` + (compact ? '' : status + ' | ');
-      console.log(prefix + shortGoal(run, width - prefix.length));
+      const number = String(i + 1);
+      const prefix = compact ? '  ' : '  ' + status + ' | ';
+      console.log(highlight(number, 'cyan') + prefix + shortGoal(run, width - number.length - prefix.length));
       const detail = compact ? status : localTime(lastActivity(run));
       const id = runs.length > 1 ? plain(run.id).slice(-8) : '';
       const info = [detail, id].filter(Boolean).join(compact ? ' · ' : '   ·   ');
@@ -189,16 +190,23 @@ async function savedTasks(cwd) {
   while (true) {
     console.log();
     const action = (await ask('Resume this task now? (y/N, q = check live quota only): '))?.toLowerCase();
-    if (action === 'q') await main(['limits', ...options], context);
-    else if (action === 'y') return main(['resume', ...options], context);
-    else return;
+    if (action === 'y') return main(['resume', ...options], context);
+    if (action !== 'q') return;
+    try { await main(['limits', ...options], context); }
+    catch (error) { console.error(plain('Could not check live quota. ' + error.message)); }
   }
 }
 
-console.log(`\nSOFT LANDING   ${version}\nOnly tasks started through Soft Landing are managed.`);
+const options = [
+  '1  Check setup', '2  Show live quota (defaults)', '',
+  '3  Start a new task', '4  View or resume a saved task', '',
+  '5  Sign in with ChatGPT', '6  View a paused example (offline)', '0  Exit',
+];
+const menu = options.map(line => line && '  ' + highlight(line[0], ['bold', 'cyan']) + line.slice(1)).join('\n');
+console.log(`\n  ${highlight('SOFT LANDING')}   ${version}\n  Only tasks started here are monitored.`);
 while (true) {
-  console.log('\n  1  Check setup\n  2  Show live quota (defaults)\n\n  3  Start a new task\n  4  View or resume a saved task\n\n  5  Sign in with ChatGPT\n  6  View a paused example (offline)\n  0  Exit\n');
-  const choice = await ask('Choose: ');
+  console.log('\n' + menu + '\n');
+  const choice = await ask('  Choose: ');
   if (choice === null || choice === '0') { process.exitCode = 0; break; }
   process.exitCode = 0;
   try {

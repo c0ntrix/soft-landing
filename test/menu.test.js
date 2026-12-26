@@ -231,6 +231,16 @@ const profile = {
   ])),
 };
 
+test('a failed live check keeps the selected task available for review or retry', async t => {
+  const { stdout, stderr } = await selectRun(t, cwd => {
+    const store = new RunStore(cwd, 'saved');
+    store.save({ cwd, id: store.id, status: 'paused', config: { mode: 'finish' } });
+  }, true, 'q');
+  assert.match(stderr, /Could not check live quota.*CODEX_BIN/);
+  assert.equal(stdout.split(resumePrompt).length, 3);
+  assert.doesNotMatch(stdout, /Checking quota before starting/);
+});
+
 test('Desktop live check uses the saved profile once and returns without resuming', async t => {
   const { stdout, stderr } = await selectRun(t, cwd => {
     const store = new RunStore(cwd, 'saved');
