@@ -239,6 +239,76 @@ test('a process exit during lock update leaves a complete owner record for manua
   acquireLock(cwd).release();
 });
 
+function interceptUnlink(t, before) {
+  const remove = fs.unlinkSync;
+  const mock = t.mock.method(fs, 'unlinkSync', path => { before(path); remove(path); });
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+}
+
+for (const step of ['publish', 'release', 'unlock']) {
+  test(`brief sharing conflicts during lock ${step} leave the next task free to start`, t => {
+    const cwd = workspace(t);
+    const root = join(cwd, '.soft-landing');
+    const file = join(root, 'controller.lock');
+    let failure;
+    interceptUnlink(t, path => {
+      if (!failure || !(step === 'publish' ? path.startsWith(file + '.') : path === file)) return;
+      const code = failure;
+      failure = null;
+      throw Object.assign(new Error(code), { code });
+    });
+    for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+      failure = code;
+      if (step === 'unlock') {
+        atomicJson(file, { pid: null, childPid: null });
+        unlock(cwd);
+      } else acquireLock(cwd).release();
+      assert.equal(failure, null, code);
+      acquireLock(cwd).release();
+      assert.deepEqual(readdirSync(root), ['.gitignore']);
+    }
+  });
+}
+
+test('lock deletion retries recheck ownership, including legacy locks without tokens', t => {
+  const cwd = workspace(t);
+  const file = join(cwd, '.soft-landing/controller.lock');
+  const previous = acquireLock(cwd);
+  let replacement;
+  interceptUnlink(t, path => {
+    if (path !== file || !replacement) return;
+    atomicJson(file, replacement);
+    replacement = null;
+    throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+  });
+  replacement = { pid: process.pid, token: 'new-owner' };
+  previous.release();
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).token, 'new-owner');
+
+  atomicJson(file, { pid: null, childPid: null });
+  replacement = { pid: null, childPid: process.pid };
+  assert.throws(() => unlock(cwd), /ownership|alive/);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).childPid, process.pid);
+});
+
+test('release bounds sharing retries and reports other failures immediately', t => {
+  const cwd = workspace(t);
+  const lock = acquireLock(cwd);
+  let attempts, code;
+  interceptUnlink(t, () => {
+    attempts++;
+    throw Object.assign(new Error(code), { code });
+  });
+  t.mock.method(Atomics, 'wait', () => 'timed-out');
+  for (code of ['EACCES', 'EIO']) {
+    attempts = 0;
+    assert.throws(lock.release, { code });
+    assert.equal(attempts, code === 'EACCES' ? 6 : 1);
+    assert.ok(existsSync(join(cwd, '.soft-landing/controller.lock')));
+  }
+});
+
 test('a previous owner cannot update or release a replacement lock', t => {
   const cwd = workspace(t);
   const previous = acquireLock(cwd);

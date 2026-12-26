@@ -35,16 +35,18 @@ function publishExclusive(temp, file) {
   }
 }
 
-// On Windows a reader can briefly block replacement of state.json. Retry
-// the same flushed file for up to 310 ms, never deleting the previous save.
-function replaceFile(temp, file) {
+// A Windows reader can briefly block a rename or unlink. Wait up to 310 ms.
+function retrySharingConflict(operation) {
   for (let delay = 10; ; delay *= 2) {
-    try { return renameSync(temp, file); }
+    try { return operation(); }
     catch (error) {
       if (delay > 160 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
     }
   }
+}
+function replaceFile(temp, file) {
+  retrySharingConflict(() => renameSync(temp, file));
 }
 
 function atomicWrite(file, text, exclusive = false) {
@@ -57,7 +59,7 @@ function atomicWrite(file, text, exclusive = false) {
     finally { closeSync(fd); }
     if (exclusive) publishExclusive(temp, file);
     else { replaceFile(temp, file); renamed = true; }
-  } finally { if (!renamed) unlinkSync(temp); }
+  } finally { if (!renamed) retrySharingConflict(() => unlinkSync(temp)); }
 }
 export function atomicJson(file, value, exclusive = false) {
   atomicWrite(file, JSON.stringify(value, null, 2) + '\n', exclusive);
@@ -102,10 +104,13 @@ export function acquireLock(cwd) {
     throw e;
   }
   const owned = () => {
-    try { return readLock(join(storageRoot(cwd), 'controller.lock')).token === owner.token; }
-    catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+    try {
+      const current = readLock(join(storageRoot(cwd), 'controller.lock'));
+      return current.token === owner.token && current.pid === owner.pid;
+    } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
   };
-  const release = () => { if (owned()) unlinkSync(file); };
+  // Another controller may own the path by the time a retry runs.
+  const release = () => retrySharingConflict(() => { if (owned()) unlinkSync(file); });
   try { ensurePrivateRules(root); }
   catch (error) { release(); throw error; }
   return {
@@ -119,9 +124,14 @@ export function acquireLock(cwd) {
 export function unlock(cwd) {
   const file = join(storageRoot(cwd), 'controller.lock');
   const lock = readLock(file);
-  if (alive(lock.pid) || alive(lock.childPid)) throw new Error('Controller or app-server PID is still alive; unlock refused.');
-  if (readLock(file).token !== lock.token) throw new Error('Workspace lock ownership changed.');
-  unlinkSync(file);
+  retrySharingConflict(() => {
+    if (alive(lock.pid) || alive(lock.childPid)) throw new Error('Controller or app-server PID is still alive; unlock refused.');
+    const current = readLock(join(storageRoot(cwd), 'controller.lock'));
+    if (current.token !== lock.token || current.pid !== lock.pid || current.childPid !== lock.childPid) {
+      throw new Error('Workspace lock ownership changed.');
+    }
+    unlinkSync(file);
+  });
 }
 const maxCheckpointFiles = 200;
 const maxCheckpointFileBytes = 5 * 1024 * 1024;
