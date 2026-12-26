@@ -363,12 +363,23 @@ test('a missing ignore rule is restored but a missing or replaced active run sto
   assert.deepEqual(readdirSync(store.dir), []);
 });
 
+test('duplicate saved guidance cannot drop a restriction from a managed task', t => {
+  const cwd = workspace(t);
+  const store = new RunStore(cwd, 'managed');
+  store.save({ cwd, pendingResumePrompt: 'Private restriction.' });
+  const file = join(store.dir, 'state.json');
+  const damaged = readFileSync(file, 'utf8').replace('"Private restriction."', '"Private restriction.", "pendingResumePr\\u006fmpt":""');
+  writeFileSync(file, damaged);
+  assert.throws(() => store.load(), /Invalid JSON in state\.json.*checkpoint-\*\.json and events\.jsonl/);
+  assert.doesNotMatch(listRuns(cwd)[0].error, /Private restriction/);
+});
+
 test('a damaged or live child lock is preserved for manual inspection', t => {
   const cwd = workspace(t);
   const file = join(cwd, '.soft-landing/controller.lock');
   atomicJson(file, { pid: null, childPid: process.pid });
   assert.throws(() => unlock(cwd), /alive/);
-  for (const damaged of ['', '{"pid":', '{"pid":"invalid"}']) {
+  for (const damaged of ['', '{"pid":', '{"pid":"invalid"}', '{"pid":123,"pid":null}']) {
     writeFileSync(file, damaged);
     assert.throws(() => unlock(cwd), /controller and app-server stopped/);
     assert.equal(readFileSync(file, 'utf8'), damaged);

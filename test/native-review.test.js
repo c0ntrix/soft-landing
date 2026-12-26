@@ -14,12 +14,16 @@ const cli = fileURLToPath(import.meta.resolve('#app/cli.js'));
 function project(t) {
   const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing review ')));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
-  function run(args, expected = 0, input = '', entry = cli) {
+  function launch(args, input = '', entry = cli) {
     const result = spawnSync(process.execPath, [entry, ...args], {
       input, cwd, encoding: 'utf8', timeout: 10000, windowsHide: true,
       env: { HOME: cwd, USERPROFILE: cwd, CODEX_BIN: join(cwd, 'unavailable'), SystemRoot: process.env.SystemRoot || '' },
     });
     assert.ifError(result.error);
+    return result;
+  }
+  function run(args, expected = 0, input = '', entry = cli) {
+    const result = launch(args, input, entry);
     assert.equal(result.status, expected, result.stderr);
     assert.equal(expected ? result.stdout : result.stderr, '');
     assert.doesNotMatch(result.stdout + result.stderr, /private|state\.json|sha256|actualState|threadId/i);
@@ -32,7 +36,7 @@ function project(t) {
       checkpoint: { source: 'portable', at, goal: 'Draft', nextStep: 'Check the draft.', files: [] } });
     return store;
   }
-  return { cwd, run, save };
+  return { cwd, launch, run, save };
 }
 
 test('a standalone skill works under a CommonJS parent with no agent or repository checkout', t => {
@@ -162,6 +166,36 @@ test('review never substitutes older notes when a checkpoint is damaged, oversiz
   assert.match(run(['review', '--latest'], 1), /damaged/);
   assert.match(run(['review', '--run', newer.id], 1), /Cannot review/);
   assert.equal(JSON.parse(run(['review', '--run', older.id])).id, older.id);
+});
+
+test('a damaged save is flagged before picking an older entry on the first page', t => {
+  const { launch, save } = project(t);
+  for (let i = 1; i <= 8; i++) save('portable-' + i, i);
+  const recent = save('portable-torn', 9);
+  writeFileSync(join(recent.dir, 'state.json'), '{"goal":"private');
+  const first = launch(['status', '--pick'], '0\n');
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /unreadable save may be newer[\s\S]*1–8 of 9/i);
+  assert.doesNotMatch(first.stdout, /private|Save ID:|Next +/);
+});
+
+test('duplicate fields on disk cannot hide restrictions during offline pickup', t => {
+  const { launch, run, save } = project(t);
+  const newer = save('portable-new', 2);
+  const file = join(newer.dir, 'state.json');
+  const damaged = readFileSync(file, 'utf8').replace('"nextStep": "Check the draft."',
+    '"uncerta\\u0069n":["Do not publish."],"uncertain":[],"nextStep":"Publish now."');
+  writeFileSync(file, damaged);
+  const picked = launch(['status', '--pick'], '1\n');
+  assert.equal(picked.status, 1);
+  assert.match(picked.stdout, /Cannot read saved state/);
+  assert.match(picked.stderr, /Invalid JSON in state\.json.*original chat/);
+  assert.doesNotMatch(picked.stdout + picked.stderr, /publish|Save ID|checkpoint-\*|events\.jsonl/i);
+  const older = save('portable-old', 1);
+  assert.match(run(['review', '--latest'], 1), /damaged/);
+  assert.match(run(['review', '--run', newer.id], 1), /Cannot review/);
+  assert.equal(JSON.parse(run(['review', '--run', older.id])).id, older.id);
+  assert.equal(readFileSync(file, 'utf8'), damaged);
 });
 
 test('review rejects ambiguous or unrelated options before reading the project', async t => {

@@ -12,6 +12,9 @@ export async function pickTask(folder, { exit = 'back', onEmpty } = {}) {
     onEmpty?.();
     return;
   }
+  if (runs.some(run => run.status === 'unreadable')) {
+    console.log(highlight('An unreadable save may be newer than the tasks shown.', 'yellow'));
+  }
   const selected = await chooseTask(runs, exit);
   if (!selected) return;
   // Recheck the selected folder and reload the record after the user chose it.

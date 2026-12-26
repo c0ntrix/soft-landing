@@ -7,7 +7,7 @@ import { isUtf8 } from 'node:buffer';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { readLegacyState } from './recovery.js';
-import { bindProject } from './inputs.js';
+import { bindProject, parseStoredJson } from './inputs.js';
 
 export const portablePrefix = 'portable-';
 
@@ -27,7 +27,7 @@ function readJson(file) {
   // Lossy decoding can turn an existing path into an apparently missing file.
   const bytes = readFileSync(file, { flag: readFlags });
   if (!isUtf8(bytes)) throw new SyntaxError('Invalid UTF-8 in saved JSON.');
-  return JSON.parse(bytes.toString());
+  return parseStoredJson(bytes.toString());
 }
 
 function publishExclusive(temp, file) {
@@ -380,7 +380,9 @@ export class RunStore {
   }
   load() {
     const dir = this.dir;
-    const recovery = `Inspect checkpoint-*.json and events.jsonl in ${dir} before continuing.`;
+    const recovery = this.id.startsWith(portablePrefix)
+      ? 'Check the original chat and current files before relying on an earlier save.'
+      : `Inspect checkpoint-*.json and events.jsonl in ${dir} before continuing.`;
     let state;
     try { state = readJson(join(dir, 'state.json')); }
     catch (error) {

@@ -33,13 +33,22 @@ export function jsonFieldError(text, value, { flat = false } = {}) {
   if (nested) return 'nested';
 }
 
+// Settings, locks and saved tasks are objects. The hook cache is an array.
+export function parseStoredJson(text) {
+  const value = JSON.parse(text);
+  if (value && typeof value === 'object' && !Array.isArray(value) && jsonFieldError(text, value)) {
+    throw new SyntaxError('Duplicate JSON field. Include each field only once.');
+  }
+  return value;
+}
+
 // Hooks read only two small JSON files from their own profile and cache.
 export function readSmallJson(file) {
   const info = lstatSync(file, { throwIfNoEntry: false });
   if (!info) return;
   if (!info.isFile() || info.size > 16384) throw new Error('Invalid settings or cache');
   const flag = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-  return JSON.parse(readFileSync(file, { encoding: 'utf8', flag }).replace(/^\uFEFF/, ''));
+  return parseStoredJson(readFileSync(file, { encoding: 'utf8', flag }).replace(/^\uFEFF/, ''));
 }
 
 function pathError(error, label, path) {

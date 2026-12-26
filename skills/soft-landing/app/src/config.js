@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { readInputFile, readSmallJson } from './inputs.js';
+import { parseStoredJson, readInputFile, readSmallJson } from './inputs.js';
 
 export const claudeEventLimitMiB = 4;
 
@@ -112,5 +112,5 @@ export function validateConfig(input = {}) {
 export function loadConfig(path) {
   if (!path) return validateConfig();
   const text = readInputFile(path, 'Configuration file').replace(/^\uFEFF/, '');
-  return validateConfig(JSON.parse(text));
+  return validateConfig(parseStoredJson(text));
 }
