@@ -2,7 +2,7 @@ import { stdout } from 'node:process';
 import { lstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { hash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { ask, confirm, discardInputWhile, unsafeInput } from './menu-input.js';
 import { claudeSessionProblem, hookLimitNotice, launchClaude } from './claude.js';
 import { mcpSetup } from './mcp-config.js';
@@ -289,6 +289,12 @@ while (true) {
     else if (choice === '2') await runCodex(['limits']);
     else if (choice === '3') {
       const folder = await project();
+      // Check local prerequisites before collecting a long goal. The app-server
+      // checks again after confirmation, including the actual signed-in account.
+      if (!isAbsolute(findCodex())) {
+        throw new Error('Codex was not found. Install the Codex CLI or set CODEX_BIN to its full path.');
+      }
+      codexEnv();
       console.log('Type or paste one or more lines. Finish with . on its own line, or /cancel to go back.');
       const prompt = await ask('What should Codex do in this project? ', { multiline: true });
       if (prompt === null) continue;

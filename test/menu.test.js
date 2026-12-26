@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +38,7 @@ async function selectRun(t, prepare, canResume, answer = 'n', drive = offlineMen
   return result;
 }
 
-async function offlineMenu(root, cwd, steps, columns, rows) {
+async function offlineMenu(root, cwd, steps, { columns, rows, env: overrides, entry } = {}) {
   const guard = join(root, 'guard.cjs');
   writeFileSync(guard, `
     process.stdout.columns = ${columns};
@@ -52,16 +52,17 @@ async function offlineMenu(root, cwd, steps, columns, rows) {
     require('node:module').syncBuiltinESMExports();
   `);
   const env = {
-    CODEX_BIN: join(root, 'no-codex'), CODEX_HOME: root, HOME: root, USERPROFILE: root,
+    CODEX_BIN: join(root, 'no-codex.exe'), CODEX_HOME: root, HOME: root, USERPROFILE: root,
     TMPDIR: root, TEMP: root, TMP: root, SystemRoot: process.env.SystemRoot || '',
+    ...overrides,
   };
-  return driveMenu({ cwd, env, guard, steps });
+  return driveMenu({ cwd, env, guard, steps, entry });
 }
 
-async function driveMenu({ cwd, env, guard, steps }) {
+async function driveMenu({ cwd, env, guard, steps, entry = menu }) {
   steps = [...steps];
   if (steps.at(-1)?.[1] !== null) steps.push(['Choose: ', '0']);
-  const child = spawn(process.execPath, guard ? ['--require', guard, menu] : [menu], { cwd, env, timeout: 10000, windowsHide: true });
+  const child = spawn(process.execPath, guard ? ['--require', guard, entry] : [entry], { cwd, env, timeout: 10000, windowsHide: true });
   let stdout = '', stderr = '', offset = 0;
   child.stdout.setEncoding('utf8').on('data', chunk => {
     stdout += chunk;
@@ -105,7 +106,7 @@ test('Desktop menu previews a paused example offline without opening a project o
   const { stdout, stderr } = await offlineMenu(root, cwd, [
     ['Choose: ', '6'],
     ['Offline example · Enter to return', ''],
-  ], 40, 16);
+  ], { columns: 40, rows: 16 });
 
   assert.equal(stderr, '');
   assert.match(stdout, /6  View a paused example \(offline\)/);
@@ -211,7 +212,7 @@ test('a project replaced during confirmation cannot receive the reviewed task', 
   const { stdout, stderr } = await offlineMenu(root, root, [
     ['Choose: ', '3'], ['Project folder', cwd], [taskPrompt, 'Review this draft.\n.'], [configPrompt, ''],
     [startPrompt, 'y', () => { renameSync(cwd, join(root, 'previous')); mkdirSync(cwd); }],
-  ]);
+  ], { env: { CODEX_BIN: process.execPath, CODEX_HOME: undefined } });
   assert.match(stderr, /project folder changed/i);
   assert.doesNotMatch(stdout, /Checking quota before starting/);
   assert.deepEqual(readdirSync(cwd), []);
@@ -285,7 +286,7 @@ test('A small terminal keeps the empty-project instructions visible above the re
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
   const { stdout, stderr } = await offlineMenu(cwd, cwd, [
     ['Choose: ', '4'], ['Project folder', cwd],
-  ], 40, 18);
+  ], { columns: 40, rows: 18 });
   assert.equal(stderr, '');
   const [first, returned] = stdout.split('Choose: ');
   assert.match(first, /\n  3  Start/);
@@ -309,7 +310,7 @@ test('Desktop history fits long status labels and wide goals to narrow windows',
   ]) {
     const { stdout, stderr } = await offlineMenu(cwd, cwd, [
       ['Choose: ', '4'], ['Project folder (paste its full path): ', cwd], [prompt, '0'],
-    ], columns);
+    ], { columns });
     assert.equal(stderr, '');
     const history = stdout.slice(stdout.indexOf('Saved tasks'), stdout.indexOf(prompt));
     assert.ok(history.includes(row), history);
@@ -418,6 +419,40 @@ test('a reply during a quota check cannot confirm the subsequent resume prompt',
 
 const taskPrompt = 'What should Codex do in this project? ';
 const startPrompt = 'Start this task? (y/N): ';
+
+test('Desktop start reports a missing Codex before asking for the task', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft landing missing Codex '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { stdout, stderr } = await offlineMenu(root, root, [
+    ['Choose: ', '3'], ['Project folder', root],
+  ]);
+  assert.match(stderr, /CODEX_BIN/);
+  assert.equal(stdout.includes(taskPrompt), false);
+  assert.deepEqual(readdirSync(root), ['guard.cjs']);
+});
+
+test('Desktop start checks the installed profile before task entry and accepts a portable profile', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft landing profiles '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const app = join(root, 'app');
+  const runtime = join(app, 'runtime');
+  mkdirSync(runtime, { recursive: true });
+  cpSync(join(menu, '..'), join(app, 'src'), { recursive: true });
+  cpSync(join(menu, '..', '..', 'package.json'), join(app, 'package.json'));
+  const options = { entry: join(app, 'src', 'menu.js'), env: { CODEX_BIN: process.execPath } };
+  const start = [['Choose: ', '3'], ['Project folder', root]];
+  const profile = join(runtime, 'codex-home.txt');
+  writeFileSync(profile, join(root, 'other profile'));
+  const installed = await offlineMenu(root, root, start, options);
+  assert.match(installed.stderr, /CODEX_HOME differs/);
+  assert.equal(installed.stdout.includes(taskPrompt), false);
+
+  rmSync(profile);
+  writeFileSync(join(runtime, 'portable.txt'), 'portable\n');
+  const portable = await offlineMenu(root, root, [...start, [taskPrompt, '/cancel']], options);
+  assert.equal(portable.stderr, '');
+  assert.deepEqual(readdirSync(root).sort(), ['app', 'guard.cjs']);
+});
 
 async function startTask(t, { configChoice = () => '', projectChoice = path => path,
   afterConfig = [[startPrompt, 'y']], steps, terminal = false, signedOut = false } = {}) {
