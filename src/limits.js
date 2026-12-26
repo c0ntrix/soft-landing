@@ -143,7 +143,9 @@ export class LimitMonitor {
         const previous = bucket.windows[key];
         const reading = mergeWindow(previous, w, now, full, full ? bucket.explicitFields : changed?.explicitFields);
         if (reading === previous) continue;
-        this.expected[`${id}/${key}`] = true;
+        // A corrupt first observation blocks this check, but cannot prove
+        // the account has that window. Never drop one confirmed earlier.
+        if (!reading.invalid) this.expected[`${id}/${key}`] = true;
         bucket.windows[key] = reading;
         if (changed) changed.windows[key] = reading;
       }

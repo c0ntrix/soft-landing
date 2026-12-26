@@ -69,6 +69,31 @@ test('a healthy pool cannot mask malformed pools or falsy window data', () => {
   const sparse = { rateLimits: { primary: window(0), secondary: null, individualLimit: null } };
   assert.equal(make().ingest(sparse, now, true).canStart, true);
 });
+test('malformed first readings hold the current check without creating permanent windows', () => {
+  const clean = { rateLimits: { primary: window(5) } };
+  for (const bad of [{ secondary: false }, { individualLimit: 0 }, { secondary: { usedPercent: null } }]) {
+    for (const overlap of [true, false]) {
+      const m = make(), updates = new Map();
+      assert.equal(m.ingest(clean, now, true).canStart, true);
+      const held = m.ingest({ rateLimits: { ...clean.rateLimits, ...bad } }, now + 1, !overlap, updates);
+      assert.equal(held.canStart, false);
+      if (overlap) assert.equal(m.ingest(clean, now + 2, true, updates).canStart, false);
+      const saved = JSON.parse(JSON.stringify(m.saved()));
+      validateSavedMonitor(saved);
+      const restored = new LimitMonitor(validateConfig(), saved);
+      assert.equal(restored.ingest(clean, now + 3, true).canStart, true);
+      assert.equal(m.ingest(clean, now + 3, true).canStart, true);
+    }
+  }
+});
+test('a malformed reading cannot retire a previously metered window', () => {
+  const m = make();
+  m.ingest(payload(5, 95), now, true);
+  m.ingest({ rateLimits: { primary: window(5), secondary: false } }, now + 1, true);
+  const restored = new LimitMonitor(validateConfig(), m.saved());
+  assert.equal(restored.ingest({ rateLimits: { primary: window(5) } }, now + 2, true).canStart, false);
+  assert.equal(restored.ingest(payload(5, 5, reset + 3600), now + 3, true).canStart, true);
+});
 test('a malformed pool update blocks an overlapping read until a clean full read', () => {
   const m = make(), updates = new Map();
   m.ingest(payload(), now, true);
