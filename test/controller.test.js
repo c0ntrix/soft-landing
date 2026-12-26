@@ -372,11 +372,22 @@ test('only loaded threads use provider-specific reads, including after resume an
   assert.equal(next.calls.filter(x => x.method === 'turn/start').length, 1);
 });
 
-test('older servers keep the original quota request even after thread setup', async t => {
-  const { c, rpc } = create();
-  t.after(() => c.close());
-  rpc.initialize = async () => ({ userAgent: 'codex_soft_landing/0.153.4 (fixture)' });
-  await c.prepare({ goal: 'test' });
-  await c.poll();
-  assert.equal(rpc.calls.filter(x => x.method === 'account/rateLimits/read' && x.params?.threadId).length, 0);
+test('thread quota selection uses the app-server version, including desktop product names', async t => {
+  for (const [userAgent, scoped] of [
+    ['Codex Desktop/0.178.0 (Mac OS; arm64) dumb (codex_soft_landing; 0.2.0)', true],
+    ['codex_soft_landing/0.175.0', true],
+    ['codex_soft_landing/0.174.0 (fixture)', false],
+    ['codex_soft_landing/0.153.4 (fixture)', false],
+    ['unknown/preview (client/1.0.0)', false],
+  ]) {
+    const { c, rpc } = create();
+    t.after(() => c.close());
+    rpc.initialize = async () => ({ userAgent });
+    await c.prepare({ goal: 'test' });
+    await c.poll();
+    const reads = rpc.calls.filter(x => x.method === 'account/rateLimits/read');
+    assert.deepEqual(reads.map(x => x.params), [
+      undefined, scoped ? { threadId: 'thread', excludeResetCreditDetails: true } : undefined,
+    ], userAgent);
+  }
 });

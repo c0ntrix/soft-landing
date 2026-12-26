@@ -41,7 +41,7 @@ export class Controller extends EventEmitter {
     // Keep only fields updated while this request is outstanding.
     this.readUpdates = new Map();
     try {
-      const params = this.quotaThreadId ? { threadId: this.quotaThreadId } : undefined;
+      const params = this.quotaThreadId ? { threadId: this.quotaThreadId, excludeResetCreditDetails: true } : undefined;
       const data = await this.rpc.request('account/rateLimits/read', params);
       if (!this.finished) this.acceptLimits(data, true);
     } finally { this.readUpdates = null; }
@@ -127,8 +127,9 @@ export class Controller extends EventEmitter {
     }
     // A saved ID alone is not a loaded thread. Older servers have no
     // provider selector, and initialize has no separate capability bit.
-    const version = this.state.server?.userAgent?.match(/^[^\s/]+\/(\d+)\.(\d+)\.\d+/);
-    if (version && (Number(version[1]) > 0 || Number(version[2]) >= 179)) this.quotaThreadId = this.state.threadId;
+    // The product name can include spaces, e.g. "Codex Desktop/0.178.0".
+    const version = this.state.server?.userAgent?.match(/^[^/]+\/(\d+)\.(\d+)\.\d+(?=[\s+-]|$)/);
+    if (version && (Number(version[1]) > 0 || Number(version[2]) >= 175)) this.quotaThreadId = this.state.threadId;
     this.state.status = 'ready'; this.persist();
   }
   async run({ resumePrompt } = {}) {
