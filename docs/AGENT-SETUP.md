@@ -182,8 +182,11 @@ Neither method includes the original prompt, command log, file contents
 or queued instructions as separate fields. The notes themselves can still
 contain sensitive text. The reference covers the project folder, saved
 notes, fingerprints and warnings. File checks reflect the current files.
-If the folder or shared record changes, the next server start needs a new
-preview. Use **4** then `s` again, or **7** for portable checkpoints only.
+Soft Landing checks the share when connecting and again when listing or
+reviewing it. If the saved notes or warnings change, the client can still
+use portable checkpoints, but the Codex share expires. Use **4** then
+`s` for a new preview and reconnect. If the project folder itself changes,
+the whole connection stops serving checkpoints.
 To withdraw the share, remove the two strings and restart the client.
 The client may retain information it already received.
 

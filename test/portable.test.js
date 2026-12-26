@@ -218,8 +218,6 @@ test('managed tasks stay private except for the explicitly shared agent checkpoi
   const expected = sharePreview(cwd, store.id).review;
   assert.ok(preview.stdout.includes(JSON.stringify(expected, null, 2)));
   assert.equal(run(['mcp', '--cwd', cwd, ...args]).status, 0);
-  store.checkpoint({ ...notes, goal: 'Private future', source: 'agent' }, state);
-  assert.match(run(['mcp', '--cwd', cwd, ...args]).stderr, /checkpoint changed/);
   const list = server.call('list_checkpoints', {});
   const review = server.call('review_checkpoint', { id: store.id });
   assert.doesNotMatch(list + review, /private|sha256|actualState|state\.json/i);
@@ -229,6 +227,13 @@ test('managed tasks stay private except for the explicitly shared agent checkpoi
   assert.equal(result.managed.unconfirmedActions, 1);
   assert.equal(result.managed.omittedFiles, 2);
   assert.deepEqual(result.files, [{ file: './draft.md', status: 'unchanged' }]);
+  store.checkpoint({ ...notes, goal: 'Private future', source: 'agent' }, state);
+  assert.match(run(['mcp', '--cwd', cwd, ...args]).stderr, /checkpoint changed/);
+  const updated = JSON.parse(server.call('list_checkpoints', {}));
+  assert.deepEqual(updated.checkpoints, []);
+  assert.match(updated.warning, /preview.*reconnect/i);
+  assert.doesNotMatch(updated.warning, /private|sha256|actualState|state\.json/i);
+  assert.throws(() => server.call('review_checkpoint', { id: store.id }), /preview.*reconnect/i);
   delete state.checkpoint.files;
   store.save(state);
   const earlier = sharePreview(cwd, store.id).review;

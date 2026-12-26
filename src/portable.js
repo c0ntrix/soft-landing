@@ -173,7 +173,16 @@ function preview({ id, checkpoint, kind }) {
 export function checkpointTools(folder, sharedRef) {
   const project = bindProject(folder);
   const { cwd } = project;
-  const shared = sharedRef && approvedCheckpoint(project, sharedRef);
+  const sharedId = sharedRef && approvedCheckpoint(project, sharedRef).id;
+  const stale = 'The shared Codex checkpoint changed or is unavailable. Preview it again in menu 4 with s, then reconnect.';
+  let expired = false;
+  // A client may remain connected while Codex resumes. Never serve a
+  // frozen warning count or substitute newer notes the user hasn't reviewed.
+  function currentShare() {
+    if (expired) return;
+    try { return approvedCheckpoint(project, sharedRef); }
+    catch { expired = true; }
+  }
   const portable = id => id.startsWith(portablePrefix);
   function execute(name, args) {
     const tool = tools.find(t => t.name === name);
@@ -187,13 +196,24 @@ export function checkpointTools(folder, sharedRef) {
       if (!Number.isSafeInteger(offset) || offset < 0) throw new InputError('Use a nonnegative integer offset.');
       const saved = listRuns(cwd, { include: portable, select: run => reviewable(cwd, run) ? preview(run) : null });
       const runs = saved.filter(Boolean);
-      const warning = runs.length < saved.length
-        ? 'Some checkpoints are damaged or belong to another project path. Inspect them offline in menu 4.' : undefined;
-      if (shared) runs.unshift(preview(shared));
+      const warnings = [];
+      if (runs.length < saved.length) {
+        warnings.push('Some checkpoints are damaged or belong to another project path. Inspect them offline in menu 4.');
+      }
+      if (sharedId) {
+        const shared = currentShare();
+        if (shared) runs.unshift(preview(shared));
+        else warnings.push(stale);
+      }
       const checkpoints = runs.slice(offset, offset + 10);
-      return { checkpoints, nextOffset: offset + 10 < runs.length ? offset + 10 : undefined, warning };
+      return { checkpoints, nextOffset: offset + 10 < runs.length ? offset + 10 : undefined,
+        warning: warnings.join(' ') || undefined };
     }
-    if (shared && args.id === shared.id) return review(cwd, shared);
+    if (sharedId && args.id === sharedId) {
+      const shared = currentShare();
+      if (!shared) throw new InputError(stale);
+      return review(cwd, shared);
+    }
     if (typeof args.id === 'string' && portable(args.id)) {
       const state = new RunStore(cwd, args.id).load();
       if (reviewable(cwd, state)) return review(cwd, state);

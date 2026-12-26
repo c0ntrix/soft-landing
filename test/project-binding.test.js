@@ -91,6 +91,37 @@ for (const shared of [false, true]) {
   });
 }
 
+test('a live MCP share stops serving a stale review while portable notes remain available', async t => {
+  const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing shared ')));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const store = new RunStore(cwd, 'managed');
+  const state = { cwd, status: 'paused', lastTurnCheckpointSaved: true };
+  store.checkpoint({ ...notes, source: 'agent' }, state);
+  const { args } = sharePreview(cwd, store.id);
+  const call = connect(t, cwd, args);
+  const request = { id: store.id };
+  const read = async () => (await call('review_checkpoint', request)).content[0].text;
+  assert.equal(JSON.parse(await read()).managed.unconfirmedActions, 0);
+
+  store.save({ ...state, status: 'running', pendingResumePrompt: 'Private instruction',
+    tools: { first: { status: 'outcome-unknown', command: 'Private command' } } });
+  const result = await call('review_checkpoint', request);
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /preview.*reconnect/i);
+  assert.doesNotMatch(result.content[0].text, /private|draft|managed|ENOENT|[\\/]/i);
+  const portable = JSON.parse((await call('save_checkpoint', { ...notes, goal: 'Shared notes' })).content[0].text);
+  const list = JSON.parse((await call('list_checkpoints')).content[0].text);
+  assert.deepEqual(list.checkpoints.map(item => item.id), [portable.id]);
+  assert.match(list.warning, /preview.*reconnect/i);
+  assert.match((await call('review_checkpoint', { id: portable.id })).content[0].text, /Shared notes/);
+
+  // Restoring an old record must not silently restore access on this connection.
+  store.save(state);
+  assert.match(await read(), /preview.*reconnect/i);
+  const fresh = connect(t, cwd, sharePreview(cwd, store.id).args);
+  assert.equal((await fresh('review_checkpoint', request)).isError, false);
+});
+
 test('a byte-for-byte copy at the same path requires a new sharing preview', t => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing copy ')));
   t.after(() => rmSync(base, { recursive: true, force: true }));
