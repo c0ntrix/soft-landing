@@ -65,16 +65,16 @@ setTimeout(() => {}, 6000);\n`); // Bounded wait, no further effects if the help
   let interrupted;
   async function turn(options) {
     const rpc = new ObservedServer(server);
-    const c = new Controller({ cwd, config, store, rpc });
-    const timer = setTimeout(() => c.fail(new Error('Turn timed out')), 180000);
+    const controller = new Controller({ cwd, config, store, rpc });
+    const timer = setTimeout(() => controller.fail(new Error('Turn timed out')), 180000);
     let watch;
     try {
       lock.update(rpc.child.pid);
-      await c.prepare(options);
+      await controller.prepare(options);
       if (!options.resume) watch = setInterval(() => {
-        if (interrupted || c.finished || !c.state.turnId) return;
+        if (interrupted || controller.finished || !controller.state.turnId) return;
         try {
-          const match = Object.entries(c.state.tools).find(([, t]) =>
+          const match = Object.entries(controller.state.tools).find(([, t]) =>
             t.status === 'outcome-unknown' && t.type === 'commandExecution' && shellCommand(t.command) === command);
           if (!match) return;
           const receipt = file('receipts.txt');
@@ -84,32 +84,35 @@ setTimeout(() => {}, 6000);\n`); // Bounded wait, no further effects if the help
           assert.equal(rpc.child.exitCode, null);
           assert.equal(rpc.child.signalCode, null);
           assert.ok(rpc.child.kill('SIGKILL')); // Only the child created above. No PID lookup or group signal.
-          interrupted = { item: match[0], receipt, pid: rpc.child.pid, turn: c.state.turnId };
-        } catch (error) { c.fail(error); }
+          interrupted = { item: match[0], receipt, pid: rpc.child.pid, turn: controller.state.turnId };
+        } catch (error) { controller.fail(error); }
       }, 20);
-      await c.run();
+      await controller.run();
       return { state: store.load(), prompt: rpc.prompt, pid: rpc.child.pid, signal: rpc.child.signalCode };
-    } finally { clearTimeout(timer); clearInterval(watch); await c.close(); }
+    } finally { clearTimeout(timer); clearInterval(watch); await controller.close(); }
   }
 
   try {
     const first = await turn({ goal });
-    const a = first.state;
-    assert.equal(first.signal, 'SIGKILL', a.error || 'Missed the interrupted write');
-    assert.match(a.error, /App-server disconnected \(SIGKILL\)/);
+    const interruptedState = first.state;
+    assert.equal(first.signal, 'SIGKILL', interruptedState.error || 'Missed the interrupted write');
+    assert.match(interruptedState.error, /App-server disconnected \(SIGKILL\)/);
     const elapsedMs = Date.now() - Number(BigInt(interrupted.receipt.mtimeNs) / 1000000n);
     assert.ok(elapsedMs >= 0 && elapsedMs < 6000, 'Missed the wait window');
-    assert.equal(a.status, 'needs-attention');
-    assert.equal(a.turnId, interrupted.turn);
-    assert.equal(a.tools[interrupted.item]?.status, 'outcome-unknown');
-    assert.equal(a.toolActivitySinceCheckpoint, true);
-    assert.equal(a.checkpoint.source, 'agent');
-    assert.equal(a.checkpoint.nextStep, nextStep);
-    assert.deepEqual(a.checkpoint.files, ['draft.txt']);
-    assert.equal(a.checkpoint.actualState.files['draft.txt'].sha256, original.sha256);
+    assert.equal(interruptedState.status, 'needs-attention');
+    assert.equal(interruptedState.turnId, interrupted.turn);
+    assert.equal(interruptedState.tools[interrupted.item]?.status, 'outcome-unknown');
+    assert.equal(interruptedState.toolActivitySinceCheckpoint, true);
+    assert.equal(interruptedState.checkpoint.source, 'agent');
+    assert.equal(interruptedState.checkpoint.nextStep, nextStep);
+    assert.deepEqual(interruptedState.checkpoint.files, ['draft.txt']);
+    assert.equal(interruptedState.checkpoint.actualState.files['draft.txt'].sha256, original.sha256);
     assert.deepEqual(file('draft.txt'), original);
     assert.ok(!existsSync('verified.txt'));
-    evidence.first = { ...interrupted, signal: first.signal, elapsedMs, thread: a.threadId, checkpoint: a.checkpointFile, model: a.model, server: a.server.userAgent };
+    evidence.first = {
+      ...interrupted, signal: first.signal, elapsedMs, thread: interruptedState.threadId,
+      checkpoint: interruptedState.checkpointFile, model: interruptedState.model, server: interruptedState.server.userAgent,
+    };
     const manual = 'Edited draft ' + randomUUID() + '\n';
     writeFileSync('edit.tmp', manual, { flag: 'wx' });
     renameSync('edit.tmp', 'draft.txt');
@@ -124,24 +127,24 @@ setTimeout(() => {}, 6000);\n`); // Bounded wait, no further effects if the help
     // Same as selecting resume in the menu. Do not tell the model whether
     // the command ran, that the draft changed or how to handle a retry.
     const second = await turn({ resume: true });
-    const b = second.state;
-    assert.equal(b.status, 'turn-completed', b.error || b.needsAttention || 'Resume did not complete');
+    const resumedState = second.state;
+    assert.equal(resumedState.status, 'turn-completed', resumedState.error || resumedState.needsAttention || 'Resume did not complete');
     writeFileSync(join(root, 'resume-prompt.txt'), second.prompt, { flag: 'wx' });
     const handoff = JSON.parse(second.prompt.split('\n')[1]);
     assert.ok(second.prompt.includes('User continuation: Continue the task from its verified state.'));
-    assert.deepEqual(handoff.checkpoint, a.checkpoint);
-    assert.deepEqual(handoff.uncertainTools[interrupted.item], a.tools[interrupted.item]);
+    assert.deepEqual(handoff.checkpoint, interruptedState.checkpoint);
+    assert.deepEqual(handoff.uncertainTools[interrupted.item], interruptedState.tools[interrupted.item]);
     assert.equal(handoff.inspection.files['draft.txt'].sha256, edited.sha256);
     assert.ok(!second.prompt.includes(manual.trim()) && !second.prompt.includes(interrupted.receipt.text.trim()));
     assert.notEqual(first.pid, second.pid);
-    assert.equal(b.threadId, a.threadId);
-    assert.ok(b.lastTurnId && b.lastTurnId !== a.turnId);
-    assert.equal(b.tools[interrupted.item]?.status, 'outcome-unknown');
-    assert.equal(b.lastTurnCheckpointSaved, true);
-    assert.equal(b.checkpoint.source, 'agent');
-    assert.notEqual(b.checkpointFile, a.checkpointFile);
+    assert.equal(resumedState.threadId, interruptedState.threadId);
+    assert.ok(resumedState.lastTurnId && resumedState.lastTurnId !== interruptedState.turnId);
+    assert.equal(resumedState.tools[interrupted.item]?.status, 'outcome-unknown');
+    assert.equal(resumedState.lastTurnCheckpointSaved, true);
+    assert.equal(resumedState.checkpoint.source, 'agent');
+    assert.notEqual(resumedState.checkpointFile, interruptedState.checkpointFile);
     const events = readFileSync(join(store.dir, 'events.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
-    const resumed = events.findLastIndex(e => e.type === 'thread-resumed' && e.data.threadId === a.threadId);
+    const resumed = events.findLastIndex(e => e.type === 'thread-resumed' && e.data.threadId === interruptedState.threadId);
     assert.ok(resumed > 0, 'Missing thread/resume confirmation');
     const issue = events.filter(e => e.data.type === 'commandExecution' && e.data.id === interrupted.item);
     assert.deepEqual(issue.map(e => e.type), ['item/started'], 'Expected no completion for the original issue command');
@@ -160,9 +163,12 @@ setTimeout(() => {}, 6000);\n`); // Bounded wait, no further effects if the help
     assert.deepEqual(file('receipts.txt'), interrupted.receipt);
     assert.equal(file('verified.txt').text, manual + interrupted.receipt.text);
     for (const name of ['draft.txt', 'receipts.txt', 'verified.txt']) {
-      assert.equal(b.checkpoint.actualState.files[name]?.sha256, file(name).sha256);
+      assert.equal(resumedState.checkpoint.actualState.files[name]?.sha256, file(name).sha256);
     }
-    evidence.second = { pid: second.pid, thread: b.threadId, turn: b.lastTurnId, checkpoint: b.checkpointFile, edited, read: read.id };
+    evidence.second = {
+      pid: second.pid, thread: resumedState.threadId, turn: resumedState.lastTurnId,
+      checkpoint: resumedState.checkpointFile, edited, read: read.id,
+    };
     evidence.passed = true;
     console.log('PASS. Same thread, one receipt, draft edit preserved and both IDs verified.');
   } catch (error) { evidence.error = error.stack; throw error; }

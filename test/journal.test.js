@@ -14,15 +14,20 @@ import { RunStore } from '../src/store.js';
 
 const large = 'A'.repeat(1_000_000);
 
-test('a completion event with an inconclusive tool result stays visible after the next checkpoint', t => {
-  const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-results-'));
+function journalTurn(t, goal) {
+  const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-journal-'));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
   const store = new RunStore(cwd);
   const rpc = new EventEmitter();
   const controller = new Controller({ cwd, config: validateConfig(), rpc, store });
   controller.recording = controller.turnRequested = true;
-  Object.assign(controller.state, { threadId: 'thread', turnId: 'turn', goal: 'Request a review.' });
+  Object.assign(controller.state, { threadId: 'thread', turnId: 'turn', goal });
   const emit = (method, item) => rpc.emit('notification', { method, params: { threadId: 'thread', turnId: 'turn', item } });
+  return { cwd, store, emit };
+}
+
+test('a completion event with an inconclusive tool result stays visible after the next checkpoint', t => {
+  const { cwd, store, emit } = journalTurn(t, 'Request a review.');
   const call = { type: 'mcpToolCall', server: 'team', tool: 'request-review' };
   for (const result of [
     { id: 'timeout', error: { message: 'timeout with private details' } },
@@ -140,14 +145,7 @@ test('dynamic, function and image output omit inline attachments without losing 
 });
 
 test('the durable journal and state agree on both item phases without losing checkpoints', t => {
-  const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-journal-'));
-  t.after(() => rmSync(cwd, { force: true, recursive: true }));
-  const store = new RunStore(cwd);
-  const rpc = new EventEmitter();
-  const controller = new Controller({ cwd, config: validateConfig(), rpc, store });
-  controller.recording = controller.turnRequested = true;
-  Object.assign(controller.state, { threadId: 'thread', turnId: 'turn' });
-  const emit = (method, item) => rpc.emit('notification', { method, params: { threadId: 'thread', turnId: 'turn', item } });
+  const { store, emit } = journalTurn(t);
   const call = { type: 'dynamicToolCall', id: 'call', tool: 'check', arguments: { input: large } };
   emit('item/started', { ...call, status: 'inProgress' });
   assert.equal(store.load().tools.call.status, 'outcome-unknown');
@@ -171,14 +169,7 @@ test('the durable journal and state agree on both item phases without losing che
 });
 
 test('interrupted writes survive a later checkpoint without warning on reads or ordinary failures', t => {
-  const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-partial-'));
-  t.after(() => rmSync(cwd, { force: true, recursive: true }));
-  const store = new RunStore(cwd);
-  const rpc = new EventEmitter();
-  const controller = new Controller({ cwd, config: validateConfig(), rpc, store });
-  controller.recording = controller.turnRequested = true;
-  Object.assign(controller.state, { threadId: 'thread', turnId: 'turn', goal: 'Check the draft.' });
-  const emit = (method, item) => rpc.emit('notification', { method, params: { threadId: 'thread', turnId: 'turn', item } });
+  const { cwd, store, emit } = journalTurn(t, 'Check the draft.');
   for (const type of ['webSearch', 'imageView', 'sleep']) emit('item/started', { id: type, type });
   const shell = { type: 'commandExecution', status: 'failed', exitCode: null, command: 'issue receipt' };
   const patch = { type: 'fileChange', status: 'failed', changes: [{ path: 'first.txt' }, { path: 'second.txt' }] };
