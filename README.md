@@ -11,8 +11,8 @@ Start the task through Soft Landing. It can't take over a chat already in progre
 
 ## Try a paused task offline
 
-Choose **6 · View a paused example** in the desktop menu. The example uses
-a temporary folder. No Codex account or project needed.
+Choose **6 · View a paused example** in the beta 2 desktop menu. The example
+uses a temporary folder. No Codex account or project needed.
 
 ```text
 Changed     draft.md
@@ -23,7 +23,7 @@ Next        Check for reviews.
 ```
 
 From a source checkout, run `node src/menu.js` with Node.js 22+.
-If your download has no option 6, use the source checkout for this example.
+Already using beta 1? [How to update](INSTALLATION.md#update)
 
 ## Install
 
@@ -34,9 +34,9 @@ Install Soft Landing from https://github.com/c0ntrix/soft-landing.
 Follow INSTALLATION.md and use the release for my operating system.
 ```
 
-Or [download a ZIP](https://github.com/c0ntrix/soft-landing/releases), extract
+Or [choose your platform ZIP](INSTALLATION.md#1-download-your-zip), extract
 the entire folder and open **INSTALL.cmd** on Windows x64 or **INSTALL.command**
-on Mac. Each ZIP includes the runtime.
+on Mac. The platform ZIPs include Node.js.
 
 Open **Soft Landing** on your desktop and choose **1 · Check setup**.
 Live tasks require Codex signed in with ChatGPT. [Installation guide](INSTALLATION.md)
@@ -44,7 +44,8 @@ Live tasks require Codex signed in with ChatGPT. [Installation guide](INSTALLATI
 ## Use it
 
 Choose **3 · Start a new task**, paste the project folder and describe the work.
-Finish with a single `.` on its own line. Review the task and type `y`.
+Finish with a single `.` on its own line. Press Enter for default settings.
+Review the project and task, then type `y` to start.
 Leave the window open. Press **Ctrl+C** once to request a pause.
 
 After a reset, choose **4 · View or resume a saved task**. Review the saved

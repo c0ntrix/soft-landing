@@ -73,6 +73,8 @@ def verify(target, codex_check=False):
         manifest = json.loads((package / 'CONTENTS.sha256.json').read_text())
         actual = {p.relative_to(package).as_posix() for p in package.rglob('*') if p.is_file()}
         assert actual == set(manifest) | {'CONTENTS.sha256.json'}
+        assert {'INSTALLATION.md', 'docs/CLI.md', 'docs/banner.svg', 'docs/PACKAGE-CHECK.md'} <= actual
+        assert not actual.intersection({'docs/LAUNCH.md', 'docs/RELEASE-PLAN.md'})
         for name, digest in manifest.items():
             assert hashlib.sha256((package / name).read_bytes()).hexdigest() == digest, name
         plugin = package / 'soft-landing/.codex-plugin/plugin.json'

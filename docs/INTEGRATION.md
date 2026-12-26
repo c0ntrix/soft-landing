@@ -1,87 +1,97 @@
-# Architecture
+# How a managed task works
 
-Soft Landing starts its own Codex app-server over stdio. It does not read desktop
-databases, attach to active desktop tasks or use session-private app tools.
+The menu and skill call the same local controller. It starts a dedicated
+[Codex app-server](https://learn.chatgpt.com/docs/app-server) over stdio.
+It cannot attach to an existing desktop chat. No background service, desktop
+database access or network listener is required.
 
 ```mermaid
 flowchart LR
-  U[Skill or menu] --> C[Local controller]
+  U[Menu, CLI or skill] --> C[Controller]
   C <-->|JSON-RPC over stdio| A[Codex app-server]
   A --> Q[Account quota]
-  A --> T[Managed task]
-  C --> S[Checkpoints and tool journal]
-  C -->|Warning or pause request| A
+  A --> T[Managed thread]
+  C --> S[Checkpoint and journal]
 ```
 
-The [official protocol](https://learn.chatgpt.com/docs/app-server) provides quota
-reads/events, thread creation, turn start, steering, interruption and thread resume.
-Soft Landing uses the public methods without opting into experimental APIs.
-The [original Windows integration](TEST-REPORT.md) used CLI 0.153.4. Schema
-checks and offline package tests cannot establish sign-in, sandbox behavior
-or checkpoint delivery on newer Codex versions.
+## Starting a turn
 
-- `rpc.js`: subprocess lifetime, request correlation, timeouts, notifications.
-- `limits.js`: pure quota interpretation, thresholds, resets, stale data.
-- `controller.js`: preflight, steering, pause deadlines, task lifecycle.
-- `store.js`: checkpoints, file hashes, durable journals, workspace locks.
-- `environment.js` / `doctor.js`: executable discovery, read-only setup checks.
-- `cli.js` / `menu.js`: user entrypoints.
-
-Only start/resume begins a model turn. Quota polling supplements events to detect
-other sessions' consumption. A quota update during a read covers only the
-windows and account flags it reports. The controller still checks the rest
-of the reply. For overlapping readings of the same period it keeps the higher
-usage. A later reset or a subsequent full read can confirm recovery. A missing
-known window blocks new turns until its data returns.
-
-An explicit [`ordinaryUsageAllowed: false`](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-protocol/src/protocol/v2/account.rs#L391-L395)
-during a managed run blocks that run across restarts. Only a full quota read with `true` clears that
-block. A reset, a higher remaining percentage or a missing permission field
-cannot confirm recovery. Runs without a prior denial still use the usual
-window checks on older servers.
-
-A provider with [no individual spend cap](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/app-server-protocol/src/protocol/v2/account.rs#L915-L925)
-can send a placeholder percentage of 100. Soft Landing ignores that value.
-It still checks account restrictions and requires a measured quota window.
-
-Initial checks use the default provider. After thread creation or resume,
-Soft Landing sends [`threadId` for quota reads](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/app-server/README.md#provider-spend-in-account-usage-reads)
-on servers reporting version 0.175.0 or newer. These reads skip the extra
-lookup of individual reset credits. Older or unidentified servers
-keep the default read. A failed scoped read never retries against the default
-provider. Use a first-party ChatGPT default. A gateway can report different
-windows and missing known windows still block a turn.
+1. Lock the project. Save the original goal before asking Codex to work.
+   On resume, check that the reviewed task still matches the saved state.
+2. Check the profile, ChatGPT sign-in and default provider's quota.
+   A hold here leaves the task available for manual resume.
+3. Start a thread, or load the saved thread and check that it's idle.
+   Check the returned project, provider, approval policy and sandbox when
+   the server supplies them. The controller rejects interactive requests.
+4. Read quota again. Save the pending start and recheck freshness and
+   thresholds before dispatch. Only the `turn/start` receipt identifies the
+   active turn. Earlier tool events stay provisional until the IDs match.
 
 The [account protocol](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/app-server-protocol/src/protocol/v2/account.rs)
-can identify the signed-in user and the account that owns a quota reading.
-Soft Landing checks these separately. Once a task has seen either ID, a
-missing or different value on the corresponding read blocks the task.
-The controller stores only per-task fingerprints of these fields. A profile
-directory alone cannot distinguish multiple accounts sharing one sign-in path.
+distinguishes the signed-in user from the owner of the reported quota.
+Soft Landing stores separate per-task fingerprints when these IDs are
+available. Once recorded, a missing or different ID on the corresponding
+read blocks the task. Older servers can omit the IDs.
 
-Agent checkpoint blocks arrive through ordinary text; validation and storage make
-no extra model call. Agent claims about checks are distinct from observed tool
-outcomes. The controller replaces state with a synchronized temporary file and
-flushes each journal entry. Command output keeps its last 16,000 characters.
-Large diffs and structured tool results use excerpts. The journal marks omitted
-content with `outputTruncated` and keeps up to 200 paths per file change.
-Check the source files and original tool before relying on an excerpt.
+Servers reporting version 0.175.0 or newer receive the
+[loaded thread ID on quota reads](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/app-server/README.md#provider-spend-in-account-usage-reads).
+These reads skip the extra reset-credit lookup. If one fails, the controller
+doesn't retry it against the default provider. Older and unidentified
+servers keep the default read. Use a first-party ChatGPT default.
 
-For new locks and ignore rules it links a complete
-file when possible. On volumes without hard links, an exclusive copy can leave
-a partial file after a crash. A damaged lock or incomplete ignore file stops
-new work for manual inspection. Ambiguous actions require verification.
+## Deciding when to pause
 
-Interactive approvals/forms are rejected and recorded as needing attention.
-The selected sandbox stays enabled. No automatic reconnect/resume, usage reset or
-quota purchase.
+Quota events update only the fields they report. Polls also pick up usage
+from other sessions. If events overlap a full read, the higher usage for
+the same period wins. A new period or subsequent fresh read can establish
+recovery. Undated consumption observed after expiry counts toward the next
+confirmed period. A missing known window, an expired reading or stale data
+blocks new turns.
 
-The installers, executable search and child environment handle platform
-differences. On POSIX, the server runs in its own process group so the controller
-can handle Ctrl+C first. No daemon is needed. Native CI checks installation and
-the bundled runtime. A signed-in test separately exercises model access and the
-Codex sandbox.
+An explicit [ordinary usage denial](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-protocol/src/protocol/v2/account.rs#L391-L395)
+survives restarts. Only a full read with `ordinaryUsageAllowed: true` can
+clear it. An [unlimited individual allowance](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/app-server-protocol/src/protocol/v2/account.rs#L915-L925)
+can report 100 as a placeholder. It supplies no usable measurement.
+Account restrictions still apply.
 
-Other agent adapters need verified quota data, live warning delivery and durable
-resume semantics. Hooks alone do not establish these. No other agent is supported yet.
+At the [configured thresholds](CLI.md#configuration) the controller sends
+`turn/steer` to the active turn. The warning asks for a checkpoint. The
+handoff asks Codex to end the turn at a safe boundary. If the grace period
+expires, the controller requests `turn/interrupt`.
 
+A matching receipt confirms delivery. Checkpoint validity and tool outcomes
+are separate facts. A turn ending before its handoff is confirmed needs
+attention until a matching receipt arrives. A later receipt cannot clear
+a recording error.
+
+## What survives an interruption
+
+Each run has its own folder under `.soft-landing/runs/`. The agent reports
+progress in a JSON block. The controller validates it, records file hashes
+and Git status, then saves a checkpoint and replaces the state file. A bad
+final block leaves the last valid checkpoint in place with a warning.
+
+- **State** is written to a temporary file and flushed before replacement.
+  A short file-sharing conflict retries the same rename. A persistent
+  failure stops the controller and can prevent recording the failure itself.
+- **Journal** entries are flushed individually. A partial final line is
+  preserved and separated from future records. Commands keep the last
+  16,000 output characters. Large diffs and structured results use excerpts
+  marked `outputTruncated`. Each change record lists up to 200 paths.
+- **Workspace lock and ignore rules** use exclusive creation. On filesystems
+  without hard links, a crash can leave a partial copy. Inspect damaged
+  records before starting again.
+
+## Returning to the task
+
+Resume checks the listed files and Git state again. It compares interrupted
+turns against Codex history, flags missing actions and keeps gaps visible
+when history is incomplete. An accepted command can still have an uncertain
+external outcome. Verify it before retrying.
+
+A local hold or rejected start preserves new instructions. A lost start
+receipt leaves them as unconfirmed evidence. Only instructions sent with a
+confirmed turn move into its prior guidance. The controller never starts a
+new turn automatically, buys credits or redeems a reset.
+
+See the [offline inspection commands](CLI.md) and [validation report](TEST-REPORT.md).

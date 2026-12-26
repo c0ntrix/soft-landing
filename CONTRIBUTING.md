@@ -1,20 +1,45 @@
 # Contributing
 
-Include OS/architecture, Soft Landing and Codex versions, expected behavior and
-actual results in bug reports. Redact project text/account details; do not attach
-entire run directories.
+Start with the behavior you want to improve. A useful bug report includes
+the steps, expected result, actual result, OS, CPU architecture and versions
+of Soft Landing and Codex. [Report a bug](https://github.com/c0ntrix/soft-landing/issues/new/choose)
+with a small redacted example. Keep private projects and task records out
+of reports. See [security reporting](SECURITY.md#reporting-problems).
 
-Describe the behavior a change fixes. Add a focused regression test where needed.
+## Run locally
+
+Use Node.js 22+ in the repository root. No npm dependencies are required.
 
 ```sh
 node --test test/*.test.js
-python scripts/build-release.py --platform windows-x64
+node scripts/offline-demo.js
+node src/menu.js
 ```
 
-Use the matching macOS target on a Mac. Installer checks belong on every supported
-platform. Real model tests require the account owner's authorization.
-Do not commit credentials, local run records or downloaded binaries.
+The demo uses a temporary project. Menu option **6** shows a paused task
+offline. The [validation report](docs/TEST-REPORT.md) covers separate
+signed-in tests. Obtain the account owner's permission before live use.
 
-Keep the controller small. Prioritize setup, understandable errors and reliable
-resume over unverified provider support.
+## Change the controller
 
+Keep changes focused. Start with a regression test that fails for the
+reported reason. For changes to pause or resume, exercise both the normal
+case and an interruption. Check the saved state from a fresh process.
+Keep account fixtures synthetic. See [how the controller works](docs/INTEGRATION.md).
+
+## Change a package
+
+Use Python 3.10+ and the target for your machine. The first build downloads
+the checksum-pinned Node runtime. On Windows, use `python` for Python 3.
+
+```sh
+python3 scripts/build-release.py --platform macos-arm64
+python3 scripts/verify-package.py --platform macos-arm64
+```
+
+Use `macos-x64` for Intel Macs or `windows-x64` for Windows.
+The builder uses Git's file list. Add new source files to the index before
+building. Review the [package checks](docs/PACKAGE-CHECK.md).
+
+Describe what changed and list the tests and platforms you actually ran.
+Do not commit credentials, downloaded runtimes, local run records or ZIPs.

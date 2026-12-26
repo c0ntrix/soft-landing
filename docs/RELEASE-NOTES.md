@@ -1,36 +1,38 @@
-# Save a handoff before a usage limit interrupts the task
+## Soft Landing 0.2.0-beta.2
 
-Soft Landing is a local skill and controller for Codex tasks. It warns the agent
-as quota gets low, saves checkpoints and helps it resume from verified state.
+When quota runs low, Soft Landing asks Codex to save a checkpoint and pause.
+Come back after the reset, check what changed and resume the same thread.
+This beta manages tasks you start through Soft Landing.
 
-**Currently Codex only. Support for more coding agents is coming soon.**
+### Try it without an account
 
-## Download and install
+1. Under **Assets**, choose a ZIP ending in `macos-arm64.zip` for Apple silicon,
+   `macos-x64.zip` for Intel Macs or `windows-x64.zip` for 64-bit Intel or AMD PCs.
+2. Extract into an empty folder. Open **INSTALL.command** on Mac or
+   **INSTALL.cmd** on Windows. The installer works offline and includes Node.js.
+3. Open **Soft Landing** on your desktop and choose **6**. You'll see an edited
+   draft, a missing outline and a review request that still needs checking.
 
-Choose **windows-x64**, **macos-arm64** (Apple Silicon), or **macos-x64** (Intel).
-Extract the ZIP. Open **INSTALL.cmd** on Windows or **INSTALL.command** on Mac.
-The Node runtime is included; Codex with ChatGPT sign-in is required.
+[Installing or updating from beta 1](https://github.com/c0ntrix/soft-landing/blob/v0.2.0-beta.2/INSTALLATION.md)
+· [Verifying the download](https://github.com/c0ntrix/soft-landing/blob/v0.2.0-beta.2/docs/PACKAGE-CHECK.md)
 
-Open a new Codex task and say:
+### What's changed
 
-```text
-Use $soft-landing to check my setup.
-```
+- Review saved work offline. Compare listed files, check uncertain actions and
+  press `q` for a live quota check before you resume.
+- Paste a multiline task. Press Ctrl+C once to request a checkpoint and pause.
+  A blocked continuation keeps your instructions for the next attempt.
+- Set earlier pauses or change five-hour thresholds by weekday.
+  Missing quota data and unconfirmed resets hold new turns.
+- Recover actions from the saved thread after an interruption. A missing
+  receipt stays visible even if a later request succeeds.
 
-The desktop menu also lets you start and select saved tasks without copying run IDs.
-[Full installation guide](https://github.com/c0ntrix/soft-landing/blob/main/INSTALLATION.md).
+### Before using a real project
 
-## Trust and scope
+Live tasks require Codex signed in with ChatGPT. Keep the terminal open.
+Warnings can arrive late. Keep your files backed up, verify uncertain actions
+and resume manually. Installers are unsigned.
 
-- MIT-licensed source, visible installers and checksum-pinned official Node runtimes.
-- Native Windows and Mac package/install checks run in GitHub Actions before release.
-- ZIP hashes and per-file manifests accompany downloads; build provenance is attested.
-- The controller has no telemetry or hosted backend and does not read login tokens.
-
-Early beta: only tasks started through Soft Landing are managed. No attachment to
-existing desktop tasks, guaranteed quota stop, automatic resume or file-content
-backup. Real Codex integration was tested on Windows; Mac CI uses a simulated Codex
-server and does not prove real account/sandbox behavior. Installers are unsigned.
-
-Please report setup friction with your OS, architecture and Codex version. Redact
-private project content. Other coding-agent adapters are not supported yet.
+We tested a real pause and resume on Apple silicon with **simulated low quota**.
+Native Windows and Mac package checks use a scripted server.
+[See the test cases and limits](https://github.com/c0ntrix/soft-landing/blob/v0.2.0-beta.2/docs/TEST-REPORT.md).

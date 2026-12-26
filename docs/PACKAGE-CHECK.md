@@ -1,42 +1,67 @@
-# Package verification
+# Verify a download
 
-## Windows local checks, 2026-09-13
+Download a **platform ZIP** and the matching **.zip.sha256** file from the
+[same release](https://github.com/c0ntrix/soft-landing/releases). Put the two
+files together. Open a terminal in that folder and use the exact ZIP filename
+in place of `FILE.zip`.
 
-The Windows ZIP was built, extracted into a fresh directory with spaces in its
-name, and installed with Windows PowerShell using the included Node 24.21.0 runtime.
-No Node installation or npm dependency download was needed.
+**macOS**
 
-- Every packaged file matched the per-file manifest; ZIP SHA256 matched.
-- Installer, desktop shortcut creation, CLI help and menu startup passed.
-- Empty-project status produced a clear message.
-- Reinstallation refused to overwrite an existing installation; a user file survived.
-- Missing Codex produced a structured setup error without a model call.
-- The installed controller completed start/checkpoint/resume through a real stdio
-  subprocess using a simulated Codex server.
-- 40 offline source tests passed; skill and plugin schema validation passed.
-- Real Windows Codex setup checks passed with CLI 0.154.0-alpha.6.2: ChatGPT account,
-  reported quota and discovery of the installed skill. These checks made no model calls.
+```sh
+shasum -a 256 -c FILE.zip.sha256
+```
 
-## Native CI checks, 2026-09-13
+Look for `OK` beside the correct filename.
 
-[All three platform jobs passed](https://github.com/c0ntrix/soft-landing/actions/runs/34783852040)
-on Windows x64, macOS Apple Silicon and macOS Intel. Each job passed 40 source tests,
-built its native ZIP, verified its manifest and installed it into an isolated path
-with spaces. Bundled-runtime CLI/menu startup, reinstallation protection and a
-simulated task/checkpoint/resume flow passed on each platform.
+**Windows PowerShell**
 
-These Mac checks use a simulated Codex server. See the [validation report](TEST-REPORT.md)
-for the separate signed-in Apple Silicon test. The tagged release workflow
-repeats the package checks and publishes only after all three platform jobs pass.
+```powershell
+$zip = 'FILE.zip'
+$expected = (Get-Content -LiteralPath "$zip.sha256" -Raw).Split(' ')[0]
+(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -eq $expected
+```
 
-The current builder downloads [Node 24.24.0 LTS](https://nodejs.org/en/blog/release/v24.24.0)
-using pinned SHA256 values, extracts
-only runtime/license files, copies an explicit source allowlist and generates
-per-file manifests. It excludes development artifacts, login data, live runs and caches.
-Use a Git checkout or the release's `-source.zip` to rebuild. That archive
-contains `SOURCE-FILES.json`, which limits builds outside Git to the shipped files.
-The package check adds local notes to an extracted source ZIP and verifies that
-the rebuilt source archive remains byte-identical.
+Look for `True`. If a file is missing or the digest differs, stop. Check that
+both files are from the same version and download them again.
 
-ZIPs contain platform installers and self-contained skills. macOS ZIPs preserve Unix
-executable bits. Installation needs no runtime download.
+## Check the build origin
+
+A matching checksum detects damage. To verify where the ZIP was built,
+use a signed-in [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify).
+
+```sh
+gh attestation verify FILE.zip --repo c0ntrix/soft-landing
+```
+
+Check the signing workflow and source revision against the release tag.
+GitHub documents [what a build attestation establishes](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds).
+The installers themselves are unsigned. Review [what they change](../SECURITY.md)
+and [install into an empty extraction folder](../INSTALLATION.md).
+
+## Rebuild from source
+
+Use a Git checkout at the matching tag or the release asset ending in
+`-source.zip`. GitHub's automatic source archives lack both Git metadata
+and the file list used by the builder. See [Contributing](../CONTRIBUTING.md)
+for the commands.
+
+The builder checks [Node.js 24.24.0 LTS](https://nodejs.org/en/blog/release/v24.24.0)
+against pinned [SHA-256 digests](https://nodejs.org/dist/v24.24.0/SHASUMS256.txt).
+It includes the runtime and license notices, normalizes line endings and
+records every packaged file in `CONTENTS.sha256.json`. The source ZIP
+includes `SOURCE-FILES.json`. Rebuilding it ignores unrelated local notes.
+
+## What gets tested
+
+The [package workflow](https://github.com/c0ntrix/soft-landing/actions/workflows/release.yml)
+runs on Windows x64, macOS Apple silicon and macOS Intel. Each native job
+builds its ZIP, verifies the manifest and exercises a temporary installation.
+
+- Reject damaged files and a truncated installer. Preserve an existing skill,
+  its backup and unrelated shortcuts on update.
+- Launch the menu and CLI with the bundled runtime. Check paths with spaces,
+  non-ASCII characters, moved profile aliases and a missing Codex executable.
+- Use a scripted app-server to start, checkpoint and resume a task. Ensure
+  the offline preview works without access to a real account.
+
+The [validation report](TEST-REPORT.md) covers separate signed-in tests.

@@ -168,7 +168,10 @@ def build(platform, out):
                 copy_source('packaging/' + file, stage / file)
             copy_source('packaging/Start-Soft-Landing.command', app / 'Start-Soft-Landing.command')
             copy_source('packaging/soft-landing.sh', app / 'soft-landing')
-        for file in ('INSTALLATION.md', 'LICENSE', 'README.md', 'SECURITY.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'docs'):
+        # Keep launch drafts and maintainer procedures in the source ZIP.
+        for file in ('INSTALLATION.md', 'LICENSE', 'README.md', 'SECURITY.md', 'CHANGELOG.md', 'CONTRIBUTING.md',
+                     'docs/banner.svg', 'docs/CLI.md', 'docs/INTEGRATION.md', 'docs/PACKAGE-CHECK.md',
+                     'docs/RELEASE-NOTES.md', 'docs/TEST-REPORT.md'):
             copy_source(file, stage / file)
         normalize_text(stage)
         # Machine-readable provenance for every shipped source and binary.
