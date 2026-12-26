@@ -43,12 +43,16 @@ only relevant project-relative file paths with forward slashes.
 Only `goal` and `nextStep` are required. Keep restrictions, verified
 results and uncertain actions distinct. Omit secrets and raw transcripts.
 Project MCP clients can read portable saves. Protect input from shell
-expansion. Use a quoted here-document in a POSIX shell or pipe a
-single-quoted here-string as UTF-8 in PowerShell. Don't put notes in
-arguments or commit the records. Respect read-only requests.
+expansion. Use a quoted here-document in a POSIX shell. In Windows
+PowerShell use a local script block, set
+`$OutputEncoding = [System.Text.UTF8Encoding]::new($false)` inside it
+and pipe a single-quoted here-string. Don't put notes in arguments
+or commit the records. Respect read-only requests.
 
-Report the returned ID. If `uncheckedCount` is positive, use
-`status --run ID --files` to identify unchecked paths. A save records notes
+Report the returned ID and how many files were fingerprinted
+(`fingerprintedCount`). If no files were listed, say "notes only".
+If `uncheckedCount` is positive, use `status --run ID --files` to name
+the paths without fingerprints. A save records notes
 and file fingerprints in `.soft-landing/`. It doesn't copy or restore
 working files. If the user asked to pause, stop after the save. If the
 result is unclear, check for the record before retrying. If a save fails,

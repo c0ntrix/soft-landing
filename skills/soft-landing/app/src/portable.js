@@ -72,7 +72,9 @@ function validateNotes(notes) {
 function save(cwd, input) {
   const notes = validateNotes({ completed: [], open: [], tests: [], uncertain: [], files: [], ...input });
   const { id, checkpoint } = savePortable(cwd, notes);
-  return { id, at: checkpoint.at, unchecked: checkpoint.files.filter(file => !checkpoint.actualState.files[file]?.sha256) };
+  const paths = [...new Set(checkpoint.files)];
+  const unchecked = paths.filter(file => !checkpoint.actualState.files[file]?.sha256);
+  return { id, at: checkpoint.at, fingerprintedCount: paths.length - unchecked.length, unchecked };
 }
 
 function available(cwd, state) {
