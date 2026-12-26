@@ -1,4 +1,48 @@
-# Can I safely run that command again?
+# What changed while I was away?
+
+## One handoff, eleven files
+
+You stop halfway through a draft. Someone edits it again before you
+return. Git calls the file modified both times. Soft Landing can show
+that a **second edit** happened because it recorded the file's contents
+as a fingerprint when you stopped.
+
+We saved one checkpoint with eleven named paths. Three were clean,
+one was absent and seven had uncommitted work. We then edited, deleted,
+created, reverted or unstaged files. Seven paths changed in content
+or existence. The other four kept exactly the same bytes.
+
+| What we compared before and after the break | Changes flagged | Unchanged paths flagged |
+| --- | ---: | ---: |
+| Changes in the two-letter Git status | 5 of 7 | 1 of 4 |
+| Soft Landing checkpoint and current files | **7 of 7** | **0 of 4** |
+
+Two edits left Git's status codes unchanged. A tracked file was already
+modified, and a draft was already untracked. Unstaging a third file
+changed its status without changing its contents. Git correctly reported
+the staging change.
+
+### Reproduce the comparison
+
+In a source checkout with Git and Node.js 22+ run
+
+```sh
+node scripts/handoff-benchmark.js
+```
+
+The [script](https://github.com/c0ntrix/soft-landing/blob/main/scripts/handoff-benchmark.js)
+creates a temporary repository. It saves the output of
+`git status --porcelain=v1 -z --untracked-files=all` and uses the real
+`save` and `status --files` commands. It compares each path's two-letter
+Git status before and after, then checks both methods against the raw
+bytes and existence of each file. It prints every case and removes the
+fixture. No model or account is involved.
+
+This is one constructed example. Git status describes the index and
+working tree relative to HEAD. A saved diff, commit or separate snapshot
+can also preserve a baseline. The test only covers listed paths. A
+fingerprint can't restore an overwritten file or detect an edit that was
+undone before review. Soft Landing leaves inconclusive results unchecked.
 
 ## Five interrupted Codex sessions
 
