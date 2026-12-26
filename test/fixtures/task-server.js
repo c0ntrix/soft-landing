@@ -13,6 +13,10 @@ createInterface({ input: process.stdin }).on('line', line => {
     reply({ userAgent: 'package-test', codexHome: process.env.TEST_SERVER_HOME || undefined });
   }
   else if (m.method === 'account/read') reply({ account: { type: 'chatgpt' }, userId: process.env.TEST_USER_ID });
+  else if (m.method === 'account/rateLimits/read' && process.env.TEST_DISCONNECT_ON_DENIAL) {
+    const denial = { method: 'account/rateLimits/updated', params: { ordinaryUsageAllowed: false } };
+    process.stdout.write(JSON.stringify(denial) + '\n', () => process.exit(17));
+  }
   else if (m.method === 'account/rateLimits/read') reply({ accountId: process.env.TEST_ACCOUNT_ID,
     rateLimits: { limitId: 'codex', primary: { usedPercent: process.env.TEST_QUOTA_LOG ? 25 : 0, windowDurationMins: 300, resetsAt: Date.now() / 1000 + 3600 } } });
   else if (m.method === 'thread/start' || m.method === 'thread/resume') reply({ thread: { id: thread, status: { type: 'idle' }, turns: [] } });

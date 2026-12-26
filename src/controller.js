@@ -44,6 +44,12 @@ export class Controller extends EventEmitter {
     });
   }
   persist() {
+    // A disconnect can finish the controller before the pending quota
+    // request rejects. Preserve an early denial once login is verified.
+    if (this.initialUpdates && this.readUpdates &&
+        this.initialUpdates.some(({ message }) => message.params?.ordinaryUsageAllowed === false)) {
+      this.monitor.ordinaryUsageBlocked = true;
+    }
     this.state.updatedAt = new Date().toISOString();
     this.state.monitor = this.monitor.saved();
     this.store.save(this.state);
@@ -66,13 +72,7 @@ export class Controller extends EventEmitter {
     const params = this.quotaThreadId ? { threadId: this.quotaThreadId, excludeResetCreditDetails: true } : undefined;
     try { return await this.rpc.request('account/rateLimits/read', params); }
     catch (error) {
-      if (!this.finished && this.initialUpdates) {
-        // A failed read cannot establish a new allowance. Keep a denial
-        // and any new user instructions for the next manual attempt.
-        const denied = this.initialUpdates.some(({ message }) => message.params?.ordinaryUsageAllowed === false);
-        if (denied) this.monitor.ordinaryUsageBlocked = true;
-        if (denied || this.state.pendingResumePrompt) this.persist();
-      }
+      if (!this.finished && this.initialUpdates) this.persist();
       throw error;
     }
   }
@@ -159,7 +159,11 @@ export class Controller extends EventEmitter {
     this.state.server = server;
     const auth = await this.preflight(this.rpc.request('account/read', { refreshToken: false }));
     if (auth.account?.type !== 'chatgpt') throw new Error('ChatGPT login required. Run codex login. API-key and other billing modes are not supported.');
-    this.state.loginOwner = checkedOwner(this.state, 'loginOwner', auth.userId);
+    const loginOwner = checkedOwner(this.state, 'loginOwner', auth.userId);
+    if (loginOwner && !this.state.loginOwner) {
+      this.state.loginOwner = loginOwner;
+      if (!this.state.quotaOwner) this.persist();
+    }
     await this.preflight(this.readLimits());
   }
   async prepare({ goal, resume = false, resumePrompt } = {}) {

@@ -688,18 +688,50 @@ test('ordinary usage denial during active polling requests one handoff despite h
   assert.equal(rpc.calls.filter(call => call.method === 'turn/steer').length, 1);
 });
 
-test('a failed account check retains an overlapping denial without trusting the other measurements', async t => {
+for (const disconnect of [false, true]) {
+  test('an overlapping denial survives a quota ' + (disconnect ? 'disconnect' : 'error') + ' and a new process', async t => {
+    const { c, rpc, store } = create();
+    t.after(() => c.close());
+    const read = holdRequest(rpc, 'account/rateLimits/read');
+    const preparing = c.prepare({ goal: 'test' });
+    await read.started;
+    rpc.emit('notification', { method: 'account/rateLimits/updated', params: { ...quota(1), ordinaryUsageAllowed: false } });
+    read.reject(new Error('offline'));
+    if (disconnect) rpc.emit('disconnect', new Error('offline'));
+    await assert.rejects(preparing, /offline/);
+    assert.equal(store.state.monitor.ordinaryUsageBlocked, true);
+    assert.equal(store.state.limits, undefined);
+    assert.equal(rpc.calls.some(call => call.method === 'thread/start'), false);
+    await c.close();
+    const next = new FakeRpc();
+    const resumed = new Controller({ cwd: c.cwd, config: c.config, rpc: next, store });
+    t.after(() => resumed.close());
+    await assert.rejects(resumed.prepare({ resume: true }), /No safe start/);
+    assert.equal(next.calls.some(call => call.method === 'thread/start'), false);
+  });
+}
+
+test('a first login stays bound when quota is unavailable before thread creation', async t => {
   const { c, rpc, store } = create();
   t.after(() => c.close());
+  const login = holdRequest(rpc, 'account/read');
   const read = holdRequest(rpc, 'account/rateLimits/read');
   const preparing = c.prepare({ goal: 'test' });
+  login.reply({ account: { type: 'chatgpt' }, userId: 'original-user' });
   await read.started;
-  rpc.emit('notification', { method: 'account/rateLimits/updated', params: { ...quota(1), ordinaryUsageAllowed: false } });
+  assert.ok(store.state.loginOwner);
   read.reject(new Error('offline'));
   await assert.rejects(preparing, /offline/);
-  assert.equal(store.state.monitor.ordinaryUsageBlocked, true);
-  assert.equal(store.state.limits, undefined);
-  assert.equal(rpc.calls.some(call => call.method === 'thread/start'), false);
+  const saved = structuredClone(store.state);
+  await c.close();
+  const next = new FakeRpc();
+  const other = holdRequest(next, 'account/read');
+  const resumed = new Controller({ cwd: c.cwd, config: c.config, rpc: next, store });
+  t.after(() => resumed.close());
+  other.reply({ account: { type: 'chatgpt' }, userId: 'different-user' });
+  await assert.rejects(resumed.prepare({ resume: true }), /original ChatGPT account/);
+  assert.deepEqual(next.calls.map(call => call.method), ['account/read']);
+  assert.deepEqual(store.state, saved);
 });
 
 test('a different billing account on the scoped read or an active poll stops the task', async t => {

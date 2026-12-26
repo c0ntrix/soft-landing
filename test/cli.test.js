@@ -186,7 +186,7 @@ test('another Codex home cannot read quota for or resume a saved task', t => {
   }
 });
 
-test('switching ChatGPT users or workspaces in one profile cannot unlock a saved task', t => {
+function accountFixture(t) {
   const { cwd, run } = project(t);
   const log = join(cwd, 'requests');
   const fixture = new URL('./fixtures/task-server.js', import.meta.url);
@@ -201,6 +201,28 @@ test('switching ChatGPT users or workspaces in one profile cannot unlock a saved
     assert.ifError(result.error);
     return result;
   }
+  return { cwd, run, log, original, invoke };
+}
+
+test('a process exit during the first quota read preserves both user and denial across restarts', t => {
+  const { cwd, run, log, original, invoke } = accountFixture(t);
+  const start = invoke(['start', '--prompt', 'Review the draft.'], { ...original, TEST_DISCONNECT_ON_DENIAL: '1' });
+  assert.equal(start.status, 1, start.stderr);
+  assert.match(start.stderr, /disconnected/);
+  const [task] = JSON.parse(run('status', '--json'));
+  const store = new RunStore(cwd, task.id);
+  const saved = store.load();
+  assert.ok(saved.loginOwner);
+  assert.equal(saved.monitor.ordinaryUsageBlocked, true);
+  const args = ['resume', '--run', task.id];
+  assert.match(invoke(args, { ...original, TEST_USER_ID: 'person-two' }).stderr, /original ChatGPT account/);
+  assert.deepEqual(store.load(), saved);
+  assert.match(invoke(args, original).stderr, /No safe start/);
+  assert.doesNotMatch(readFileSync(log, 'utf8'), /thread\/|turn\//);
+});
+
+test('switching ChatGPT users or workspaces in one profile cannot unlock a saved task', t => {
+  const { cwd, run, log, original, invoke } = accountFixture(t);
   const start = () => invoke(['start', '--prompt', 'Inspect the draft.'], original);
   assert.equal(start().status, 0);
   const [task] = JSON.parse(run('status', '--json'));
