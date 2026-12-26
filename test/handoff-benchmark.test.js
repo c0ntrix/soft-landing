@@ -24,19 +24,21 @@ test('offline handoff benchmark checks file contents and existence independently
   assert.equal(result.status, 0, result.stderr);
   const rows = result.stdout.split('\n').filter(line => line.includes(' -> '));
   assert.deepEqual(rows.map(line => line.replace(/\s+/g, ' ')), [
-    'guide.md clean edit yes .. -> .M changed',
-    'old.md clean delete yes .. -> .D missing',
-    'parser.js dirty edit yes .M -> .M changed',
-    'config.js dirty revert yes .M -> .. changed',
-    'style.css staged edit yes M. -> MM changed',
-    'draft.md untracked edit yes ?? -> ?? changed',
-    'report.txt absent create yes .. -> ?? created',
-    'LICENSE clean keep no .. -> .. unchanged',
-    'test.js dirty keep no .M -> .M unchanged',
-    'index.js staged unstage no M. -> .M unchanged',
-    'ideas.md untracked keep no ?? -> ?? unchanged',
+    'guide.md clean edit yes .. -> .M yes yes changed',
+    'old.md clean delete yes .. -> .D yes yes missing',
+    'parser.js dirty edit yes .M -> .M yes yes changed',
+    'config.js dirty revert yes .M -> .. yes yes changed',
+    'style.css staged edit yes M. -> MM yes yes changed',
+    'draft.md untracked edit yes ?? -> ?? yes yes changed',
+    'report.txt absent create yes .. -> ?? yes yes created',
+    'LICENSE clean keep no .. -> .. no no unchanged',
+    'test.js dirty keep no .M -> .M no no unchanged',
+    'index.js staged unstage no M. -> .M no no unchanged',
+    'ideas.md untracked keep no ?? -> ?? no no unchanged',
   ]);
   assert.match(result.stdout, /Git XY flagged 5\/7 differing files and 1\/4 unchanged files/);
+  assert.match(result.stdout, /Git commit flagged 7\/7 differing files and 0\/4 unchanged files/);
+  assert.match(result.stdout, /Git patch flagged 7\/7 differing files and 0\/4 unchanged files/);
   assert.match(result.stdout, /Soft Landing flagged 7\/7 differing files and 0\/4 unchanged files/);
   assert.deepEqual(readdirSync(temp), ['.gitconfig']);
 });
