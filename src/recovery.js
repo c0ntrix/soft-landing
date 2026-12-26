@@ -371,8 +371,8 @@ export function recoverActions(state, history) {
   return recovered;
 }
 
-// Older saves have no interrupt marker. A timeout (124) or a conventional
-// signal exit is a reason to check for writes, not proof of one.
+// Older saves have no interrupt marker. A timeout (124) or a shell exit
+// of 128 + signal (1–31) is a reason to check for writes, not proof of one.
 export function possiblePartialEffects(tool) {
   if (!tool) return false;
   // Beta 2 defaulted missing statuses to "completed" regardless of the exit
@@ -387,7 +387,7 @@ export function possiblePartialEffects(tool) {
   if (tool.type !== 'commandExecution') return false;
   const { exitCode } = tool;
   return tool.interruptRequested === true || !Number.isInteger(exitCode) || exitCode <= 0 ||
-    [124, 129, 130, 131, 137, 143].includes(exitCode);
+    exitCode === 124 || (exitCode >= 129 && exitCode <= 159);
 }
 
 export function needsVerification(tool) {

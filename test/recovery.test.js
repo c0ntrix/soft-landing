@@ -188,7 +188,8 @@ test('a later beta 1 quota hold cannot hide an unconfirmed pause', () => {
 test('saved interruption clues survive review without rewriting command outcomes', () => {
   const failed = { type: 'commandExecution', status: 'failed', command: 'record receipt' };
   for (const clue of [
-    { exitCode: 124 }, { exitCode: 130 }, { exitCode: 137 }, { exitCode: 143 }, { interruptRequested: true, exitCode: null },
+    { exitCode: 124 }, { exitCode: 129 }, { exitCode: 130 }, { exitCode: 137 }, { exitCode: 139 },
+    { exitCode: 141 }, { exitCode: 143 }, { exitCode: 159 }, { interruptRequested: true, exitCode: null },
     {}, { exitCode: 'unknown' }, { exitCode: 0 }, { exitCode: -15 },
   ]) {
     const state = { id: 'draft', status: 'waiting-for-budget', tools: { review: { ...failed, ...clue } } };
@@ -204,6 +205,8 @@ test('saved interruption clues survive review without rewriting command outcomes
   const state = { id: 'draft', tools: {
     success: { ...failed, status: 'completed', exitCode: 0 },
     ordinary: { ...failed, exitCode: 1 },
+    fatal: { ...failed, exitCode: 128 },
+    application: { ...failed, exitCode: 160 },
     read: { type: 'imageView', status: 'failed', exitCode: 130 },
     declined: { ...failed, status: 'declined' },
   } };

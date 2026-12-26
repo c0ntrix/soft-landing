@@ -117,8 +117,9 @@ only one. Check the original thread before repeating an action.
 
 The review flags failed remote calls, multi-file edits and moves that
 may have taken effect in part. For failed commands, a reported interruption,
-a timeout exit (124), a missing or contradictory exit code, or a signal
-exit can also mean a partial write. Other failures can have side effects too.
+a timeout exit (124), a missing or contradictory exit code, or a possible
+signal exit (129–159) can also mean a partial write. For example, a broken
+pipe (141) can leave a partly written file. Other failures can have side effects too.
 Check the command log and the destination before trying again.
 
 A quota hold or rejected start preserves new instructions. A lost start
