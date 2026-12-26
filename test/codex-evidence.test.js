@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { defaults } from '#app/config.js';
+import { AppServer } from '#app/rpc.js';
 import { checkProfile, quotaHook } from '../skills/codex/quota.mjs';
 
 const reset = 4102444800;
@@ -29,6 +31,24 @@ async function run({ before = [], during = [], reply = {}, settings }, event = '
   assert.doesNotMatch(JSON.stringify(output), /private/);
   return output;
 }
+
+test('a different Codex profile cannot supply a pause during initialization', async () => {
+  for (const params of [critical, denied, { ordinaryUsageAllowed: false }]) {
+    const rpc = Object.assign(new EventEmitter(), {
+      expectedHome: fileURLToPath(new URL('../', import.meta.url)),
+      initialize: AppServer.prototype.initialize,
+      async request(method) {
+        assert.equal(method, 'initialize');
+        this.emit('notification', { method: 'account/rateLimits/updated', params });
+        return { codexHome: fileURLToPath(new URL('./', import.meta.url)) };
+      },
+      close() { this.closed = true; },
+    });
+    await assert.rejects(checkProfile(defaults, rpc), /could not confirm the original profile/);
+    assert.equal(rpc.listenerCount('notification'), 0);
+    assert.equal(rpc.closed, true);
+  }
+});
 
 test('initial quota evidence survives a missing or damaged pool and unrelated valid readings', async () => {
   const other = { rateLimitsByLimitId: { codex: {}, 'codex/private': healthy.rateLimits } };
@@ -138,14 +158,18 @@ test('a compatible 5h duration applies to a sparse reply and cannot invent a pau
   assert.match((await run({ ...strict, reply: usage(68) })).systemMessage, /5h · 32% remaining/);
   assert.deepEqual(await run({ ...strict, reply: usage(77, reset + 1) }), {});
   assert.deepEqual(await run({ ...strict, reply: usage(15) }), {});
+  const expired = hour(1);
+  expired.rateLimits.primary.resetsAt = 1;
+  assert.deepEqual(await run({ ...strict, before: [expired], reply: usage(77, null) }), {});
   const relaxed = { settings: policy(10, 5), before: [hour(1)] };
   for (const during of [[], [usage(92)]]) {
     const warning = await run({ ...relaxed, during, reply: usage(92) });
     assert.equal(warning.decision, undefined);
     assert.match(warning.systemMessage, /5h · 8% remaining/);
   }
-  for (const before of [[hour(1)], []]) {
-    const during = before.length ? [usage(92)] : [hour(1), usage(92)];
+  for (const [before, during] of [
+    [[hour(1)], [usage(92)]], [[], [hour(1), usage(92)]], [[], [usage(92), hour(92)]],
+  ]) {
     const warning = await run({ ...relaxed, before, during });
     assert.equal(warning.decision, undefined);
     assert.match(warning.systemMessage, /5h · 8% remaining/);

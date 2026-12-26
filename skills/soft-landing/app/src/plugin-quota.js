@@ -1,5 +1,6 @@
 import { readQuotaOnce } from './doctor.js';
 import { LimitMonitor } from './limits.js';
+import { ProfileMismatch } from './profile.js';
 import { AppServer } from './rpc.js';
 
 export function assess(status) {
@@ -11,6 +12,8 @@ export function assess(status) {
   if (warning) return { level: 'warning', window: warning };
   return { level: windows.length && status.health === 'fresh' ? 'ok' : 'unknown' };
 }
+
+const compatible = (a, b) => a.resetsAt == null || b.resetsAt == null || a.resetsAt === b.resetsAt;
 
 // A missing or malformed reading normally makes a hook warn and continue.
 // Keep independent pause evidence for this check only. The merged monitor
@@ -27,7 +30,7 @@ class ProfileMonitor extends LimitMonitor {
       this.buckets = new Map();
     }
     let result = super.ingest(data, now, full, updates);
-    if (updates && this.weekday && this.inheritDurations(this.buckets)) result = this.evaluate(now);
+    if (updates && this.weekday && this.inheritDurations(this.buckets, now)) result = this.evaluate(now);
     if (full && result.health !== 'unknown' && !this.denied.size && !this.critical.size) return result;
 
     // Validate each message on its own. An invalid overlap can hide a valid
@@ -49,10 +52,7 @@ class ProfileMonitor extends LimitMonitor {
         if (clean || (prior === 'spend' && pool.spendControlReached === false)) this.denied.delete(id);
       }
     }
-    // When the merge succeeded, use the policy for its resolved duration.
-    // A sparse sample alone could incorrectly apply the default threshold.
-    const resolved = new Set(result.windows.map(w => w.key));
-    for (const w of [...windows.filter(w => !resolved.has(w.key)), ...result.windows]) {
+    for (const w of [...windows, ...result.windows]) {
       const prior = this.critical.get(w.key);
       if (prior?.resetsAt != null && w.resetsAt != null && w.resetsAt !== prior.resetsAt) {
         if (w.resetsAt < prior.resetsAt) continue;
@@ -65,13 +65,13 @@ class ProfileMonitor extends LimitMonitor {
 
   // A sparse event or reply can omit the duration that selects the weekday policy.
   // Fill that field only for a compatible period. An explicit reply wins.
-  inheritDurations(updates) {
+  inheritDurations(updates, now) {
     let changed = false;
     for (const [id, pool] of updates) {
       for (const [name, current] of Object.entries(pool.windows ?? {})) {
         const old = this.initial.get(id)?.windows?.[name];
         if (old?.windowDurationMins == null || old.invalid || current.invalid || current.windowDurationMins != null) continue;
-        if (current.resetsAt != null && old.resetsAt != null && current.resetsAt !== old.resetsAt) continue;
+        if (!compatible(old, current) || (old.resetsAt != null && old.resetsAt * 1000 <= now)) continue;
         current.windowDurationMins = old.windowDurationMins;
         changed = true;
       }
@@ -89,10 +89,14 @@ class ProfileMonitor extends LimitMonitor {
     for (const w of this.critical.values()) {
       const index = result.windows.findIndex(current => current.key === w.key);
       if ((measured?.has(w.key) && index >= 0) || !this.expected[w.key]) continue;
+      // A sparse sample alone could apply a stricter default threshold.
+      // Keep the resolved weekday policy when it covers at least that use.
+      const current = result.windows[index];
+      if (current?.profiled && w.windowDurationMins == null && current.remaining <= w.remaining && compatible(current, w)) continue;
       if (w.resetsAt != null && w.resetsAt * 1000 <= now) continue;
       if (now < w.at || now - w.at > this.config.staleSeconds * 1000) continue;
       if (index < 0) result.windows.push(w);
-      else if (result.windows[index].severity !== 'handoff' || result.windows[index].remaining > w.remaining) result.windows[index] = w;
+      else if (current.severity !== 'handoff' || current.remaining > w.remaining) result.windows[index] = w;
       result.canStart = false;
     }
     return result;
@@ -108,6 +112,9 @@ export async function checkProfile(config, rpc = new AppServer({
   try {
     return await readQuotaOnce(rpc, monitor, { excludeResetCreditDetails: true });
   } catch (error) {
+    // A disconnected server can leave valid pause evidence. A different
+    // profile cannot speak for the one that requested this check.
+    if (error instanceof ProfileMismatch) throw error;
     const now = Date.now();
     const observed = monitor.withEvidence(monitor.evaluate(now), now);
     if (assess(observed).level === 'pause') return observed;

@@ -28,9 +28,11 @@ export function mismatchedSetting(session, options) {
       !(sandbox?.type === 'workspaceWrite' && options.sandbox === 'workspace-write')) return 'sandbox';
 }
 
+export class ProfileMismatch extends Error {}
+
 export function assertSameHome(expected, actual) {
   if (expected && !sameDirectory(expected, actual)) {
-    throw new Error('Codex could not confirm the original profile for this task. Reopen it with the same CODEX_HOME.');
+    throw new ProfileMismatch('Codex could not confirm the original profile for this task. Reopen it with the same CODEX_HOME.');
   }
 }
 
