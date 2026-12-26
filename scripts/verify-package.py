@@ -233,10 +233,19 @@ def verify(target, codex_check=False):
         marker.write_text('preserve me')
         offline(command, expected=1)
         assert marker.read_text() == 'preserve me'
+        # An interrupted extraction can leave valid but incomplete JavaScript.
+        # An old app must not make a no-op installer appear to have succeeded.
+        launcher.unlink()
+        helper = package / 'soft-landing/install.cjs'
+        original = helper.read_bytes()
+        helper.write_bytes(original.splitlines()[0])
+        output = offline(command, expected=1)
+        assert 'Installation finished' not in output and not os.path.lexists(launcher)
+        assert marker.read_text() == 'preserve me'
+        helper.write_bytes(original)
         # The documented manual update preserves the backup and unrelated desktop files.
         backup = base / 'previous installation'
         installed.rename(backup)
-        launcher.unlink()
         launcher.write_text('user shortcut')
         update_env = dict(env, CODEX_HOME=str(base / 'unused'))
         if os.name == 'nt':

@@ -28,6 +28,15 @@ try {
     finally { $landingStream.Dispose(); $landingHasher.Dispose() }
     $landingExpected = (Get-Content -LiteralPath $landingPin -Raw | ConvertFrom-Json).sha256
     if (-not $landingHash -or $landingHash -ne $landingExpected) { throw 'The bundled runtime is damaged. Download and extract the entire ZIP again.' }
+    # A truncated installer can be valid JavaScript that exits 0 without installing anything.
+    & $landingNode -e "
+      const fs = require('node:fs');
+      try {
+        const expected = JSON.parse(fs.readFileSync(process.argv[2]))['soft-landing/install.cjs'];
+        if (require('node:crypto').hash('sha256', fs.readFileSync(process.argv[1])) !== expected) process.exit(1);
+      } catch { process.exit(1); }
+    " $landingInstaller (Join-Path $PSScriptRoot 'CONTENTS.sha256.json')
+    if ($LASTEXITCODE -ne 0) { throw 'The installer is missing or damaged. Extract the entire ZIP into a new folder and try again.' }
     & $landingNode $landingInstaller $SkillRoot
     if ($LASTEXITCODE -ne 0) { exit 1 }
 
