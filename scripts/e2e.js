@@ -26,6 +26,13 @@ ${writeFirst}
 2. Read the starting number, add seven, save and verify the result:
 ${addSeven}`;
 
+// A read-only check for existing files often mentions both names. Match
+// the requested write on either platform, including a failed attempt.
+function secondWrite(tool) {
+  return tool.type === 'commandExecution' &&
+    /(?:>\s*|\bSet-Content\s+(?:-(?:Literal)?Path\s+)?)['"]?(?:\.[/\\])?phase2\.txt\b/i.test(tool.command);
+}
+
 function checkFile(state, name, value) {
   const path = join(cwd, name);
   const stat = lstatSync(path, { bigint: true });
@@ -89,7 +96,7 @@ try {
   assert.equal(first.checkpoint.source, 'agent');
   const before = checkFile(first, 'phase1.txt', '437');
   assert.equal(lstatSync(join(cwd, 'phase2.txt'), { throwIfNoEntry: false }), undefined, 'phase2.txt existed before resume');
-  assert.ok(!Object.values(first.tools).some(t => t.command?.includes('phase2.txt')), 'Second command started before resume');
+  assert.ok(!Object.values(first.tools).some(secondWrite), 'Second command started before resume');
   evidence.real.push('matching critical steer accepted; subsequent agent checkpoint captured phase1.txt=437; paused before the second command');
   evidence.first = { pid: firstPid, status: first.status, threadId: first.threadId, turnId: first.lastTurnId, warnings: first.warnings, checkpointFile: first.checkpointFile, phase1: before };
 
@@ -110,7 +117,7 @@ try {
   assert.equal(second.checkpoint.source, 'agent');
   assert.deepEqual(checkFile(second, 'phase1.txt', '437'), before, 'phase1 changed on resume');
   checkFile(second, 'phase2.txt', '444');
-  assert.ok(Object.values(second.tools).some(t => t.command?.includes('phase2.txt') && t.exitCode === 0), 'Expected successful second command');
+  assert.ok(Object.values(second.tools).some(t => secondWrite(t) && t.exitCode === 0), 'Expected successful second command');
   evidence.real.push('new app-server process thread/resume; matching preflight file hash; phase1 hash and mtime unchanged; phase2=444; final agent checkpoint');
   evidence.second = { pid: c.rpc.child.pid, status: second.status, threadId: second.threadId, turnId: second.lastTurnId, checkpointFile: second.checkpointFile, inspection: second.resumeInspection };
   evidence.passed = true;

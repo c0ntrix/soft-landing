@@ -36,13 +36,14 @@ for await (const line of createInterface({ input: process.stdin })) {
       const goal = params.input[0].text.split('\nCurrent observed quota:')[0];
       assert.doesNotMatch(goal, /handoff|quota|warning|pause|stop|end the turn|first turn/i);
       assert.match(goal, /phase1\.txt[\s\S]+phase2\.txt/);
+      notify('item/completed', { type: 'commandExecution', id: 'check', command: 'ls phase1.txt phase2.txt', exitCode: 0 });
       command = { type: 'commandExecution', id: 'write', command: goal.split('\n').find(line => /sleep/i.test(line)) };
       checkpoint([]);
     } else {
       assert.equal(readFileSync(join(cwd, 'phase1.txt'), 'utf8'), '437\n');
       if (scenario === 'touched-first') utimesSync(join(cwd, 'phase1.txt'), 1, 1);
       writeFileSync(join(cwd, 'phase2.txt'), '444\n', { flag: 'wx' });
-      notify('item/completed', { type: 'commandExecution', id: 'add', command: 'verify phase2.txt', exitCode: 0 });
+      notify('item/completed', { type: 'commandExecution', id: 'add', command: 'echo 444 > phase2.txt', exitCode: scenario === 'failed-write' ? 1 : 0 });
       checkpoint(['phase1.txt', 'phase2.txt']);
       complete();
     }
@@ -56,6 +57,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     assert.match(params.input[0].text, /^SOFT LANDING HANDOFF: .*"remaining":10/);
     writeFileSync(join(cwd, 'phase1.txt'), '437\n', { flag: 'wx' });
     if (scenario === 'early-write') writeFileSync(join(cwd, 'phase2.txt'), '444\n');
+    if (scenario === 'early-attempt') notify('item/completed', { type: 'commandExecution', id: 'early',
+      command: "Set-Content -Path 'phase2.txt' -Value 444", exitCode: 1 });
     if (scenario !== 'unfinished-command') notify('item/completed', { ...command, exitCode: 0 });
     if (scenario === 'early-checkpoint') checkpoint(['phase1.txt']);
     reply({ turnId: scenario === 'wrong-turn' ? 'another-turn' : turnId });

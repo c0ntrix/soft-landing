@@ -14,6 +14,8 @@ for (const [scenario, error] of [
   ['early-checkpoint', /fresh checkpoint after the accepted critical steer/],
   ['unfinished-command', /fresh checkpoint after the accepted critical steer/],
   ['early-write', /phase2.txt existed before resume/],
+  ['early-attempt', /Second command started before resume/],
+  ['failed-write', /Expected successful second command/],
   ['touched-first', /phase1 changed on resume/],
 ]) {
   test('offline e2e harness: ' + scenario, t => {
