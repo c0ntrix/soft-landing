@@ -17,7 +17,7 @@ export function validateSavedMonitor(saved = {}) {
 
 // A full read normally starts clean. Its only prior observations are events
 // received during that request. Never refresh their age with an older reply.
-function mergeWindow(previous, incoming, now, full, reports) {
+function mergeWindow(previous, incoming, now, full, explicitFields) {
   if (full && previous?.invalid) return previous;
   // The new period clears dated usage from the expired window. Undated
   // events received after expiry may already describe the new period.
@@ -26,18 +26,18 @@ function mergeWindow(previous, incoming, now, full, reports) {
   }
   // Metadata inherited from before the request cannot date a sparse event
   // or override an explicit duration in the reply.
-  const reported = reports?.get(previous);
-  const comparable = (!full || reported?.resetsAt) && Number.isFinite(previous?.resetsAt) && Number.isFinite(incoming.resetsAt);
+  const previousFields = explicitFields?.get(previous);
+  const comparable = (!full || previousFields?.resetsAt) && Number.isFinite(previous?.resetsAt) && Number.isFinite(incoming.resetsAt);
   if (comparable && incoming.resetsAt < previous.resetsAt) return previous;
   const used = incoming.usedPercent;
   const reset = incoming.resetsAt;
   const newPeriod = comparable && reset > previous.resetsAt;
   // Track explicit fields per reading. An expired window and the undated
   // usage it carries can have different sources for the same metadata.
-  const remember = reading => {
-    if (!full && reports) reports.set(reading, reading.invalid ? reported : {
-      resetsAt: reset != null || reported?.resetsAt,
-      windowDurationMins: incoming.windowDurationMins != null || (!newPeriod && reported?.windowDurationMins),
+  const recordFields = reading => {
+    if (!full && explicitFields) explicitFields.set(reading, reading.invalid ? previousFields : {
+      resetsAt: reset != null || previousFields?.resetsAt,
+      windowDurationMins: incoming.windowDurationMins != null || (!newPeriod && previousFields?.windowDurationMins),
     });
     return reading;
   };
@@ -45,13 +45,13 @@ function mergeWindow(previous, incoming, now, full, reports) {
   if (badReset || !Number.isFinite(used) || used < 0 || used > 100) {
     // Keep the last valid usage and period. A later sparse reading in the
     // same period must not look like a fresh allowance after bad data.
-    return remember({ ...previous, invalid: true, at: now });
+    return recordFields({ ...previous, invalid: true, at: now });
   }
-  if (!Number.isFinite(previous?.usedPercent) || newPeriod) return remember({ ...incoming, remaining: 100 - used, at: now });
+  if (!Number.isFinite(previous?.usedPercent) || newPeriod) return recordFields({ ...incoming, remaining: 100 - used, at: now });
 
   // Out-of-order observations cannot replenish a window without a confirmed reset.
   const usedPercent = Math.max(previous.usedPercent, used);
-  const metadata = key => full && reported?.[key] ? previous[key] ?? incoming[key] : incoming[key] ?? previous[key];
+  const metadata = key => full && previousFields?.[key] ? previous[key] ?? incoming[key] : incoming[key] ?? previous[key];
   const reading = {
     ...(full ? previous : incoming), usedPercent, remaining: 100 - usedPercent, at: full ? previous.at : now,
     resetsAt: metadata('resetsAt'), windowDurationMins: metadata('windowDurationMins'),
@@ -61,10 +61,10 @@ function mergeWindow(previous, incoming, now, full, reports) {
   if (previous.resetsAt == null && reset != null && reset * 1000 <= previous.at) {
     reading[afterExpiry] = previous;
   } else if (!full && Number.isFinite(previous.resetsAt) && previous.resetsAt * 1000 <= now) {
-    if (reset == null) reading[afterExpiry] = mergeWindow(previous[afterExpiry], incoming, now, false, reports);
+    if (reset == null) reading[afterExpiry] = mergeWindow(previous[afterExpiry], incoming, now, false, explicitFields);
     else if (previous[afterExpiry]) reading[afterExpiry] = previous[afterExpiry];
   }
-  return remember(reading);
+  return recordFields(reading);
 }
 
 // Pure quota policy. No model calls, clocks, network or filesystem access.
@@ -103,7 +103,7 @@ export class LimitMonitor {
     if (full) this.buckets = new Map(updates);
     for (const [id, value] of Object.entries(incoming)) {
       const bucket = this.buckets.get(id) || { windows: {} };
-      const changed = !full && updates ? updates.get(id) || { windows: {}, reports: new WeakMap() } : null;
+      const changed = !full && updates ? updates.get(id) || { windows: {}, explicitFields: new WeakMap() } : null;
       this.buckets.set(id, bucket);
       if (changed) updates.set(id, changed);
       if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -131,7 +131,7 @@ export class LimitMonitor {
           resetsAt: raw.resetsAt, windowDurationMins: null,
         } : raw;
         const previous = bucket.windows[key];
-        const reading = mergeWindow(previous, w, now, full, full ? bucket.reports : changed?.reports);
+        const reading = mergeWindow(previous, w, now, full, full ? bucket.explicitFields : changed?.explicitFields);
         if (reading === previous) continue;
         this.expected[`${id}/${key}`] = true;
         bucket.windows[key] = reading;

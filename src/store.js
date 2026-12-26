@@ -232,27 +232,33 @@ function checkJournal(info) {
   if (info && (!info.isFile() || info.nlink > 1)) throw new Error('Expected a local, unlinked events.jsonl file.');
 }
 
+function withJournal(dir, flags, use) {
+  const file = join(dir, 'events.jsonl');
+  checkJournal(lstatSync(file, { throwIfNoEntry: false }));
+  const fd = openSync(file, flags | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+  try {
+    const info = fstatSync(fd);
+    checkJournal(info);
+    return use(fd, info.size);
+  } finally { closeSync(fd); }
+}
+
 // Beta 1 could clear a failed turn's status before a quota hold. Inspect
 // only a bounded tail, without following a link or modifying the journal.
 function latestTurnEvent(dir) {
-  const file = join(dir, 'events.jsonl');
-  let fd;
   try {
-    checkJournal(lstatSync(file));
-    fd = openSync(file, readFlags);
-    const info = fstatSync(fd);
-    checkJournal(info);
-    const tail = Buffer.alloc(Math.min(info.size, 64 * 1024));
-    const start = info.size - tail.length;
-    if (readSync(fd, tail, 0, tail.length, start) !== tail.length) return;
-    const lines = tail.toString().split('\n');
-    for (let i = lines.length - 1; i >= (start ? 1 : 0); i--) {
-      if (!lines[i]) continue;
-      const event = JSON.parse(lines[i]);
-      if (event.type === 'turn/completed' || event.type === 'turn-start-requested') return event;
-    }
+    return withJournal(dir, constants.O_RDONLY, (fd, size) => {
+      const tail = Buffer.alloc(Math.min(size, 64 * 1024));
+      const start = size - tail.length;
+      if (readSync(fd, tail, 0, tail.length, start) !== tail.length) return;
+      const lines = tail.toString().split('\n');
+      for (let i = lines.length - 1; i >= (start ? 1 : 0); i--) {
+        if (!lines[i]) continue;
+        const event = JSON.parse(lines[i]);
+        if (event.type === 'turn/completed' || event.type === 'turn-start-requested') return event;
+      }
+    });
   } catch { /* Missing or torn evidence stays unverified until resume. */ }
-  finally { if (fd !== undefined) closeSync(fd); }
 }
 
 export class RunStore {
@@ -297,27 +303,22 @@ export class RunStore {
   event(type, data) {
     const dir = this.dir;
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const file = join(dir, 'events.jsonl');
-    checkJournal(lstatSync(file, { throwIfNoEntry: false }));
-    const fd = openSync(file, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
-    try {
-      const info = fstatSync(fd);
-      checkJournal(info);
+    withJournal(dir, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT, (fd, size) => {
       const at = new Date().toISOString();
       let prefix = '';
       // A crash or full disk may have cut a record short. Preserve its bytes
       // and isolate it from the next event without scanning the journal.
-      if (info.size) {
+      if (size) {
         const last = Buffer.alloc(1);
-        if (readSync(fd, last, 0, 1, info.size - 1) !== 1) throw new Error('Cannot verify the end of events.jsonl.');
+        if (readSync(fd, last, 0, 1, size - 1) !== 1) throw new Error('Cannot verify the end of events.jsonl.');
         if (last[0] !== 0x0a) {
           const message = 'The previous journal entry may be incomplete. Verify its outcome before continuing.';
-          prefix = '\n' + JSON.stringify({ at, type: 'journal-recovery', data: { previousBytes: info.size, message } }) + '\n';
+          prefix = '\n' + JSON.stringify({ at, type: 'journal-recovery', data: { previousBytes: size, message } }) + '\n';
         }
       }
       appendFileSync(fd, prefix + JSON.stringify({ at, type, data }) + '\n');
       fsyncSync(fd);
-    } finally { closeSync(fd); }
+    });
   }
   checkpoint(value, state) {
     const record = { ...value, at: new Date().toISOString(), actualState: snapshot(state.cwd, value.files) };

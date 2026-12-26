@@ -166,6 +166,11 @@ export class Controller extends EventEmitter {
     if (this.finished) throw new Error(this.state.error || 'Controller stopped');
     return response;
   }
+  abortPreflight(error) {
+    // Keep the failure available offline. The caller reports it once.
+    this.fail(error, { notify: false });
+    throw error;
+  }
   async connect() {
     const server = await this.preflight(this.rpc.initialize());
     assertSameHome(this.state.server?.codexHome, server?.codexHome);
@@ -192,12 +197,7 @@ export class Controller extends EventEmitter {
         throw new Error('Saved thread is still active or has an unresolved turn. Inspect it in Codex before resuming.');
       }
       return session;
-    } catch (error) {
-      // The quota check may already have cleared a hold. Make the actual
-      // reason for stopping available offline. The caller reports it once.
-      this.fail(error, { notify: false });
-      throw error;
-    }
+    } catch (error) { this.abortPreflight(error); }
   }
   async prepare({ goal, resume = false, resumePrompt } = {}) {
     if (this.recording || this.finished) throw new Error('Controller already started or stopped');
@@ -265,9 +265,7 @@ export class Controller extends EventEmitter {
     }
     const mismatch = mismatchedSetting(session, options);
     if (mismatch) {
-      const error = new Error(`Codex did not confirm the requested ${mismatch}. Check the saved task and Codex settings.`);
-      this.fail(error, { notify: false });
-      throw error;
+      this.abortPreflight(new Error(`Codex did not confirm the requested ${mismatch}. Check the saved task and Codex settings.`));
     }
     if (resumeId) {
       const { thread } = session;
@@ -316,11 +314,7 @@ export class Controller extends EventEmitter {
     }
     // Thread setup or user delay can outlive the preflight data while other sessions consume quota.
     try { await this.preflight(this.readLimits()); }
-    catch (error) {
-      // The successful default check cannot vouch for a loaded thread.
-      this.fail(error, { notify: false });
-      throw error;
-    }
+    catch (error) { this.abortPreflight(error); }
     if (this.finished) throw this.cancelled || new Error(this.state.error || 'Controller stopped');
     if (this.unsupportedRequest) throw new Error(this.unsupportedRequest);
     if (!this.state.limits.canStart) {

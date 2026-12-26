@@ -49,6 +49,8 @@ export function readLegacyState(state, latestTurnEvent) {
       state.startAfterTurnId = state.lastTurnId;
       state.historyIncomplete = true;
     } else if (retry && (!event?.data?.id || event.data.id !== state.lastTurnId)) {
+      // Only an unverified retry needs this extra history check. Keep the
+      // saved flag until a successful thread load, even across more holds.
       state.legacyRetry = true;
     } else if (['interrupted', 'failed'].includes(retry ? event.data.status : state.status)) {
       state.historyIncomplete = true;
