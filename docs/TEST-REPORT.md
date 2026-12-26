@@ -1,14 +1,14 @@
 # What we tested
 
 **Each task resumed in its original Codex thread.** On December 26, 2026,
-we tested [beta 2](https://github.com/c0ntrix/soft-landing/commit/c606e189b5c640008162bb047bcc0b0d363c3b96)
-on Apple silicon with Codex CLI 0.178.0, a ChatGPT sign-in and real files.
-We controlled the pause conditions. We did not exhaust an allowance or
-redeem a reset.
+we tested beta 2 on Apple silicon with Codex CLI 0.178.0, a ChatGPT sign-in
+and real files. We controlled the pause conditions. We did not exhaust an
+allowance or redeem a reset.
 
 ## A quota warning during a command
 
-We ran the source controller with Node 26.15.1.
+We ran the [source controller](https://github.com/c0ntrix/soft-landing/commit/c606e189b5c640008162bb047bcc0b0d363c3b96)
+with Node 26.15.1.
 
 1. The task asked for two separate commands. The first wrote `437` and
    waited. While it ran, the harness injected **10% remaining** into the
@@ -26,8 +26,8 @@ the source checkout. It spends real quota and leaves local evidence under
 
 ## A manual edit and a change of plan
 
-We installed the Mac ZIP into a temporary skill folder. It ran with
-bundled Node 24.24.0 and a minimal launcher PATH.
+We installed the Mac ZIP from the same revision into a temporary skill
+folder. It ran with bundled Node 24.24.0 and a minimal launcher PATH.
 
 1. The task was to write a foreword and then edit chapter two. One Ctrl+C
    during the first command paused it before the second edit.
@@ -39,12 +39,24 @@ bundled Node 24.24.0 and a minimal launcher PATH.
 4. The same thread verified the edit, created the note and saved a checkpoint.
    The foreword and chapter two retained their exact bytes and timestamps.
 
+## A crash after a write
+
+In a [second Mac build](https://github.com/c0ntrix/soft-landing/commit/b983cb1703a6a26b444e9ecacc4da6ba9f873603),
+we stopped the test project's Codex app-server while a command was running.
+The command had appended a local receipt, but the controller had no
+confirmation. The last checkpoint still said to issue the receipt.
+
+Offline review showed the unconfirmed command. We asked Codex to check
+the file before continuing. It found one receipt, left the file and its
+timestamp intact, and wrote the verification in a separate file. The
+original command remained marked unconfirmed in the log.
+
 ## Compatibility checks
 
 - **Upgrading from beta 1.** We ran the [previous CLI](https://github.com/c0ntrix/soft-landing/tree/v0.2.0-beta.1)
   against a scripted server, then opened its saved tasks in beta 2.
-  All 27 cases passed. They included lost start receipts, repeated quota
-  holds, incomplete history and a 30-second pause request timeout.
+  All 38 cases passed. They included lost start receipts, repeated quota
+  holds after rejected pauses, incomplete history and a 30-second timeout.
   Offline review left the saved files unchanged.
 - **[Codex CLI 0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0).**
   On Apple silicon, a clean profile found the installed skill and icons.
@@ -61,11 +73,11 @@ node --test test/*.test.js
 node scripts/offline-demo.js
 ```
 
-All 298 tests passed on Apple silicon with Node 22.0.0. The suite uses
+All 300 tests passed on Apple silicon with Node 22.0.0. The suite uses
 disposable workspaces and scripted responses. Cases include
 overlapping quota updates, resets, missing data, interrupted writes,
 unconfirmed actions, a killed process, stale locks and changed files.
-Platform-specific tests run where supported. The [three native jobs](https://github.com/c0ntrix/soft-landing/actions/runs/51885715840)
+Platform-specific tests run where supported. The [three native jobs](https://github.com/c0ntrix/soft-landing/actions/runs/51886917437)
 also run the [package checks](PACKAGE-CHECK.md) on Windows x64, Apple silicon
 and Intel Macs without a live model.
 
