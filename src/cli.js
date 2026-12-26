@@ -28,6 +28,7 @@ Usage:
   limits [--thresholds WARN/PAUSE | --config FILE | --run ID]
   start --prompt "TASK" [--thresholds WARN/PAUSE | --config FILE]
   start --prompt-file FILE [--thresholds WARN/PAUSE | --config FILE]
+  save [--cwd DIRECTORY] [--json]
   status [--run ID] [--json]
   status --list
   status --run ID --summary
@@ -41,7 +42,10 @@ Usage:
 By default, warn at ${defaults.warningRemaining}% remaining and request a pause at ${defaults.handoffRemaining}%.
 Use --thresholds 30/15 to warn at 30% and request a pause at 15%.
 Use --cwd DIRECTORY to select a project. The current folder is the default except for mcp.
-The MCP server shares portable checkpoints. Use --share-preview to review one managed checkpoint offline.
+The save command reads one UTF-8 JSON object from stdin and stores a portable checkpoint offline.
+Include goal and nextStep strings. Optional lists are completed, open, tests, uncertain and files.
+Omit secrets. MCP clients connected to this project can read all its portable checkpoints.
+Use --share-preview to review one managed checkpoint offline before sharing it.
 The experimental claude command opens an interactive POSIX session. Quota appears only when reported.
 Status works offline. Use status --list for IDs, dates and statuses without task text.
 Use --version to check your installation.
@@ -60,7 +64,7 @@ const taskOptions = ['config', 'prompt', 'prompt-file'];
 const commands = {
   doctor: ['json'], status: ['run', 'list', 'summary', 'files', 'share-preview', 'json'], limits: ['config', 'thresholds', 'run'],
   start: [...taskOptions, 'thresholds'], resume: [...taskOptions, 'run'], unlock: [], mcp: ['share'],
-  claude: ['thresholds', 'resume'],
+  claude: ['thresholds', 'resume'], save: ['json'],
 };
 
 function parseCommand(args) {
@@ -120,6 +124,36 @@ export function printSharePreview(cwd, id) {
   console.log(JSON.stringify(review, null, 2).replace(/[\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,
     c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
   return args;
+}
+
+async function readNotes() {
+  const usage = 'Pass one UTF-8 JSON object with goal and nextStep on stdin. Omit secrets.';
+  if (process.stdin.isTTY) throw new Error(usage);
+  // Allow whitespace and JSON escapes around the 32 KiB of portable notes.
+  const bytes = Buffer.alloc(1024 * 1024);
+  let length = 0;
+  try {
+    for await (const chunk of process.stdin) {
+      const offset = length;
+      length += chunk.length;
+      if (length > bytes.length) break;
+      bytes.set(chunk, offset);
+    }
+  } catch { throw new Error('Cannot read stdin. ' + usage); }
+  if (length > bytes.length) throw new Error('Keep the JSON on stdin within 1 MiB.');
+  // Parser diagnostics can quote the original input.
+  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length))); }
+  catch { throw new Error(usage); }
+}
+
+async function saveCheckpoint(values) {
+  // Bind the selected project before waiting for input, just as a connected client would.
+  const { call } = checkpointTools(values.cwd || process.cwd());
+  const { id, at, unchecked } = JSON.parse(call('save_checkpoint', await readNotes()));
+  if (values.json) return console.log(JSON.stringify({ id, at, uncheckedCount: unchecked.length }));
+  console.log(`Saved portable checkpoint ${id}`);
+  console.log(`Review it in this project with status --run ${id} --summary.`);
+  if (unchecked.length) console.log(`Inspect unchecked files (${unchecked.length}) with status --run ${id} --files.`);
 }
 
 // Corrupt saves can include invalid IDs, free-form statuses or annotated dates.
@@ -284,6 +318,7 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
     return result;
   }
   if (command === 'mcp') return serveMcp(checkpointTools(values.cwd, values.share));
+  if (command === 'save') return saveCheckpoint(values);
   const cwd = projectFolder(values.cwd || process.cwd());
   if (command === 'claude') return launchClaude(cwd, values.thresholds ? thresholdConfig(values.thresholds) : defaults, { resume: values.resume });
   if (command === 'status') return showStatus(cwd, values);

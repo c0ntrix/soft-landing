@@ -192,6 +192,9 @@ export function checkpointTools(folder, sharedRef) {
     const tool = tools.find(t => t.name === name);
     if (!tool || !args || typeof args !== 'object' || Array.isArray(args) ||
         Object.keys(args).some(key => !Object.hasOwn(tool.inputSchema.properties, key))) {
+      if (name === 'save_checkpoint') {
+        throw new InputError('Use one JSON object with goal and nextStep. The only optional lists are completed, open, tests, uncertain and files.');
+      }
       throw new InputError('Unexpected tool or arguments.');
     }
     if (name === 'save_checkpoint') return save(cwd, args);
