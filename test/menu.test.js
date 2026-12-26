@@ -238,7 +238,7 @@ for (const [scenario, error] of [
   });
 }
 
-const configPrompt = 'Configuration JSON file (full path, Enter for defaults): ';
+const configPrompt = 'Warn/pause (e.g. 30/15), JSON file path or Enter for defaults: ';
 const profile = {
   timeZone: 'Etc/UTC',
   days: Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(day => [
@@ -282,7 +282,8 @@ test('Desktop live check uses the saved profile once and returns without resumin
 const taskPrompt = 'What should Codex do in this project? ';
 const startPrompt = 'Start this task? (y/N): ';
 
-async function startTask(t, { configChoice = () => '', projectChoice = path => path, steps, terminal = false } = {}) {
+async function startTask(t, { configChoice = () => '', projectChoice = path => path,
+  afterConfig = [[startPrompt, 'y']], steps, terminal = false } = {}) {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), "Editor's $ menu start ")));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   // A project config would warn immediately if it were implicitly loaded.
@@ -319,7 +320,7 @@ async function startTask(t, { configChoice = () => '', projectChoice = path => p
       ...(steps ?? [
         [taskPrompt, 'Synthetic task\n.'],
         [configPrompt, configChoice({ cwd, selected, malformed, invalid })],
-        [startPrompt, 'y'],
+        ...afterConfig,
       ]),
     ],
   });
@@ -327,13 +328,91 @@ async function startTask(t, { configChoice = () => '', projectChoice = path => p
 }
 
 test('Desktop start with a blank config uses defaults even when a project config exists', async t => {
-  const { runs, stderr, launched } = await startTask(t);
+  const { runs, stdout, stderr, launched } = await startTask(t);
+  assert.match(stdout, /Defaults: warn at 20% remaining and request a pause at 10%/);
+  assert.match(stdout.split(startPrompt)[0], /Quota remaining: warn at 20%, pause at 10%/);
+  assert.equal(runs[0].config.warningRemaining, 20);
+  assert.equal(runs[0].config.handoffRemaining, 10);
   assert.equal(launched, true);
   assert.equal(stderr, '');
   assert.equal(runs.length, 1);
   assert.equal(runs[0].status, 'turn-completed');
   assert.equal(Object.hasOwn(runs[0].config, 'weekdayThresholds'), false);
   assert.deepEqual(runs[0].warnings, []);
+});
+
+test('Desktop start previews and saves a threshold pair without a config file', async t => {
+  const { runs, stdout, stderr } = await startTask(t, { configChoice: () => '30/15' });
+  assert.equal(stderr, '');
+  assert.match(stdout.split(startPrompt)[0], /Quota remaining: warn at 30%, pause at 15%/);
+  assert.equal(runs[0].config.warningRemaining, 30);
+  assert.equal(runs[0].config.handoffRemaining, 15);
+  assert.equal(runs[0].config.mode, 'finish');
+});
+
+test('Desktop start lets users correct invalid thresholds without retyping the task', async t => {
+  const { runs, stdout, stderr } = await startTask(t, { steps: [
+    [taskPrompt, 'Keep the original instructions.\n.'],
+    [configPrompt, '15/30'], [configPrompt, '30/'], [configPrompt, '30.5% / 12.5%'], [startPrompt, 'y'],
+  ] });
+  assert.match(stderr, /warning must be higher than the pause/);
+  assert.match(stderr, /for example 30\/15/);
+  assert.equal(stdout.split(startPrompt).length, 2);
+  assert.match(stdout, /Quota remaining: warn at 30\.5%, pause at 12\.5%/);
+  assert.equal(runs[0].goal, 'Keep the original instructions.');
+  assert.equal(runs[0].config.warningRemaining, 30.5);
+  assert.equal(runs[0].config.handoffRemaining, 12.5);
+});
+
+test('Desktop start asks for clarification when a pair also names a file', async t => {
+  const { runs, stdout, stderr } = await startTask(t, {
+    configChoice: ({ cwd }) => {
+      mkdirSync(join(cwd, '30'));
+      writeFileSync(join(cwd, '30', '15'), JSON.stringify({ warningRemaining: 45, handoffRemaining: 25 }));
+      return '30/15';
+    },
+    afterConfig: [[configPrompt, './30/15'], [startPrompt, 'y']],
+  });
+  assert.match(stderr, /also names a path/);
+  assert.equal(stdout.split(startPrompt).length, 2);
+  assert.match(stdout, /Quota remaining: warn at 45%, pause at 25%/);
+  assert.equal(runs[0].config.warningRemaining, 45);
+  assert.equal(runs[0].config.handoffRemaining, 25);
+});
+
+test('Desktop start uses the reviewed weekday settings even if the file changes at confirmation', async t => {
+  let file;
+  const { runs, stdout } = await startTask(t, {
+    configChoice: ({ selected }) => { file = selected; return selected; },
+    afterConfig: [[startPrompt, 'y', () => writeFileSync(file, '{}')]],
+  });
+  const preview = stdout.split(startPrompt)[0];
+  assert.ok(preview.includes('Configuration: ' + file));
+  assert.match(preview, /Quota remaining: warn at 20%, pause at 10%/);
+  assert.match(preview, /5-hour window \(\w+, Etc\/UTC, weekday rule\): warn at 100%, pause at 99%/);
+  assert.deepEqual(runs[0].config.weekdayThresholds, profile);
+  assert.equal(runs[0].warnings[0].warnings[0].severity, 'warning');
+});
+
+test('Desktop preview shows the actual pause level and read-only access on a fallback day', async t => {
+  const { stdout, stderr, launched } = await startTask(t, {
+    configChoice: ({ selected }) => {
+      const otherDay = new Date(Date.now() + 3 * 86400000).toUTCString().slice(0, 3).toLowerCase();
+      writeFileSync(selected, JSON.stringify({
+        warningRemaining: 35, handoffRemaining: 15, mode: 'pause', sandbox: 'read-only',
+        weekdayThresholds: { timeZone: 'Etc/UTC', days: { [otherDay]: profile.days.mon } },
+      }));
+      return selected;
+    },
+    afterConfig: [[startPrompt, 'n']],
+  });
+  assert.equal(stderr, '');
+  assert.equal(launched, false);
+  const preview = stdout.split(startPrompt)[0];
+  assert.match(preview, /Quota remaining: pause at 35%/);
+  assert.match(preview, /5-hour window \(\w+, Etc\/UTC, fallback\): pause at 35%/);
+  assert.match(preview, /read-only sandbox/);
+  assert.doesNotMatch(preview, /pause at 15%|can edit project files/);
 });
 
 test('Desktop readline edits keep the corrected task, including its final constraints', async t => {
@@ -396,7 +475,7 @@ test('Desktop start previews and sends all pasted lines, including constraints a
   assert.equal(runs[0].goal, task);
   const [beforeConfirmation] = stdout.split(startPrompt);
   assert.match(beforeConfirmation, /Finish with \. on its own line/);
-  assert.match(beforeConfirmation, /Configuration: defaults\nTask:\n  --review the draft\n  \n    Compare versions\tA and B\n  Do not change any files\.\n\nThis task uses your Codex quota and can edit project files\./);
+  assert.match(beforeConfirmation, /Quota remaining: warn at 20%, pause at 10%\nTask:\n  --review the draft\n  \n    Compare versions\tA and B\n  Do not change any files\.\n\nThis task uses your Codex quota and can edit project files\./);
 });
 
 for (const [label, steps, notice] of [
@@ -406,6 +485,9 @@ for (const [label, steps, notice] of [
   ['terminal controls', [[taskPrompt, 'Draft\n\x1b[2JDo not edit\n.']], /Unexpected input/],
   ['extra lines after the terminator', [[taskPrompt, 'Draft\n.\n\ny']], /Unexpected input/],
   ['unfinished text after the terminator', [[taskPrompt, Buffer.from('Draft\n.\nMore instructions')]], /Unexpected input/],
+  ['EOF at settings', [[taskPrompt, 'Draft\n.'], [configPrompt, null]]],
+  ['cancelled thresholds', [[taskPrompt, 'Draft\n.'], [configPrompt, '/cancel']]],
+  ['empty quoted path', [[taskPrompt, 'Draft\n.'], [configPrompt, '""'], [configPrompt, '/cancel']], /Enter a JSON file path/],
   ['extra config lines', [[taskPrompt, 'Draft\n.'], [configPrompt, '\ny']], /Unexpected input/],
   ['extra confirmation lines', [[taskPrompt, 'Draft\n.'], [configPrompt, ''], [startPrompt, 'y\n5']], /Unexpected input/],
   ['declined confirmation', [[taskPrompt, 'Draft\n.'], [configPrompt, ''], [startPrompt, '']]],
@@ -446,7 +528,10 @@ for (const [label, choice, notice] of [
   ['an invalid profile', ({ invalid }) => invalid, /Notice: weekdayThresholds\.timeZone must be a named IANA time zone/],
 ]) {
   test(`Desktop start reports ${label} before launching the app-server`, async t => {
-    const { runs, stderr, launched } = await startTask(t, { configChoice: choice });
+    const { runs, stdout, stderr, launched } = await startTask(t, {
+      configChoice: choice, afterConfig: [[configPrompt, '/cancel']],
+    });
+    assert.ok(!stdout.includes(startPrompt));
     assert.match(stderr, notice);
     assert.equal(launched, false);
     assert.deepEqual(runs, []);

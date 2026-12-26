@@ -1,11 +1,12 @@
 import { createInterface } from 'node:readline';
 import { stdin, stdout } from 'node:process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { hash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { main, PreviewChanged } from './cli.js';
+import { defaults, loadConfig, thresholdConfig, weekdayFormatter } from './config.js';
 import { lastActivity, listRuns } from './runs.js';
 import { highlight, localTime, plain, shortGoal, statusLabel, taskPreview } from './terminal.js';
 import { findCodex, version } from './environment.js';
@@ -103,6 +104,51 @@ async function project() {
   const cwd = projectFolder(raw);
   if (unsafeInput.test(cwd) || /[\r\n]/.test(cwd)) throw new Error('Please select a folder with a plain-text path.');
   return cwd;
+}
+
+function quotaPreview(config) {
+  const policy = ({ warningRemaining, handoffRemaining }) => config.mode === 'pause'
+    ? `pause at ${warningRemaining}%`
+    : `warn at ${warningRemaining}%, pause at ${handoffRemaining}%`;
+  const base = `Quota remaining: ${policy(config)}`;
+  const profile = config.weekdayThresholds;
+  if (!profile) return base;
+  const day = weekdayFormatter(profile.timeZone).format(Date.now());
+  const today = profile.days[day.toLowerCase()];
+  const source = today ? 'weekday rule' : 'fallback';
+  return `${base}\n5-hour window (${day}, ${profile.timeZone}, ${source}): ${policy(today || config)}`;
+}
+
+// A numeric pair can also name a relative path, including a broken symlink.
+function matchesPath(answer) {
+  try { return Boolean(lstatSync(answer, { throwIfNoEntry: false })); }
+  catch (error) {
+    if (error.code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
+async function taskSettings() {
+  console.log(`\nDefaults: warn at ${defaults.warningRemaining}% remaining and request a pause at ${defaults.handoffRemaining}%.`);
+  while (true) {
+    const answer = await ask('Warn/pause (e.g. 30/15), JSON file path or Enter for defaults: ');
+    if (answer === null || answer === '/cancel') return;
+    if (!answer) return { config: defaults };
+    try {
+      if (/^[+-]?\d[\d%+./ \t-]*$/.test(answer)) {
+        const config = thresholdConfig(answer);
+        if (matchesPath(answer)) {
+          throw new Error('That also names a path. Use the full file path or enter percentages like 30%/15%.');
+        }
+        return { config };
+      }
+      const file = pastedPath(answer);
+      if (!file.trim()) throw new Error('Enter a JSON file path or press Enter for defaults.');
+      return { file, config: loadConfig(file) };
+    } catch (error) {
+      console.error(plain(`\nNotice: ${error.message}\nTry again or type /cancel to go back.`));
+    }
+  }
 }
 
 function showCheckpoint(cwd, run, files = inspectCheckpointFiles(cwd, run.checkpoint)) {
@@ -227,14 +273,17 @@ while (true) {
       const prompt = await ask('What should Codex do in this project? ', { multiline: true });
       if (prompt === null) continue;
       if (!prompt) throw new Error('Please enter a task.');
-      const config = pastedPath(await ask('Configuration JSON file (full path, Enter for defaults): '));
-      if (config === null) continue;
-      console.log(`\nProject: ${cwd}\nConfiguration: ${config || 'defaults'}\nTask:\n  ${prompt.replaceAll('\n', '\n  ')}\n`);
-      console.log('This task uses your Codex quota and can edit project files.\nKeep this window open. Ctrl+C requests an orderly pause.');
+      const settings = await taskSettings();
+      if (!settings) continue;
+      const { file, config } = settings;
+      console.log(`\nProject: ${cwd}`);
+      if (file) console.log(`Configuration: ${file}`);
+      console.log(quotaPreview(config));
+      console.log(`Task:\n  ${prompt.replaceAll('\n', '\n  ')}\n`);
+      const access = config.sandbox === 'read-only' ? 'runs in a read-only sandbox' : 'can edit project files';
+      console.log(`This task uses your Codex quota and ${access}.\nKeep this window open. Ctrl+C requests an orderly pause.`);
       if ((await ask('Start this task? (y/N): '))?.toLowerCase() !== 'y') continue;
-      const args = ['start', '--cwd', cwd, `--prompt=${prompt}`];
-      if (config) args.push('--config', config);
-      await main(args, { menu: true });
+      await main(['start', '--cwd', cwd, `--prompt=${prompt}`], { menu: true, reviewedConfig: config });
     } else if (choice === '4') {
       await savedTasks(await project());
     } else if (choice === '5') {

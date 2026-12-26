@@ -74,6 +74,24 @@ function fixture(t, finalRead) {
   return { cwd: realpathSync(cwd), run, config, setQuota, requests };
 }
 
+test('the CLI checks custom thresholds before a turn and saves them for resume', t => {
+  const { cwd, run, setQuota, requests } = fixture(t);
+  const pair = ['--thresholds', '35/25'];
+  assert.equal(run(monday, 'limits', '--thresholds', '100/0').status, 0);
+  assert.equal(run(monday, 'limits', ...pair).status, 2);
+  assert.equal(run(monday, 'start', '--prompt', 'Review the draft', ...pair).status, 1);
+  const [{ id }] = JSON.parse(run(monday, 'status', '--json').stdout);
+  const { config } = new RunStore(cwd, id).load();
+  assert.equal(config.warningRemaining, 35);
+  assert.equal(config.handoffRemaining, 25);
+  assert.equal(run(monday, 'limits', '--run', id).status, 2);
+  assert.equal(run(monday, 'resume', '--run', id).status, 1);
+  assert.doesNotMatch(requests(), /thread\/|turn\//);
+  setQuota({ rateLimits: { ...quota.rateLimits, secondary: { ...quota.rateLimits.secondary, usedPercent: 50 } } });
+  assert.equal(run(monday, 'resume', '--run', id).status, 0);
+  assert.equal(requests().split('turn/start').length, 2);
+});
+
 test('pause mode consumes no turn at the warning threshold, including on manual resume', t => {
   const { run, setQuota, config, requests } = fixture(t);
   writeFileSync(config, JSON.stringify({ mode: 'pause' }));

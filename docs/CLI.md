@@ -108,9 +108,26 @@ against your goal before treating the work as done.
 
 ## Configuration
 
-Pass `--config FILE` to `start` or `limits`. The desktop menu asks for the
-path when starting a task. Resume uses saved settings unless you explicitly
-replace them with `resume --config FILE`. Each file starts from the defaults.
+By default, Soft Landing asks for a checkpoint at **20% remaining** and
+requests a pause at **10%**. Choose both percentages for each new task.
+
+In desktop option **3**, press Enter to keep the defaults, type `30/15` to
+warn at 30% and pause at 15%, or paste a JSON file path. Check the thresholds
+before typing `y`. If a pair also names a file, use the full path for the file
+or include percent signs for the pair, as in `30%/15%`.
+
+The same pair works with `limits` and `start` on the command line.
+
+```sh
+node src/cli.js limits --thresholds 30/15
+node src/cli.js start --thresholds 30/15 --prompt "Find the test command."
+```
+
+Use percentages from 0 to 100, with the warning higher than the pause.
+Decimals such as `22.5/12.5` work too. Resume uses the task's saved settings.
+
+For more options, pass `--config FILE` instead of `--thresholds`. To replace
+saved settings, use `resume --config FILE`. Each file starts from the defaults.
 Unknown keys are rejected.
 
 | Setting | Default | Effect |

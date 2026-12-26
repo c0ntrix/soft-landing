@@ -6,8 +6,14 @@ const weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 function validateThresholds({ warningRemaining, handoffRemaining }, label = '') {
   if (!(Number.isFinite(handoffRemaining) && Number.isFinite(warningRemaining) &&
         handoffRemaining >= 0 && handoffRemaining < warningRemaining && warningRemaining <= 100)) {
-    throw new Error(`${label}Require 0 <= handoffRemaining < warningRemaining <= 100`);
+    throw new Error(`${label}Use percentages from 0 to 100. The warning must be higher than the pause.`);
   }
+}
+
+export function thresholdConfig(text) {
+  const match = /^(\d+(?:\.\d+)?)%?[ \t]*\/[ \t]*(\d+(?:\.\d+)?)%?$/.exec(text);
+  if (!match) throw new Error('Enter warning and pause percentages as a pair, for example 30/15.');
+  return validateConfig({ warningRemaining: Number(match[1]), handoffRemaining: Number(match[2]) });
 }
 
 function checkKeys(value, allowed, label) {

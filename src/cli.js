@@ -4,7 +4,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { loadConfig, validateConfig } from './config.js';
+import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
 import { Controller } from './controller.js';
 import { version } from './environment.js';
 import { projectFolder, readInputFile } from './inputs.js';
@@ -22,15 +22,17 @@ Usage:
   From a source checkout, run node src/cli.js followed by a command.
 
   doctor [--json]
-  limits [--config FILE | --run ID]
-  start --prompt "TASK" [--config FILE]
-  start --prompt-file FILE [--config FILE]
+  limits [--thresholds WARN/PAUSE | --config FILE | --run ID]
+  start --prompt "TASK" [--thresholds WARN/PAUSE | --config FILE]
+  start --prompt-file FILE [--thresholds WARN/PAUSE | --config FILE]
   status [--run ID] [--json]
   status --run ID --summary
   status --run ID --files
   resume --run ID [--prompt "GUIDANCE" | --prompt-file FILE] [--config FILE]
   unlock
 
+By default, warn at ${defaults.warningRemaining}% remaining and request a pause at ${defaults.handoffRemaining}%.
+Use --thresholds 30/15 to warn at 30% and request a pause at 15%.
 Use --cwd DIRECTORY to select a project. The default is the current folder.
 Status works offline. Use --version to check your installation.
 Start and resume need Codex signed in with ChatGPT.
@@ -40,14 +42,14 @@ Only tasks started through Soft Landing are managed. Resume is manual.`;
 const string = { type: 'string' };
 const flag = { type: 'boolean' };
 const options = {
-  cwd: string, config: string, run: string, prompt: string, 'prompt-file': string,
+  cwd: string, config: string, thresholds: string, run: string, prompt: string, 'prompt-file': string,
   summary: flag, files: flag, json: flag,
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
 };
 const taskOptions = ['config', 'prompt', 'prompt-file'];
 const commands = {
-  doctor: ['json'], status: ['run', 'summary', 'files', 'json'], limits: ['config', 'run'],
-  start: taskOptions, resume: [...taskOptions, 'run'], unlock: [],
+  doctor: ['json'], status: ['run', 'summary', 'files', 'json'], limits: ['config', 'thresholds', 'run'],
+  start: [...taskOptions, 'thresholds'], resume: [...taskOptions, 'run'], unlock: [],
 };
 
 function parseCommand(args) {
@@ -72,6 +74,8 @@ function parseCommand(args) {
     if (typeof value === 'string' && !value.trim()) throw new Error(`--${name} requires a nonempty value.`);
     seen.add(name);
   }
+  if (seen.has('thresholds') && seen.has('config')) throw new Error('Use either --thresholds or --config.');
+  if (seen.has('thresholds') && seen.has('run')) throw new Error('Use either limits --run or limits --thresholds.');
   return { command, values };
 }
 
@@ -224,7 +228,7 @@ async function runTask({ cwd, config, store, saved, prompt, menu, reviewedFiles 
   }
 }
 
-export async function main(args = process.argv.slice(2), { reviewed, reviewedFiles, menu = false } = {}) {
+export async function main(args = process.argv.slice(2), { reviewed, reviewedFiles, reviewedConfig, menu = false } = {}) {
   const { command, values, info } = parseCommand(args);
   if (info) return console.log(info);
   if (command === 'doctor') {
@@ -242,7 +246,12 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
   }
   const store = values.run ? new RunStore(cwd, values.run) : null;
   const saved = store && (reviewed ?? store.load());
-  const config = saved ? savedSettings(cwd, saved, values.config) : loadConfig(values.config);
+  let config;
+  if (saved) config = savedSettings(cwd, saved, values.config);
+  // Use the settings shown at confirmation even if the file has since changed.
+  else if (reviewedConfig) config = validateConfig(reviewedConfig);
+  else if (values.thresholds) config = thresholdConfig(values.thresholds);
+  else config = loadConfig(values.config);
   if (command === 'limits') return checkLimits(config, saved, menu);
   const prompt = readPrompt(values, command === 'resume');
   return runTask({ cwd, config, store: store || new RunStore(cwd), saved, prompt, menu, reviewedFiles });

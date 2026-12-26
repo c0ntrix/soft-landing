@@ -40,6 +40,11 @@ test('ambiguous CLI input fails before opening Codex or locking a workspace', as
     ['start', ['--prompt-file', join(cwd, 'missing.md')], /Task file not found.*missing\.md/],
     ['start', ['--prompt-file', cwd], /Task file must be a regular file/],
     ['start', ['--prompt', 'go', '--config='], /--config requires/],
+    ['start', ['--prompt', 'go', '--thresholds='], /--thresholds requires/],
+    ['start', ['--prompt', 'go', '--thresholds', '30/15', '--config', empty], /either --thresholds or --config/],
+    ['limits', ['--thresholds', '30/15', '--run', 'saved'], /either limits --run or limits --thresholds/],
+    ['limits', ['--thresholds', '30/15', '--thresholds', '20/10'], /--thresholds only once/],
+    ['resume', ['--run', 'saved', '--thresholds', '30/15'], /resume does not accept --thresholds/],
     ['start', ['--prompt', 'go', '--cwd', cwd], /--cwd only once/],
     ['start', ['--prompt', ' '], /--prompt requires/],
     ['resume', ['--run', 'saved', '--prompt-file='], /--prompt-file requires/],
@@ -48,6 +53,9 @@ test('ambiguous CLI input fails before opening Codex or locking a workspace', as
     ['unlock', ['--run', 'id'], /unlock does not accept/],
   ]) {
     await assert.rejects(main([command, '--cwd', cwd, ...options]), error);
+  }
+  for (const pair of ['30/', '/10', '30//15', '30/1e1', '0x1e/15', '30/15junk', '30/-1', '101/20', '0/0', '10/20']) {
+    await assert.rejects(main(['start', '--cwd', cwd, '--prompt', 'go', '--thresholds=' + pair]), /percentages/);
   }
   await assert.rejects(main(['start', '--cwd=  ', '--prompt', 'go']), /--cwd requires/);
   await assert.rejects(main(['status', '--cwd', join(cwd, 'typo')]), /Project folder not found\. Check the full path/);
@@ -110,6 +118,7 @@ test('CLI version and help use the package version without starting Codex', t =>
   assert.ok(help.startsWith('Soft Landing ' + version + '\n'));
   assert.match(help, /replace --help with a command/i);
   assert.match(help, /node src\/cli\.js/);
+  assert.match(help, /--thresholds 30\/15/);
   assert.match(help, /\n  status --run ID --files/);
 });
 
