@@ -1,6 +1,7 @@
 {
   "name": "soft-landing",
   "owner": { "name": "c0ntrix" },
+  "metadata": { "description": "Quota checks and progress saves for your current Claude Code chat." },
   "plugins": [
     {
       "name": "soft-landing",

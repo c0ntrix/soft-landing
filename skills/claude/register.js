@@ -38,6 +38,11 @@ async function read($) {
   } catch { /* Missing usage never blocks the conversation. */ }
 }
 
+function notify($, text) {
+  // Keep the acknowledgement out of the conversation and model context.
+  try { $.ui.toast(text); } catch { /* Optional on headless clients. */ }
+}
+
 async function check($, event, next, stateFor) {
   const result = await next(event);
   // Other mods can hide the original prompt for privacy and still allow it to run.
@@ -45,30 +50,42 @@ async function check($, event, next, stateFor) {
   const state = stateFor(event.session_id);
   const prompt = event.hook_event_name === 'UserPromptSubmit';
   // Waiting for an invitation is distinct from an explicit opt-out.
-  if (state.mode === 'waiting' && prompt && typeof event.prompt === 'string' &&
-      /^\s*Use Soft Landing\.(?:\s|$)/i.test(event.prompt)) state.mode = 'on';
-  if (state.mode !== 'on' || !valid(state.warning, state.pause)) return result;
+  const invited = state.mode === 'waiting' && prompt && typeof event.prompt === 'string' &&
+    /^\s*Use Soft Landing\.(?:\s|$)/i.test(event.prompt);
+  if (invited) state.mode = 'on';
+  if (state.mode !== 'on') return result;
+  if (!valid(state.warning, state.pause)) {
+    if (prompt && !state.invalidShown) {
+      state.invalidShown = true;
+      notify($, 'Invalid thresholds. No automatic pause. ' + help);
+    }
+    return result;
+  }
   // A read-only turn can be followed by edits in the same quota window.
   // Limit save requests to one per turn, even if a different limit takes over.
   if (prompt) state.warned = false;
   const usage = await read($);
-  if (!usage) return result;
+  if (!usage) {
+    if (invited) notify($, 'Checks on for this chat. Waiting for Claude Code to report quota.');
+    return result;
+  }
   // Compare before subtraction to include fractional thresholds.
   if (usage.used + state.pause >= 100) {
     if (prompt) {
       const block = 'Soft Landing held this prompt before it ran. ' + describe(usage) +
-        ' No new checkpoint was made. Check /usage and submit the prompt again in this chat when quota recovers.';
+        ' No progress was saved by this prompt. Check /usage and submit it again in this chat when quota recovers.';
       return { ...result, block, suppressOriginalPrompt: true };
     }
     const stopReason = 'Soft Landing paused after the tool batch. ' + describe(usage) +
-      ' A checkpoint may be missing. Check /usage and verify unconfirmed actions before continuing.';
+      ' A save may be missing. Check /usage and verify unconfirmed actions before continuing.';
     return { ...result, preventContinuation: true, stopReason };
   }
+  if (invited) notify($, 'Checks on for this chat. ' + describe(usage));
   if (state.warned || usage.used + state.warning < 100) return result;
   state.warned = true;
   const text = 'Soft Landing · ' + describe(usage) +
-    ' This turn only, if local writes are allowed, use soft-landing:soft-landing in this chat to save ' +
-    'one checkpoint for new project progress. Skip unchanged saves. Omit secrets. Report a confirmed ID ' +
+    ' This turn only, if local writes are allowed, use soft-landing:soft-landing in this chat to save progress ' +
+    'at the next safe point. Skip unchanged saves. Omit secrets. Report a confirmed ID ' +
     'or summarize progress and what to verify. Do not retry blindly.';
   return { ...result, additionalContext: [...(result.additionalContext || []), text] };
 }

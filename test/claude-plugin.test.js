@@ -9,10 +9,11 @@ const window = (percentUsed, kind = 'five_hour', resetsAt = iso(100000)) => ({ k
 const prompt = 'UserPromptSubmit', batch = 'PostToolBatch';
 
 // The host API deliberately exposes no shell, disk or credentials here.
-async function fixture(options) {
+async function fixture(options, ui) {
   const handlers = {}, commands = [];
   let session = 'one', usage = [], reads = 0;
   const host = {
+    ui,
     session: {
       id: async () => session,
       async usage() {
@@ -76,7 +77,7 @@ test('Claude warns once per turn across changing limits and still checks for a p
   const result = await f.event(prompt, { additionalContext: ['earlier hook'], sessionTitle: 'Draft' });
   assert.equal(result.sessionTitle, 'Draft');
   assert.equal(result.additionalContext[0], 'earlier hook');
-  assert.match(result.additionalContext[1], /20% remaining.*writes.*soft-landing:soft-landing.*checkpoint.*Skip unchanged/);
+  assert.match(result.additionalContext[1], /20% remaining.*writes.*soft-landing:soft-landing.*save.*Skip unchanged/);
   for (const reading of [window(82, 'five_hour', iso(200000)), window(88, 'seven_day'), window(2), window(80)]) {
     f.usage(reading);
     assert.deepEqual(await f.event(batch), {});
@@ -84,9 +85,9 @@ test('Claude warns once per turn across changing limits and still checks for a p
   f.usage(window(90), window(99, 'seven_day'));
   const stop = await f.event(batch);
   assert.equal(stop.preventContinuation, true);
-  assert.match(stop.stopReason, /7d · 1% remaining.*checkpoint may be missing/);
+  assert.match(stop.stopReason, /7d · 1% remaining.*save may be missing/);
   const hold = await f.event(prompt);
-  assert.match(hold.block, /7d · 1% remaining.*No new checkpoint.*[Ss]ubmit.*again.*this chat/);
+  assert.match(hold.block, /7d · 1% remaining.*No progress was saved.*[Ss]ubmit.*again.*this chat/);
   assert.equal(hold.suppressOriginalPrompt, true);
   assert.equal(hold.additionalContext, undefined);
 });
@@ -165,10 +166,14 @@ test('session overrides and opt-outs expire on a chat change and exclude subagen
 });
 
 test('earlier hook decisions survive, and invalid settings can be corrected in place', async () => {
-  const f = await fixture({ warning_remaining: 10, pause_remaining: 10 });
+  const notices = [];
+  const f = await fixture({ warning_remaining: 10, pause_remaining: 10 }, { toast: message => notices.push(message) });
   f.usage(window(95));
   assert.match(await f.command(), /Invalid thresholds/);
   assert.deepEqual(await f.event(prompt), {});
+  assert.deepEqual(await f.event(prompt), {});
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /No automatic pause/);
   assert.match(await f.command('30/15'), /30%.*15%/);
   const reads = f.reads();
   for (const decision of [{ block: 'Earlier decision' }, { preventContinuation: true }]) {
@@ -185,7 +190,7 @@ test('suppressing the original prompt preserves privacy without bypassing quota 
   const warning = await f.event(prompt, previous);
   assert.equal(warning.suppressOriginalPrompt, true);
   assert.equal(warning.additionalContext[0], 'earlier hook');
-  assert.match(warning.additionalContext[1], /checkpoint/);
+  assert.match(warning.additionalContext[1], /save progress/);
   f.usage(window(90));
   const held = await f.event(prompt, previous);
   assert.equal(held.suppressOriginalPrompt, true);
@@ -213,6 +218,37 @@ test('optional checks start on the opening sentence, cover this prompt and stay 
   assert.deepEqual(await f.event(batch), {});
   assert.deepEqual(await f.event(prompt), {});
   assert.ok((await f.event(prompt, {}, { prompt: '  use soft LANDING.' })).block);
+});
+
+test('only an invitation confirms activation and tells a missing reading from a healthy one', async () => {
+  const notices = [];
+  const f = await fixture({ on_mention_only: true }, { toast: message => notices.push(message) });
+  const invite = { prompt: 'Use Soft Landing. private message' };
+  assert.deepEqual(await f.event(prompt), {});
+  assert.deepEqual(notices, []);
+  assert.deepEqual(await f.event(prompt, {}, invite), {});
+  assert.match(notices[0], /Checks on.*Waiting for Claude Code/);
+  f.usage(window(14));
+  assert.deepEqual(await f.event(prompt, {}, invite), {});
+  assert.equal(notices.length, 1);
+  f.switchTo('another');
+  assert.deepEqual(await f.event(prompt, {}, invite), {});
+  assert.match(notices[1], /Checks on.*86% remaining/);
+  assert.doesNotMatch(notices.join(' '), /private message/);
+  f.switchTo('critical');
+  f.usage(window(99));
+  assert.ok((await f.event(prompt, {}, invite)).block);
+  assert.equal(notices.length, 2);
+});
+
+test('a missing notification surface cannot suppress a warning, a hold or a tool stop', async () => {
+  const f = await fixture({ on_mention_only: true }, { toast() { throw new Error('No UI'); } });
+  f.usage(window(82));
+  const warning = await f.event(prompt, {}, { prompt: 'Use Soft Landing.' });
+  assert.match(warning.additionalContext[0], /18% remaining/);
+  f.usage(window(90));
+  assert.equal((await f.event(batch)).preventContinuation, true);
+  assert.ok((await f.event(prompt)).block);
 });
 
 test('a first prompt can enable checks before Claude has reported any usage', async () => {
