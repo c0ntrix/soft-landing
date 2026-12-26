@@ -4,6 +4,60 @@ These are separate checks. The Codex trials used a signed-in account on
 Apple silicon. The Claude Code and OpenCode trials used real clients with
 local test providers. No test exhausted an account or redeemed a reset.
 
+## 0.3.0-beta.2 packages
+
+The [release build](https://github.com/c0ntrix/soft-landing/actions/runs/51959451725)
+tested the [tagged source](https://github.com/c0ntrix/soft-landing/commit/faa6a15cbb6946595276a6a33dfeb2570d95e4c2)
+and exercised both launchers on all three platforms.
+
+| Platform | Passed | Skipped | Failed | Package check |
+| --- | ---: | ---: | ---: | --- |
+| Apple silicon Mac | 463 | 1 | 0 | Passed |
+| Intel Mac | 463 | 1 | 0 | Passed |
+| Windows x64 | 441 | 22 | 0 | Passed |
+
+We downloaded the [four release ZIPs](https://github.com/c0ntrix/soft-landing/releases/tag/v0.3.0-beta.2).
+Their SHA-256 files, GitHub digests and [build attestations](PACKAGE-CHECK.md#check-the-build-origin)
+matched. An offline rebuild from the published source ZIP with the pinned
+Node downloads reproduced all four archives byte for byte.
+
+### What changed for a paused task?
+
+- **Quota before a turn.** The server corrected a reset time by one second.
+  A concurrent event reported 10% remaining and the reply reported 11%.
+  The controller held the turn at 10%. We used a scripted server for
+  [this boundary](https://github.com/c0ntrix/soft-landing/blob/v0.3.0-beta.2/test/controller.test.js).
+- **Partial writes.** A local append stopped with a broken pipe (141)
+  after writing only part of the output. The review flagged the failed
+  command even though a later checkpoint suggested repeating it.
+- **A real restart.** We repeated the [crash test](BENCHMARK.md) once
+  on this tag, separately from the five original sessions. Signed-in
+  Codex resumed the same thread, preserved the edit and verified the
+  one receipt. We checked the recorded read against the resulting file.
+- **Choosing a checkpoint.** Signed-in Codex used the packaged skill
+  to review a specific ID from Claude Code and one from OpenCode. Each
+  test project contained 20 other tasks with a marker phrase.
+  Neither review listed tasks or returned that phrase. Project file
+  hashes and modification times stayed unchanged.
+- **Claude Code preview.** We repeated the [Mac launcher test](#claude-code-quota-preview)
+  with the packaged code and scripted responses. The next request
+  included the warning. The following prompt was blocked after the save.
+  Four auxiliary requests still ran.
+
+### Upgrading from 0.3.0-beta.1
+
+On Apple silicon we used the downloaded beta 1 and beta 2 packages in
+a temporary installation. The first version paused a signed-in Codex
+task at a simulated 10% remaining. The first file contained `437` and
+the second did not exist.
+
+After the [update](../INSTALLATION.md#update) we opened the desktop
+shortcut and chose **4**. We added a note with `a` and checked quota
+with `q`. The saved state stayed byte-for-byte unchanged. Confirming
+with `y` resumed the original thread with the note and wrote `444`.
+We checked the original file's hash, inode and modification time,
+both checkpoint files and the saved thresholds.
+
 ## 0.3.0-beta.1 packages
 
 The [release build](https://github.com/c0ntrix/soft-landing/actions/runs/51953816667)
