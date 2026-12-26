@@ -59,6 +59,9 @@ async function start(t, scenario) {
 test('the CLI stops without recreating private records after a project cleanup', async t => {
   const { closed, id, file, read, output } = await start(t, 'moved-records');
   const saved = 'saved/runs/' + id + '/state.json';
+  // The checkpoint notification can precede the final state write. Move the
+  // folder while the controller is waiting for the server to accept a warning.
+  await until(() => existsSync(file('steering')));
   renameSync(file('.soft-landing'), file('saved'));
   const before = read(saved);
   writeFileSync(file('continue.txt'), '');

@@ -75,18 +75,9 @@ input.on('line', line => {
     writeFileSync('draft.md', 'original\n', { flag: 'wx' });
     reply({ turn: { id: 'one' } });
     notify('item/completed', { item: message });
-    if (scenario === 'moved-records') {
-      const waiting = setInterval(() => {
-        if (!existsSync('continue.txt')) return;
-        clearInterval(waiting);
-        notify('item/started', { item: action });
-        send(completed);
-      }, 10);
-      input.once('close', () => clearInterval(waiting));
-    }
     if (scenario === 'crash-after-receipt') receipt();
     if (scenario === 'shutdown' || scenario === 'complete') send(completed);
-    if (scenario === 'late-denial') notify('account/rateLimits/updated', quota(85));
+    if (scenario === 'late-denial' || scenario === 'moved-records') notify('account/rateLimits/updated', quota(85));
     if (scenario === 'reject') notify('account/rateLimits/updated', quota(95));
     if (scenario === 'interrupt' || scenario === 'interrupt-failed') {
       receipt();
@@ -96,6 +87,18 @@ input.on('line', line => {
     assert.equal(params.expectedTurnId, 'one');
     // The warning proves the controller has processed turn/start before this batch.
     if (scenario === 'late-denial') return send(completed, denial, { id, result: { turnId: 'one' } });
+    if (scenario === 'moved-records') {
+      writeFileSync('steering', '', { flag: 'wx' });
+      const waiting = setInterval(() => {
+        if (!existsSync('continue.txt')) return;
+        clearInterval(waiting);
+        reply({ turnId: 'one' });
+        notify('item/started', { item: action });
+        send(completed);
+      }, 10);
+      input.once('close', () => clearInterval(waiting));
+      return;
+    }
     assert.match(params.input[0].text, /SOFT LANDING HANDOFF/);
     if (scenario === 'reject') {
       send({ id, error: { code: -32000, message: 'Pause rejected' } });
