@@ -113,7 +113,7 @@ async function showExample() {
       checkpoint: {
         completed: ['Saved draft and outline.'],
         tests: ['Draft heading passed.'],
-        nextStep: 'Check the review receipt.',
+        nextStep: 'Request a review.',
         files: ['draft.md', 'outline.md'],
         actualState: { files: {
           'draft.md': { sha256: hash('sha256', '# Draft') },
@@ -127,7 +127,13 @@ async function showExample() {
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
-  await ask('\nOffline example · Enter to return: ');
+  const choice = await ask('\nOffline demo · r receipt / Enter back: ');
+  if (choice?.toLowerCase() === 'r') {
+    console.log('\nSimulated receipt #42 · Review queued.');
+    console.log('The request went through. Skip it.');
+    console.log('Keep the draft edit. Check the outline.');
+    await ask('\nOffline example · Enter to return: ');
+  }
 }
 
 async function chooseTask(runs) {
@@ -220,6 +226,7 @@ async function savedTasks(folder) {
 }
 
 async function showMcpConfig({ folder, args, id } = {}) {
+  if (!id) console.log('Portable checkpoints only. To share a Codex checkpoint, use 4 and press s.');
   const choice = await ask('Agent (1 = Claude Code, 2 = OpenCode, Enter = back): ');
   if (!choice) return;
   if (!['1', '2'].includes(choice)) throw new Error('Choose 1 or 2.');

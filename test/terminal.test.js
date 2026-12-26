@@ -114,3 +114,16 @@ test('a saved retry is never the recommended next step while the outcome is unce
     for (const menu of [false, true]) assert.doesNotMatch(taskResult(state, menu), /Run issue\.cjs again/);
   }
 });
+
+test('a changed, missing or unchecked file takes priority over the saved plan even without tool history', () => {
+  const checkpoint = { nextStep: 'Append the changelog entry.' };
+  for (const task of [{ kind: 'portable', status: 'saved' }, { status: 'paused', lastTurnCheckpointSaved: true }]) {
+    const preview = status => taskPreview({ ...task, checkpoint }, [{ file: 'CHANGELOG.md', status }]);
+    for (const status of ['changed', 'missing', 'unchecked']) {
+      const text = preview(status);
+      assert.match(text, /Saved step +Append the changelog entry\./);
+      assert.match(text, /Next +Check the listed files before following the saved step\.$/);
+    }
+    assert.match(preview('unchanged'), /Next +Append the changelog entry\.$/);
+  }
+});

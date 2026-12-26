@@ -105,6 +105,7 @@ test('Desktop menu previews a paused example offline without opening a project o
   writeFileSync(join(cwd, 'draft.md'), 'private draft');
   const { stdout, stderr } = await offlineMenu(root, cwd, [
     ['Choose: ', '6'],
+    ['Offline demo · r receipt / Enter back', 'r'],
     ['Offline example · Enter to return', ''],
   ], { columns: 40, rows: 16 });
 
@@ -113,20 +114,34 @@ test('Desktop menu previews a paused example offline without opening a project o
   assert.match(stdout, /Simulated pause · 10% quota left/);
   const [first, example] = stdout.split('Choose: ');
   assert.match(first, /Try 6 offline\. No sign-in needed/);
-  for (const screen of [first + 'Choose: ', example.split('Enter to return')[0] + 'Enter to return: ']) {
+  const end = 'Enter to return: ';
+  const demo = example.slice(0, example.indexOf(end) + end.length);
+  for (const screen of [first + 'Choose: ', ...demo.split(/\n(?=Simulated receipt)/)]) {
     assert.ok(screen.trimStart().split('\n').length <= 16, screen);
     for (const line of screen.split('\n')) assert.ok(line.length < 40, line);
   }
   assert.match(stdout, /Paused +Draft release notes\./);
   assert.match(stdout, /Saved notes\nDone +Saved draft and outline\./);
   assert.match(stdout, /Tests +Draft heading passed\./);
-  assert.match(stdout, /Saved step +Check the review receipt\./);
+  assert.match(stdout, /Saved step +Request a review\./);
   assert.match(stdout, /Files now\nChanged +draft.md\nMissing +outline.md/);
   assert.match(stdout, /Unconfirmed +Review request\nNext +Verify before retrying\./);
+  assert.match(stdout, /Simulated receipt #42 · Review queued\.\nThe request went through\. Skip it\./);
   assert.doesNotMatch(stdout, /Project folder|Resume this task|private draft/);
   assert.equal(readFileSync(join(cwd, 'draft.md'), 'utf8'), 'private draft');
   assert.deepEqual(readdirSync(cwd), ['draft.md']);
   assert.deepEqual(readdirSync(root).sort(), ['guard.cjs', 'project']);
+});
+
+test('Enter leaves the offline example without opening the simulated receipt', async t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'soft landing demo '));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const { stdout, stderr } = await offlineMenu(cwd, cwd, [
+    ['Choose: ', '6'], ['r receipt / Enter back', ''], ['Choose: ', '7'], ['Agent (', ''],
+  ]);
+  assert.equal(stderr, '');
+  assert.doesNotMatch(stdout, /Simulated receipt/);
+  assert.match(stdout, /Portable checkpoints only.*use 4 and press s/);
 });
 
 test('Desktop menu displays the checkpoint summary and file preview before asking to resume', async t => {

@@ -38,7 +38,7 @@ computer. It includes Node.js. The launchers are unsigned.
 
 Extract the folder, run **OPEN.command** on Mac or **OPEN.cmd** on Windows
 and choose **6**. You'll see a paused example without installing anything
-or signing in. Check for a receipt before repeating the simulated request.
+or signing in. The review request might already have gone through.
 
 ```text
 Changed     draft.md
@@ -64,11 +64,12 @@ INSTALLATION.md.
 
 - **Codex** · Use **3** to start a monitored task and **4** to review
   and resume it. Soft Landing checks quota before each turn and while
-  Codex works.
+  Codex works. To share a saved checkpoint, select the task in **4** and
+  press `s` for a preview.
 - **Claude Code** · On Mac, use **8** to try quota monitoring in an
-  interactive session. Reopen it by ID. The preview needs recent status
-  line data and can't check quota before launch.
-- **Claude Code and OpenCode** · Use **7** to connect either client.
+  interactive session. Reopen it by ID. Checkpoint tools are included.
+  The preview needs recent status line data and can't check quota before launch.
+- **Claude Code and OpenCode** · Use **7** for portable checkpoints.
   Ask one agent to save a checkpoint and another to review it. This also
   works with [other local MCP clients](docs/AGENT-SETUP.md#other-local-mcp-clients).
   MCP alone provides no automatic pause or quota monitoring.

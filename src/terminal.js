@@ -108,7 +108,8 @@ export function taskPreview(state, files) {
   row('Error', state.error, 'yellow');
   row('Check', state.needsAttention, 'yellow');
   const verify = verifyFirst(state, actions?.length);
-  const savedStep = checkpointStatus || verify;
+  const reviewFiles = files?.some(file => file.status !== 'unchanged');
+  const savedStep = checkpointStatus || verify || reviewFiles;
   const firstNote = lines.length;
   for (const [label, values] of [['Done', checkpoint?.completed], ['Tests', checkpoint?.tests],
     ['Open', checkpoint?.open], ['Uncertain', checkpoint?.uncertain]]) {
@@ -130,6 +131,7 @@ export function taskPreview(state, files) {
   }
   for (const delivery of unknownDeliveries) row('Unconfirmed', 'Warning delivery for ' + delivery, 'yellow');
   if (verify) row('Next', 'Verify before retrying.', 'cyan');
+  else if (reviewFiles) row('Next', 'Check the listed files before following the saved step.', 'cyan');
   else if (!savedStep) row('Next', checkpoint?.nextStep, 'cyan');
   return lines.join('\n').trimEnd();
 }
