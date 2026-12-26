@@ -42,13 +42,58 @@ try {
         [System.IO.Directory]::CreateDirectory($ShortcutDirectory) | Out-Null
         $landingShortcutPath = Join-Path $ShortcutDirectory 'Soft Landing.lnk'
         if (Test-Path -LiteralPath $landingShortcutPath) { throw 'A shortcut with this name already exists.' }
-        $landingShell = New-Object -ComObject WScript.Shell
-        $landingShortcut = $landingShell.CreateShortcut($landingShortcutPath)
-        $landingShortcut.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $landingShortcut.Arguments = $landingArguments -f $landingApp
-        $landingShortcut.WorkingDirectory = $landingApp
-        $landingShortcut.Description = 'Soft Landing - Graceful checkpoints for Codex tasks'
-        $landingShortcut.Save()
+        # WScript.Shell loses characters outside the system code page. Use
+        # the Unicode Shell Link interface and publish without replacing a file.
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+
+public static class LandingShortcut {
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    private class ShellLink {}
+
+    // COM method order follows IShellLinkW in ShObjIdl_core.h.
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellLinkW {
+        void GetPath(IntPtr path, int length, IntPtr findData, int flags);
+        void GetIDList(out IntPtr id);
+        void SetIDList(IntPtr id);
+        void GetDescription(IntPtr text, int length);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void GetWorkingDirectory(IntPtr path, int length);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string path);
+        void GetArguments(IntPtr text, int length);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void GetHotkey(out short key);
+        void SetHotkey(short key);
+        void GetShowCmd(out int mode);
+        void SetShowCmd(int mode);
+        void GetIconLocation(IntPtr file, int length, out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string file, int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, int reserved);
+        void Resolve(IntPtr window, int flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
+    }
+
+    public static void Save(string file, string exe, string arguments, string folder) {
+        IShellLinkW link = (IShellLinkW)new ShellLink();
+        try {
+            link.SetPath(exe);
+            link.SetArguments(arguments);
+            link.SetWorkingDirectory(folder);
+            link.SetDescription("Soft Landing - Save and resume Codex tasks");
+            ((IPersistFile)link).Save(file, true);
+        } finally { Marshal.ReleaseComObject(link); }
+    }
+}
+'@
+        $landingPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $landingTemp = Join-Path $ShortcutDirectory ([Guid]::NewGuid().ToString() + '.lnk')
+        try {
+            [LandingShortcut]::Save($landingTemp, $landingPowerShell, ($landingArguments -f $landingApp), $landingApp)
+            [System.IO.File]::Move($landingTemp, $landingShortcutPath)
+        } finally { [System.IO.File]::Delete($landingTemp) }
         Write-Host ('Open the menu by double-clicking ' + $landingShortcutPath)
     } catch {
         Write-Host ('Desktop launcher unavailable. ' + $_.Exception.Message) -ForegroundColor Yellow

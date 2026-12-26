@@ -141,13 +141,15 @@ def verify(target, codex_check=False):
         project.mkdir()
         assert 'No Soft Landing tasks' in offline([node, cli, 'status', '--cwd', project])
         assert 'SOFT LANDING' in offline([node, app / 'src/menu.js'], input='0\n')
-        assert launcher.exists()
+        assert launcher.exists(), output
         if os.name == 'nt':
             # Read the saved shortcut and exercise its exact menu command with redirected input.
             start = app / 'Start-Soft-Landing.ps1'
             check = """[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-            $link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:TEST_LINK)
-            [Console]::WriteLine($link.TargetPath)
+            $shell = New-Object -ComObject Shell.Application
+            $folder = $shell.NameSpace([IO.Path]::GetDirectoryName($env:TEST_LINK))
+            $link = $folder.ParseName([IO.Path]::GetFileName($env:TEST_LINK)).GetLink
+            [Console]::WriteLine($link.Path)
             [Console]::WriteLine($link.Arguments)
             [Console]::WriteLine($link.WorkingDirectory)"""
             shell_path, args, working_dir = offline([*powershell, '-Command', check], env=dict(env, TEST_LINK=str(launcher))).splitlines()
