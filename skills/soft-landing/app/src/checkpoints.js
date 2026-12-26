@@ -1,3 +1,5 @@
+import { jsonFieldError } from './inputs.js';
+
 const open = '<soft-landing-checkpoint>';
 const close = '</soft-landing-checkpoint>';
 
@@ -23,6 +25,7 @@ function decode(body) {
       return { error: 'Checkpoint requires string array ' + key };
     }
   }
+  if (jsonFieldError(body, value)) return { error: 'Checkpoint must include each field only once' };
   return { checkpoint: value };
 }
 

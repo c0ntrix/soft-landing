@@ -1,5 +1,6 @@
 import { pipeline } from 'node:stream/promises';
 import { version } from './environment.js';
+import { jsonFieldError } from './inputs.js';
 
 // The March 2025 revision requires JSON-RPC batches, which we do not accept.
 const legacy = ['2025-11-25', '2025-06-18', '2024-11-05'];
@@ -42,14 +43,19 @@ export async function serveMcp({ tools, call, input = process.stdin, output = pr
 
   async function handle(line) {
     if (!line) return error(undefined, -32600, 'Message exceeds 1 MiB');
-    let message;
-    try { message = JSON.parse(decoder.decode(line)); }
+    let text, message;
+    try { text = decoder.decode(line); message = JSON.parse(text); }
     catch { return error(undefined, -32700, 'Parse error'); }
 
-    const { id, method, params = {} } = message ?? {};
+    if (!object(message)) return error(undefined, -32600, 'Invalid request');
+    const { id, method, params = {} } = message;
+    const duplicate = jsonFieldError(text, message);
+    // A repeated envelope field may be the request ID itself.
+    if (duplicate === 'root') return id === undefined ? undefined : error(undefined, -32600, 'Duplicate request field');
     const validId = typeof id === 'string' || Number.isSafeInteger(id);
-    if (message?.jsonrpc !== '2.0' || typeof method !== 'string' || 'result' in message || 'error' in message ||
+    if (message.jsonrpc !== '2.0' || typeof method !== 'string' || 'result' in message || 'error' in message ||
         (id !== undefined && !validId)) return error(validId ? id : undefined, -32600, 'Invalid request');
+    if (duplicate) return id === undefined ? undefined : error(id, -32602, 'Duplicate parameter field');
     const validParams = object(params) && (params._meta === undefined || object(params._meta));
     if (id === undefined) {
       if (validParams && method === 'notifications/initialized' && phase === 'starting') phase = 'ready';

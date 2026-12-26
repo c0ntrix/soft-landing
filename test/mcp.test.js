@@ -110,6 +110,42 @@ test('notifications, invalid envelopes and unknown tools cannot invoke a tool', 
   assert.deepEqual(replies.map(r => r.error?.code), [-32602, undefined, ...Array(7).fill(-32600), ...Array(7).fill(-32602)]);
 });
 
+test('duplicate JSON fields cannot erase restrictions or switch tools, even with escaped keys', async () => {
+  const save = frame(request('save', 'tools/call', { name: 'checkpoint', arguments: {
+    goal: 'Draft only', uncertain: ['Private warning'], nextStep: 'Check the receipt.',
+  } }));
+  const { calls, replies } = await exchange([
+    initialize(), initialized,
+    save.replace('"nextStep"', '"uncertain":[],"nextStep"'),
+    save.replace('"nextStep"', '"go\\u0061l":"Publish","nextStep"'),
+    save.replace('"arguments"', '"arguments":{},"arguments"'),
+    save.replace('"name"', '"name":"another_tool","name"'),
+    save.replace('"method"', '"id":"private id","method"'),
+    '{"jsonrpc":"1.0","id":1,"id":"private id","method":"ping"}\n',
+    save.replace('"method"', '"method":"ping","method"'),
+    '{"jsonrpc":"2.0","method":"notifications/initialized","params":{"a":1,"a":2}}\n',
+    request('still here', 'ping'),
+  ]);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(replies.slice(1, -1).map(r => [r.id, r.error.code]), [
+    ...Array(4).fill(['save', -32602]), ...Array(3).fill([undefined, -32600]),
+  ]);
+  assert.doesNotMatch(JSON.stringify(replies), /private|publish/i);
+  assert.deepEqual(replies.at(-1), { jsonrpc: '2.0', id: 'still here', result: {} });
+});
+
+test('nested and wide metadata cannot overflow the field check or confuse quoted punctuation with keys', async () => {
+  const args = { goal: 'Check \\"x\\": {"goal":"y"} and \\\\ before retrying.', files: ['a:b', '🪂'] };
+  const save = frame(request(7, 'tools/call', { name: 'checkpoint', arguments: args,
+    _meta: { ...metadata, nested: 'placeholder', siblings: [{ goal: 1 }, { goal: 2 }] } }));
+  const deep = '['.repeat(40000) + '{"a":1,"a":2}' + ']'.repeat(40000);
+  const wide = '[' + '0,'.repeat(200000) + '0]';
+  const { calls, replies } = await exchange([save.replace('"placeholder"', deep), save.replace('"placeholder"', wide)]);
+  assert.equal(replies[0].error.code, -32602);
+  assert.equal(replies[1].result.isError, false);
+  assert.deepEqual(calls, [{ name: 'checkpoint', args }]);
+});
+
 test('split UTF-8, CRLF and multiline tool errors remain single messages, with no replay on failure', async () => {
   const args = { text: '🪂\nnext' };
   const save = Buffer.from(JSON.stringify(request('a', 'tools/call', { name: 'checkpoint', arguments: args })) + '\r\n');

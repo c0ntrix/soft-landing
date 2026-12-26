@@ -10,7 +10,7 @@ import { launchClaude } from './claude.js';
 import { serveMcp } from './mcp.js';
 import { canReviewPortable, checkpointTools, sharePreview } from './portable.js';
 import { version } from './environment.js';
-import { projectFolder, readInputFile } from './inputs.js';
+import { jsonFieldError, projectFolder, readInputFile } from './inputs.js';
 import { codexEnv, sameWorkspace } from './profile.js';
 import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy, percentage, validateSavedMonitor } from './limits.js';
@@ -183,16 +183,8 @@ async function readNotes() {
     notes = JSON.parse(text);
   }
   catch { throw new Error(usage); }
-  // Notes are a flat object of strings and lists of strings. JSON.parse
-  // silently keeps the last duplicate, which could discard a restriction.
-  if (notes && typeof notes === 'object' && !Array.isArray(notes)) {
-    let fields = 0, quoted = false;
-    for (let i = 0; i < text.length; i++) {
-      if (text[i] === '\\') i++;
-      else if (text[i] === '"') quoted = !quoted;
-      else if (!quoted && text[i] === ':') fields++;
-    }
-    if (fields !== Object.keys(notes).length) throw new Error('Use a flat JSON object and include each field only once.');
+  if (notes && typeof notes === 'object' && !Array.isArray(notes) && jsonFieldError(text, notes, { flat: true })) {
+    throw new Error('Use a flat JSON object and include each field only once.');
   }
   return notes;
 }

@@ -1,5 +1,38 @@
 import { constants, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 
+// JSON.parse keeps the last duplicate, which could discard a restriction.
+// For an already parsed JSON object, count member separators outside strings
+// and compare with the surviving keys. Escaped spellings count the same way.
+export function jsonFieldError(text, value, { flat = false } = {}) {
+  let root = 0, nested = 0, depth = 0, quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\\') i++;
+    else if (c === '"') quoted = !quoted;
+    else if (quoted) continue;
+    else if (c === '{') depth++;
+    else if (c === '}') depth--;
+    else if (c === ':') {
+      if (depth === 1) root++;
+      else nested++;
+    }
+  }
+  if (root !== Object.keys(value).length) return 'root';
+  if (!nested) return;
+  if (flat) return 'nested';
+  // Even a small message can nest metadata too deeply for a recursive walk.
+  const pending = Object.values(value);
+  while (pending.length && nested) {
+    const node = pending.pop();
+    if (!node || typeof node !== 'object') continue;
+    const array = Array.isArray(node);
+    const children = array ? node : Object.values(node);
+    if (!array) nested -= children.length;
+    for (const child of children) if (child && typeof child === 'object') pending.push(child);
+  }
+  if (nested) return 'nested';
+}
+
 // Hooks read only two small JSON files from their own profile and cache.
 export function readSmallJson(file) {
   const info = lstatSync(file, { throwIfNoEntry: false });

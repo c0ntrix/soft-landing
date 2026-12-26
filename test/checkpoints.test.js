@@ -27,6 +27,12 @@ test('independent checkpoint failures stay in order and do not swallow the next 
   }
 });
 
+test('a later duplicate key cannot remove a warning from a managed save', () => {
+  const damaged = block(checkpoint).replace('"uncertain":[]', '"uncerta\\u0069n":["private"],"uncertain":[]');
+  const result = parseAgentMessage(damaged + block(checkpoint));
+  assert.deepEqual(result.blocks, [{ error: 'Checkpoint must include each field only once' }, { checkpoint }]);
+});
+
 test('invalid checkpoint fields and JSON produce a notice without echoing private text', () => {
   for (const text of [null, start + 'private text' + end, block({}), block({ ...checkpoint, files: [null] }),
     block({ ...checkpoint, goal: ' ' }), block({ ...checkpoint, tests: {} })]) {
