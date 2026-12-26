@@ -104,7 +104,9 @@ test('initialization cannot change what an event actually measured during the re
   // The peak before the read must not be copied into an overlapping update.
   const lower = { before: [usage(90)], during: [usage(89)], reply: usage(89) };
   assert.match((await run(lower)).systemMessage, /11% remaining/);
-  assert.equal((await run({ ...lower, reply: new Error('private failure') })).decision, 'block');
+  for (const reply of [{}, ...invalid, new Error('private failure')]) {
+    assert.equal((await run({ ...lower, reply })).decision, 'block');
+  }
 });
 
 test('unlimited individual credit retires an initial pause only after a full read', async () => {

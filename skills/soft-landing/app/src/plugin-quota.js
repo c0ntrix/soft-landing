@@ -21,14 +21,14 @@ class ProfileMonitor extends LimitMonitor {
   reading = false;
 
   ingest(data, now, full, updates) {
-    if (updates && !this.reading) {
+    if (!full && updates && !this.reading) {
       // The reply can correct initialization. Never stamp an earlier peak
       // or reset time onto a notification received during the actual read.
       this.buckets.clear();
       this.reading = true;
     }
     const result = super.ingest(data, now, full, updates);
-    if (full && result.health !== 'unknown' && !this.denied.size) return result;
+    if (full && result.health !== 'unknown' && !this.denied.size && !this.critical.size) return result;
 
     // Validate each message on its own. An invalid overlap can hide a valid
     // window in either direction, including one in the reply itself.
@@ -57,10 +57,10 @@ class ProfileMonitor extends LimitMonitor {
       } else if (prior && w.remaining >= prior.remaining) continue;
       if (w.severity === 'handoff') this.critical.set(w.key, w);
     }
-    return full ? this.withEvidence(result, now, true) : result;
+    return full ? this.withEvidence(result, now, measured) : result;
   }
 
-  withEvidence(result, now, full = false) {
+  withEvidence(result, now, measured) {
     if (this.denied.size) {
       result.blocked = true;
       if (result.health === 'fresh') result.health = 'blocked';
@@ -69,7 +69,7 @@ class ProfileMonitor extends LimitMonitor {
     // Only a completed read can resolve a conflicting initial observation.
     for (const w of this.critical.values()) {
       const index = result.windows.findIndex(current => current.key === w.key);
-      if ((full && index >= 0) || !this.expected[w.key]) continue;
+      if ((measured?.has(w.key) && index >= 0) || !this.expected[w.key]) continue;
       if (w.resetsAt != null && w.resetsAt * 1000 <= now) continue;
       if (now < w.at || now - w.at > this.config.staleSeconds * 1000) continue;
       if (index < 0) result.windows.push(w);
