@@ -12,9 +12,6 @@ export async function pickTask(folder, { exit = 'back', onEmpty } = {}) {
     onEmpty?.();
     return;
   }
-  if (runs.some(run => run.status === 'unreadable')) {
-    console.log(highlight('An unreadable save may be newer than the tasks shown.', 'yellow'));
-  }
   const selected = await chooseTask(runs, exit);
   if (!selected) return;
   // Recheck the selected folder and reload the record after the user chose it.
@@ -22,7 +19,10 @@ export async function pickTask(folder, { exit = 'back', onEmpty } = {}) {
 }
 
 async function chooseTask(runs, exit) {
-  const pageSize = Math.max(3, Math.min(8, Math.floor(((stdout.rows || 24) - 6) / 2)));
+  const damaged = runs.some(run => run.status === 'unreadable');
+  // Leave room for the wrapped range, navigation keys and warning on small screens.
+  const reserved = ((stdout.columns || 80) <= 40 ? 8 : 6) + (damaged ? 2 : 0);
+  const pageSize = Math.max(2, Math.min(8, Math.floor(((stdout.rows || 24) - reserved) / 2)));
   let first = 0;
   while (true) {
     const width = (stdout.columns || 80) - 1;
@@ -43,6 +43,7 @@ async function chooseTask(runs, exit) {
       const info = [detail, id].filter(Boolean).join(compact ? ' · ' : '   ·   ');
       if (info) console.log('   ' + (info.length + 3 <= width ? info : shortGoal({ goal: detail }, width - 3)));
     }
+    if (damaged) console.log(highlight('An unreadable save may be newer.', 'yellow'));
     const next = end < runs.length ? 'n = next, ' : '';
     const previous = first ? 'p = previous, ' : '';
     const options = `${next}${previous}0 = ${exit}`;

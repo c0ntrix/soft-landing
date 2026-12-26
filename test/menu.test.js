@@ -323,6 +323,30 @@ test('status --pick shows one offline review by number, even with no working age
   assert.doesNotMatch(stdout, /Resume this task|Sign in|Private|Do not print|sha256/);
 });
 
+test('a narrow picker keeps the damaged-save warning visible on every page', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft landing compact '));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const cwd = realpathSync.native(root);
+  for (let i = 1; i <= 7; i++) {
+    const store = new RunStore(cwd, 'notes-' + i);
+    store.save({ cwd, status: 'paused', goal: 'Draft ' + i, updatedAt: '2024-06-0' + i });
+    if (i === 7) writeFileSync(join(store.dir, 'state.json'), '{');
+  }
+  const prompt = 'Task number: ';
+  const { stdout, stderr } = await offlineMenu(root, cwd, [[prompt, 'n'], [prompt, 'n'], [prompt, '0']], {
+    columns: 32, rows: 16, entry: join(menu, '..', 'cli.js'), args: ['status', '--pick'],
+  });
+  assert.equal(stderr, '');
+  const pages = stdout.split(prompt).slice(0, -1);
+  assert.equal(pages.length, 3);
+  for (const page of pages) {
+    const lines = (page.trimStart() + prompt).split('\n');
+    const rows = lines.reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 31)), 0);
+    assert.ok(rows <= 16, page);
+    assert.match(page, /unreadable save may be newer/i);
+  }
+});
+
 test('status --pick refuses to read a replacement folder after a selection', async t => {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing selection ')));
   t.after(() => rmSync(root, { force: true, recursive: true }));

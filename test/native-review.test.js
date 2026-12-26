@@ -175,7 +175,7 @@ test('a damaged save is flagged before picking an older entry on the first page'
   writeFileSync(join(recent.dir, 'state.json'), '{"goal":"private');
   const first = launch(['status', '--pick'], '0\n');
   assert.equal(first.status, 0, first.stderr);
-  assert.match(first.stdout, /unreadable save may be newer[\s\S]*1–8 of 9/i);
+  assert.match(first.stdout, /1–8 of 9[\s\S]*unreadable save may be newer[\s\S]*Task number/i);
   assert.doesNotMatch(first.stdout, /private|Save ID:|Next +/);
 });
 
