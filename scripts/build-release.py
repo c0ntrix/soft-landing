@@ -5,6 +5,7 @@ Maintainer tool only; end users need neither Python nor a system Node install.
 import argparse
 from functools import lru_cache
 import hashlib
+from http.client import IncompleteRead
 import io
 import json
 from pathlib import Path
@@ -12,6 +13,8 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -59,13 +62,27 @@ def normalize_text(folder):
 def download(path, expected):
     cache = ROOT / 'artifacts' / 'downloads' / path.replace('/', '_')
     cache.parent.mkdir(parents=True, exist_ok=True)
-    if cache.exists() and digest(cache.read_bytes()) == expected:
-        return cache.read_bytes()
-    with urllib.request.urlopen(f'https://nodejs.org/dist/{NODE}/{path}', timeout=120) as response:
-        data = response.read()
+    if cache.exists():
+        data = cache.read_bytes()
+        if digest(data) == expected:
+            return data
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(f'https://nodejs.org/dist/{NODE}/{path}', timeout=90) as response:
+                data = response.read()
+            break
+        except (urllib.error.URLError, TimeoutError, ConnectionError, IncompleteRead) as error:
+            code = getattr(error, 'code', None)
+            if attempt == 2 or (code is not None and code not in (408, 429, 500, 502, 503, 504)):
+                raise
+            print(f'Node download interrupted. Retrying {path} (attempt {attempt + 2}/3).', flush=True)
+            time.sleep(2 ** (attempt + 1))
     if digest(data) != expected:
         raise ValueError(f'Node checksum mismatch: {path}')
-    cache.write_bytes(data)
+    with tempfile.TemporaryDirectory(dir=cache.parent) as tmp:
+        verified = Path(tmp) / 'verified'
+        verified.write_bytes(data)
+        verified.replace(cache)
     return data
 
 def add_runtime(target, platform):
