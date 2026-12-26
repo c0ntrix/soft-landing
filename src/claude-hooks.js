@@ -46,13 +46,18 @@ function reading(key, raw, now, progress = raw) {
 
 // Claude redraws the status line even without an API response. Never renew a
 // reading on a redraw or replenish a window from an out-of-order observation.
-function isNewer(old, next) {
-  if (!next) return false;
-  if (!old) return true;
-  if (next.resets_at !== old.resets_at) return next.resets_at > old.resets_at;
-  if (next.used_percentage !== old.used_percentage) return next.used_percentage > old.used_percentage;
-  if (next.requests !== undefined && old.requests !== undefined) return next.requests > old.requests;
-  return next.apiMs > old.apiMs;
+function mergeReading(old, next) {
+  if (!next) return old;
+  if (!old) return next;
+  if (next.resets_at !== old.resets_at) return next.resets_at > old.resets_at ? next : old;
+  if (next.used_percentage !== old.used_percentage) return next.used_percentage > old.used_percentage ? next : old;
+  const advanced = next.requests !== undefined && old.requests !== undefined
+    ? next.requests > old.requests : next.apiMs > old.apiMs;
+  if (advanced) return next;
+  // A counter can first appear on a redraw. Save that baseline without
+  // changing the observation time. Only a later increase confirms freshness.
+  const requests = old.requests ?? next.requests, apiMs = old.apiMs ?? next.apiMs;
+  return requests === old.requests && apiMs === old.apiMs ? old : { ...old, requests, apiMs };
 }
 
 // A concurrent status process may have merged and removed a listed snapshot.
@@ -83,12 +88,11 @@ function observe(dir, policy, config, status, timestamp) {
     const prior = previous.map(record => ({ value: reading(key, record.windows?.[key], now), episode: record.episode }))
       .filter(item => item.value).sort((a, b) => a.value.at - b.value.at);
     let old;
-    for (const { value: candidate } of prior) if (isNewer(old, candidate)) old = candidate;
+    for (const { value: candidate } of prior) old = mergeReading(old, candidate);
     const reported = reading(key, status?.rate_limits?.[key], now, progress);
-    const fresh = isNewer(old, reported);
-    const value = fresh ? reported : old;
+    const value = mergeReading(old, reported);
     if (!value) continue;
-    if (fresh) updated = true;
+    if (value !== old) updated = true;
     // Keep stale readings only to recognize later redraws, never to block.
     windows[key] = value;
     if (now - value.at >= config.staleSeconds * 1000) { stale = true; continue; }
@@ -98,12 +102,10 @@ function observe(dir, policy, config, status, timestamp) {
       if (episode === undefined || names.includes(`warned-${id}`)) episode = id;
     }
     if (!limiting || value.used_percentage > limiting.used) {
-      limiting = { key, used: value.used_percentage, cached: !fresh };
+      limiting = { key, used: value.used_percentage, cached: value !== reported };
     }
   }
-  if (!limiting) return { stale };
-  const warning = limiting.used + config.warningRemaining >= 100;
-  const pause = limiting.used + config.handoffRemaining >= 100;
+  const warning = limiting && limiting.used + config.warningRemaining >= 100;
   episode ??= now;
   if (updated) {
     // Publish before retiring only the snapshots we merged. Overlapping writers
@@ -116,6 +118,8 @@ function observe(dir, policy, config, status, timestamp) {
       return observe(dir, policy, config, null, timestamp);
     }
   }
+  if (!limiting) return { stale };
+  const pause = limiting.used + config.handoffRemaining >= 100;
   const detail = `${labels[limiting.key]} ${percentage(100 - limiting.used)} left`;
   return { detail, pause, warning, episode, stale, cached: limiting.cached };
 }

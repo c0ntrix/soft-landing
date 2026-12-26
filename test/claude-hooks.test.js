@@ -195,6 +195,26 @@ test('a redraw cannot keep an unchanged window fresh or revive it after expiry',
   assert.equal(hook('UserPromptSubmit').decision, 'block');
 });
 
+test('late counters establish a baseline without extending an old reading until they advance', t => {
+  for (const vitals of [
+    n => ({ prompt_cache: { requests: n } }),
+    n => ({ cost: { total_api_duration_ms: n * 1000 } }),
+  ]) {
+    for (const delay of [60, 190]) {
+      const { status, hook, advance } = fixture(t);
+      const low = { five_hour: meter(94) };
+      status(low);
+      advance(delay);
+      status(low, vitals(3));
+      advance(200 - delay);
+      assert.match(status(low, vitals(3)), /stale.*no automatic pause/);
+      assert.deepEqual(hook('UserPromptSubmit'), {});
+      assert.match(status(low, vitals(4)), /pause.*5h 6% left/);
+      assert.equal(hook('UserPromptSubmit').decision, 'block');
+    }
+  }
+});
+
 test('a new API response can confirm unchanged usage without prompt-cache telemetry, until reset', t => {
   const { status, hook, advance } = fixture(t);
   const usage = { five_hour: meter(90, epoch + 240) };
