@@ -5,13 +5,12 @@
 
 **Soft Landing watches your quota in Codex and Claude Code.** As you
 run low, it asks your agent to save progress and pause. After the reset,
-you can pick up in the same chat. Your agent can check what already
-ran before it repeats a command.
+your agent can check what ran and continue in the same chat.
 
 ## Install
 
-Paste this into Codex or Claude Code. To choose individual chats,
-replace `for all my chats` with `only when I ask`.
+Paste this into Codex or Claude Code. For selected chats, change
+`for all my chats` to `only when I ask`.
 
 ```text
 Install Soft Landing for all my chats using
@@ -24,9 +23,9 @@ https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
 - **Claude Code** · Run `/soft-landing-quota` after a response to
   see whether Claude reports usage.
 
-For all chats, work as usual. With [Only when I ask](docs/AGENT-SETUP.md#choose-which-chats-to-protect),
-start a chat with `Use Soft Landing.` You can also add it to your next
-prompt in a chat that’s already open.
+With **all chats** enabled, work as usual. For [selected chats](docs/AGENT-SETUP.md#choose-which-chats-to-protect),
+begin your first prompt with `Use Soft Landing.` This also works
+mid-conversation.
 
 > Use Soft Landing. Fix the login timeout and run the tests.
 
@@ -34,16 +33,16 @@ prompt in a chat that’s already open.
 
 ## When should it pause?
 
-**You choose both thresholds.** The defaults are based on quota left.
+**You can change both defaults.**
 
-| Remaining | What happens |
+| Quota left | What Soft Landing does |
 | --- | --- |
-| **20%** | Soft Landing asks your agent to save progress at a safe point. |
-| **10%** | Soft Landing holds new prompts. It asks Codex to wrap up. Claude Code stops after a batch of tools. |
+| **20%** | Asks your agent to save progress at a safe point. |
+| **10%** | Holds new prompts. Asks Codex to wrap up or stops Claude Code after a tool batch. |
 
-Want more room? Set [Codex](docs/AGENT-SETUP.md#codex-plugin) or
+For more room, set [Codex](docs/AGENT-SETUP.md#codex-plugin) or
 [Claude Code](docs/AGENT-SETUP.md#claude-code-plugin) to `30/15`.
-Choose any two percentages from 0 to 100, higher one first.
+Choose two percentages from 0 to 100, higher one first.
 
 Both plugins are in beta. Codex checks the default ChatGPT profile.
 Claude Code uses the last limits it reported. Missing data or a sudden

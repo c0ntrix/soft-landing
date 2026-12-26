@@ -134,17 +134,17 @@ copy. With a local Git mirror, `codex plugin marketplace upgrade` updated
 the installed plugin from the first 0.4 beta to the second in Codex CLI
 0.178.0 and 0.180.0.
 
-The [0.4.0-beta.1 release workflow](https://github.com/c0ntrix/soft-landing/actions/runs/51978069474)
+The [0.4.0-beta.2 release workflow](https://github.com/c0ntrix/soft-landing/actions/runs/51981445239)
 passed the offline suite and [installer checks](PACKAGE-CHECK.md) on all
 three platforms.
 
 | Platform | Passed | Skipped | Failed |
 | --- | ---: | ---: | ---: |
-| Apple silicon Mac | 532 | 4 | 0 |
-| Intel Mac | 532 | 4 | 0 |
-| Windows x64 | 511 | 24 | 0 |
+| Apple silicon Mac | 540 | 4 | 0 |
+| Intel Mac | 540 | 4 | 0 |
+| Windows x64 | 518 | 25 | 0 |
 
-We downloaded the [five public ZIPs](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.1)
+We downloaded the [five public ZIPs](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.2)
 and verified the checksums and GitHub build attestations against the tag.
 On Apple silicon we rebuilt all five from the published source ZIP with
 the pinned runtime archives and network access disabled. The ZIPs and
