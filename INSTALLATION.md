@@ -1,131 +1,122 @@
 # Install Soft Landing
 
-## Supported clients
+You can try the menu offline. To run real tasks, you need
+[Codex](https://learn.chatgpt.com/docs/codex/cli) signed in with ChatGPT.
+Soft Landing includes Node.js and runs under your user account.
 
-**Currently Codex only. Support for more coding agents is coming soon.**
+## 1. Download your ZIP
 
-| Client | Current support |
+Open [Releases](https://github.com/c0ntrix/soft-landing/releases) and expand
+**Assets** on the newest beta. Choose the filename ending in your platform.
+
+| Computer | ZIP ending |
 | --- | --- |
-| Codex on Windows or Mac | Skill, desktop menu, quota monitoring, checkpoints and manual resume. Install below. |
-| Claude Code | Not supported in this beta. Proposed next integration. |
-| Cursor, Gemini CLI and other coding agents | Not supported in this beta. |
-
-Soft Landing has a client-neutral name because the same need exists across coding
-tools. Its current controller uses Codex-specific usage and task APIs. Installing
-the skill in a different client does not monitor that client's quota or manage its tasks.
-
-The proposed expansion has two parts: a portable checkpoint/handoff skill, and
-client integrations for reported usage, warning delivery and resume. The portable
-part alone would provide agent-written handoffs, not automatic usage monitoring.
-Claude Code is the proposed next integration; no release date is promised.
-Each supported client will get its own install, verify, update and uninstall
-instructions after its behavior is tested. Share your client and workflow in
-[an issue](https://github.com/c0ntrix/soft-landing/issues) to help prioritize support.
-
-## 1. Get the right download
-
-Open [Releases](https://github.com/c0ntrix/soft-landing/releases) and choose the latest
-beta. Download one ZIP, not GitHub's automatic "Source code" archive:
-
-| Computer | ZIP name ends with |
-| --- | --- |
-| Windows, Intel/AMD 64-bit | `windows-x64.zip` |
-| Mac with Apple M-series chip | `macos-arm64.zip` |
+| Mac with Apple silicon | `macos-arm64.zip` |
 | Mac with Intel processor | `macos-x64.zip` |
+| Windows with Intel or AMD, 64-bit | `windows-x64.zip` |
 
-On Mac, Apple menu > About This Mac shows the chip. Windows ARM is not supported.
-The bundled Node 24 runtime requires macOS 13.5+; Codex may require a newer OS.
+On a Mac, check **Apple menu → About This Mac**. The
+[bundled runtime](https://github.com/nodejs/node/blob/v24.24.0/BUILDING.md#supported-platforms)
+requires macOS 13.5+ or Windows 10+. Codex may require a newer system.
+Windows ARM is unsupported. The source archives are for development.
 
-## 2. Install
+## 2. Install and try it
 
-First install [Codex](https://learn.chatgpt.com/docs/desktop-app) and sign in with ChatGPT.
+1. **Extract the entire ZIP into a new folder.** Double-click it on Mac or
+   choose **Extract All** on Windows. [Updating an existing install?](#update)
+2. Open **INSTALL.command** on Mac or **INSTALL.cmd** on Windows. The installer
+   checks the bundled runtime and skill files, then adds a **Soft Landing**
+   launcher to your desktop. It runs offline without administrator rights.
+3. Open **Soft Landing**. In the second beta, choose **6 · View a paused
+   example**. Look for an edited draft, a missing outline and an unconfirmed
+   review request. The example uses a temporary folder and no quota.
+4. Choose **1 · Check setup** when you're ready to connect. If needed, use
+   **5 · Sign in with ChatGPT**. Setup reads quota without a model call.
+   A working setup can still be waiting for quota.
 
-**Windows:** right-click the ZIP > Extract All. Open the extracted folder and
-double-click **INSTALL.cmd**. When finished, press a key to close the window.
+The installers are unsigned. Review [what they change](SECURITY.md) before
+running them. For a custom Codex profile, launch the installer from a shell
+with the intended absolute `CODEX_HOME` set. The launcher remembers this path.
 
-**Mac:** double-click the ZIP to extract it. Open the extracted folder and
-double-click **INSTALL.command**. When finished, press Enter to close Terminal.
+## 3. Start and return
 
-The installer scripts are unsigned. If your system blocks a download, inspect its
-source and use the normal per-file approval only if you trust it. Do not disable
-Gatekeeper or SmartScreen globally. On macOS, System Settings > Privacy & Security
-may offer "Open Anyway" after an attempted launch.
-
-If Finder reports missing execution permission, open Terminal, type
-`/bin/bash ` (including the space), drag **INSTALL.command** into Terminal, and press Enter.
-This runs the same visible installer.
-
-The installer checks the bundled runtime and verifies the skill files before
-moving them into place. If extraction is incomplete, start again in a fresh
-folder. If the desktop launcher cannot be created, the installer prints a
-command to open the menu and leaves existing files alone.
-
-Installation runs offline. Open **Soft Landing** on your desktop and choose
-**1  Check setup**. If prompted, choose **5  Sign in with ChatGPT**. Setup reads
-account and quota information without starting a model turn. Running a task also
-requires a working Codex sandbox.
-
-## 3. Start a task
-
-Open a new Codex task. Restart Codex if the skill does not appear.
+Choose **3 · Start a new task**. Paste your project's full path. Try a small
+task in a disposable project first.
 
 ```text
-Use $soft-landing to check my setup.
+Read the README and list the commands used to run tests.
+Do not edit any files.
 ```
 
-Then:
+Type a single `.` on its own line to finish, or `/cancel` to go back.
+Press Enter for the default [quota settings](docs/CLI.md#configuration).
+Check the project, settings and task, then type `y`. This starts a separate
+Codex task and uses your quota. Leave the window open. Press **Ctrl+C** once
+to request a checkpoint and pause.
 
-```text
-Use $soft-landing to start this task in my project: summarize the project and identify its test command.
-```
+To return, choose **4 · View or resume a saved task** and the same project.
+Select your task and check the recorded progress, changed files and uncertain
+actions. Press `q` for a live quota check, `y` to resume, or Enter to go back.
 
-Or open the desktop menu > **Start a new task**, paste your project folder's path,
-and describe the task. Finish with a single `.` on its own line. Paste the path to
-an optional configuration JSON file or press Enter for defaults. Review the
-project and task before typing `y`. See [Configuration](docs/CLI.md#configuration)
-for a weekday profile example. This starts a separate Codex task with quota
-monitoring. Keep its window/process open. Ctrl+C asks it to pause.
+You can also open a new Codex chat and ask
+`Use $soft-landing to review my saved tasks in this project.`
 
-To return later, use the skill or **View or resume a saved task** in the menu.
-Choose the task by its description. No run ID needs to be copied in the menu.
+## Update
 
-## Files, updates and removal
+1. Stop active tasks. Use the same Codex profile as before.
+2. Move the installed `soft-landing` folder **outside** the `skills` directory
+   as a backup. Move aside only the desktop launcher for this installation.
+3. Extract the new download into an empty folder and run its installer.
+   Check the version at the top of the menu. Choose **4** to review an old task
+   before discarding the backup.
+4. Keep tasks that use weekday settings on beta 2 or later. Beta 1 cannot
+   read those settings.
 
-- Installed skill: `~/.codex/skills/soft-landing`, under your user profile on Windows.
-  When you set `CODEX_HOME`, the installed launcher remembers that directory.
-  A conflicting path stops live operations. Open the original profile to resume.
-  A profile path cannot identify which account is signed in inside that profile.
-- Desktop launcher: `Soft Landing.lnk` on Windows; `Soft Landing.command` on Mac.
-- Project records: `<project>/.soft-landing/`. New runs add an ignore rule inside
-  that directory. Check for [already tracked files](SECURITY.md) before publishing.
-- No background service, administrator install, PATH change or separate sign-in.
-  The Windows launcher uses a process-local PowerShell execution-policy override.
-- After installation you may delete the extracted download folder.
+| What | Default location |
+| --- | --- |
+| Mac skill | `~/.codex/skills/soft-landing` |
+| Windows skill | `%USERPROFILE%\.codex\skills\soft-landing` |
+| Custom profile | `<CODEX_HOME>/skills/soft-landing` |
+| Desktop launcher | `Soft Landing.command` on Mac or `Soft Landing.lnk` on Windows |
+| Task records | `<project>/.soft-landing/` |
 
-**Update:** stop active tasks, move the installed `soft-landing` folder to a backup
-outside the `skills` directory, remove the old desktop launcher, and run the new
-installer. Project checkpoints stay in the project. Check a resumed task before
-removing the backup.
+Keep project records private. In older projects [check Git tracking](SECURITY.md)
+before staging files. The new ignore rule is added on first start or resume.
 
-**Uninstall:** stop active tasks, remove the installed skill folder and desktop
-launcher. Project records remain; delete them separately only if no longer needed.
-Codex and your account are unaffected.
+## Uninstall
+
+Stop active tasks and remove the installed skill folder and its launcher.
+This leaves Codex, your sign-in and project records intact. Delete a project's
+records separately only when you no longer need its checkpoints.
+
+## Troubleshooting
+
+- **No desktop launcher.** The installer leaves existing files alone and
+  prints a command to open the menu. Use it if a shortcut already exists.
+- **Mac blocks the installer.** Review the source and follow
+  [Apple's per-file guidance](https://support.apple.com/en-us/102445) only if
+  you trust the file. If extraction dropped execute permissions, type
+  `/bin/bash ` in Terminal, drag `INSTALL.command` after the space and press Enter.
+- **Codex missing.** Check [executable discovery](docs/CLI.md#codex-discovery).
+  Restart Codex if the new skill does not appear.
+- **Account or profile mismatch.** Return to the original ChatGPT account,
+  workspace and Codex profile. You can still review the task offline.
 
 ## For Codex performing installation
 
-Use the latest release asset matching OS and architecture. Do not install the
-source-only skill folder: release packaging adds the controller and runtime.
-Download the ZIP and its `.sha256` from this repository's release. Compare SHA256,
-extract into a fresh folder, and read the platform script (`install.ps1` or
-`install.sh`) and `soft-landing/install.cjs` if present. Run the installer
-within the user's installation request.
+Use this repository's [releases list](https://github.com/c0ntrix/soft-landing/releases)
+including prereleases. Match the OS and CPU. Download the platform ZIP and
+its `.zip.sha256` file from the same release. Compare SHA-256 before extraction.
+If either file is missing or the digest differs, stop and report the problem.
+Copying the source skill alone omits the controller and runtime.
 
-Windows: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <install.ps1>`.
-macOS: `/bin/bash <install.sh>`. These avoid the interactive closing prompt.
-Do not overwrite an existing installation automatically. Run the installed CLI's
-`doctor --json`; report setup readiness separately from available quota.
-Do not start a model task just to validate installation.
+Inspect the installer and `soft-landing/install.cjs` in the extracted folder.
+For an authorized install, run `/bin/bash ./install.sh` on Mac or
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`
+on Windows. These entry points skip the closing prompt. Preserve existing
+installations and unrelated shortcuts. Report the installed path and version.
 
-If a matching release is unavailable, report that rather than installing an incomplete
-skill folder. Maintainers can build with `python scripts/build-release.py --platform <target>`.
-For custom Codex paths, read [CLI setup](docs/CLI.md).
+For an offline install, use the [installed CLI](docs/CLI.md#installed-commands)
+with `--version`. For a live setup check, use `doctor --json` and distinguish
+`ok` from `canStart`. Leave sign-in to the user. Do not start a model turn
+to verify an installation.

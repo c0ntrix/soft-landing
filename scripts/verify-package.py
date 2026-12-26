@@ -144,6 +144,9 @@ def verify(target, codex_check=False):
         assert launcher.exists(), output
         if os.name == 'nt':
             # Read the saved shortcut and exercise its exact menu command with redirected input.
+            cli_command = [*powershell, '-Command', r"""$app = Join-Path $env:CODEX_HOME 'skills\soft-landing\app'
+            & "$app\runtime\node.exe" "$app\src\cli.js" --version
+            & "$app\runtime\node.exe" "$app\src\cli.js" status --json"""]
             start = app / 'Start-Soft-Landing.ps1'
             check = """[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
             $shell = New-Object -ComObject Shell.Application
@@ -165,6 +168,12 @@ def verify(target, codex_check=False):
         else:
             shortcut = [launcher]
             assert 'Usage:' in offline([app / 'soft-landing', '--help'])
+            cli_command = ['/bin/zsh', '-ef', '-c', '''app="$CODEX_HOME/skills/soft-landing/app"
+            "$app/soft-landing" --version
+            "$app/soft-landing" status --json''']
+        # Follow the installed commands in docs/CLI.md from an empty project.
+        assert offline(cli_command, cwd=project).splitlines() == [VERSION, '[]']
+        assert not (project / '.soft-landing').exists()
         # A desktop launch need not inherit the original terminal's CODEX_HOME.
         # Answer each prompt as it arrives, using the shortcut's real command.
         drive = r"""

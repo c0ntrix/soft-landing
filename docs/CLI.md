@@ -1,152 +1,169 @@
-# CLI guide
+# Command line
 
-Source use needs Node.js 22+ and Codex signed in with ChatGPT. No npm install.
+`status` works offline. `doctor` and `limits` contact Codex without starting
+a model turn. Only `start` and `resume` use a model.
+
+## Installed commands
+
+After [installation](../INSTALLATION.md), open a terminal in your project.
+The download includes Node.js. These examples use the default profile.
+For a custom profile, set `app` to the full path of its `skills/soft-landing/app` folder.
+
+**macOS**
 
 ```sh
-node src/cli.js doctor
+app="$HOME/.codex/skills/soft-landing/app"
+"$app/soft-landing" --version
+"$app/soft-landing" status --json
+"$app/soft-landing" --help
+```
+
+**Windows PowerShell**
+
+```powershell
+$app = Join-Path $HOME '.codex\skills\soft-landing\app'
+& "$app\runtime\node.exe" "$app\src\cli.js" --version
+& "$app\runtime\node.exe" "$app\src\cli.js" status --json
+& "$app\runtime\node.exe" "$app\src\cli.js" --help
+```
+
+## From a checkout
+
+Use Node.js 22+ in the repository root. No npm install is needed.
+Run `node src/menu.js` for the desktop menu. For the commands below,
+substitute your existing project folder and the run ID printed at start.
+With an installed copy, replace `node src/cli.js` with the command above.
+
+```sh
+node src/cli.js doctor --json
 node src/cli.js limits
-node src/cli.js limits --cwd "/path/to/project" --run RUN_ID
-node src/cli.js start --cwd "/path/to/project" --prompt "Your complete task"
+node src/cli.js start --cwd "/path/to/project" --prompt "Find the test command. Leave files unchanged."
+```
+
+Use `--prompt-file task.md` for a multiline task. File arguments are relative
+to the shell's working directory. `--cwd` selects the project and defaults to
+that same directory. Git is optional.
+
+**Pause** with Ctrl+C once. Keep the terminal open while Codex saves a
+checkpoint. A second Ctrl+C requests an interrupt. A pause can arrive too
+late for a new checkpoint.
+
+**Review** the saved task and its files before returning to work.
+
+```sh
 node src/cli.js status --cwd "/path/to/project"
 node src/cli.js status --cwd "/path/to/project" --run RUN_ID --summary
 node src/cli.js status --cwd "/path/to/project" --run RUN_ID --files
+```
+
+The summary separates reported progress and tests from unconfirmed actions.
+The file check compares up to 200 paths listed in the checkpoint. It hashes
+regular files up to 5 MiB. Check **changed**, **missing** and **unchecked**
+paths yourself. An unchanged file says nothing about files outside that list.
+
+**Resume** after checking live quota and any uncertain outcomes.
+
+```sh
+node src/cli.js limits --cwd "/path/to/project" --run RUN_ID
 node src/cli.js resume --cwd "/path/to/project" --run RUN_ID
 ```
 
-Use `--prompt-file task.md` for multiline instructions. The project must exist.
-Git is optional. The menu is `node src/menu.js`.
+`limits --run` uses the saved settings and the default provider. It leaves
+the saved task and thread untouched. Resume checks again, including the
+loaded thread's provider on [supported servers](INTEGRATION.md).
+A reset time on the clock alone cannot confirm a refill.
 
-Add instructions to a continuation with `resume --run RUN_ID --prompt "Keep the title."`
-or `--prompt-file`. If quota blocks the turn, the task keeps the text even if
-you remove the file. New instructions are appended in order. Review **Pending
-guidance** in the menu or `status --run RUN_ID --summary` before resuming.
-**Unconfirmed guidance** may already have reached Codex. Check the outcome
-before requesting the same action again.
+To change direction, add `--prompt "Keep the title."` or `--prompt-file FILE`
+to `resume`. Review the guidance in the summary or menu.
 
-Desktop menu option 4, **View or resume a saved task**, shows the checkpoint
-summary and file preview offline. Tasks with recent activity come first.
-Use `n` and `p` to page through longer lists. Press Enter to go back or type `q` at the
-resume prompt for one live quota check using the task's saved settings.
-This is the same as `limits --run RUN_ID` in the project. It leaves the run
-untouched and returns to the same resume prompt. This check uses Codex's default provider
-because the saved thread is offline. Resume checks again before starting a turn.
+| Label | What to check |
+| --- | --- |
+| Pending | A hold or rejection prevented delivery. The text is saved even if the file is removed. New instructions are appended in order. |
+| Unconfirmed | A start receipt was lost. Verify whether the instruction ran before repeating it. |
+| Earlier | A turn containing these instructions started. Check the actual outcome. |
 
-Option 2 and plain `limits` use defaults. To check a specific configuration
-file, use `limits --config FILE` separately from `--run`.
+Menu option **4** offers the same offline review, most recent activity first.
+Use `n` and `p` to change pages. After selecting a task, `q` checks live
+quota, `y` resumes and Enter goes back.
 
-For scripts, `status --json` returns an array, including `[]` for an empty
-project. It counts unconfirmed actions and warning deliveries. Use
-`status --run RUN_ID --json` for one object with the tool and warning records.
-Plain `status` prints a short list in a terminal and preserves the original
-per-task JSON output when redirected.
+## Scripts
 
-Use `status --run RUN_ID --summary` after a pause to read the saved run status,
-checkpoint progress, recorded tests, and unresolved actions. The summary runs
-offline and leaves the saved run untouched. Verify the workspace and any
-uncertain outcomes before following the checkpoint's next step.
+- `doctor --json` separates working setup (`ok`) from sufficient quota
+  (`canStart`). An unavailable sandbox may only surface on the first task.
+- `status --json` returns an array with counts of unconfirmed actions and
+  deliveries. An empty project returns `[]`. `status --run ID --json`
+  returns one object including tool and warning records.
+- Plain `status` prints a short list in a terminal and preserves the original
+  per-task JSON output when redirected. Use `--json` for one JSON document.
 
-Use `status --run RUN_ID --files` before resuming to compare files listed in the
-saved checkpoint with their stored fingerprints. The preview works offline and
-reports each listed file as unchanged, changed, missing, or unchecked. The check
-covers up to 200 listed paths and regular files up to 5 MB. It displays paths
-and results only.
+| Exit | Meaning |
+| --- | --- |
+| 0 | Command succeeded, including a confirmed pause or a working setup with low quota. |
+| 1 | Invalid input, setup or storage error, or a start held before a turn. Check the message and any saved run ID. |
+| 2 | Failed setup check, blocking quota check, or a turn that needs attention, failed or was interrupted. |
 
-The installed skill includes its runtime. Windows: run `<skill>/app/runtime/node.exe`
-with `<skill>/app/src/cli.js` and the command arguments. Mac:
-`<skill>/app/soft-landing` accepts the same arguments.
-
-## Codex discovery
-
-The tool checks PATH and standard desktop/CLI installation locations. For a custom
-installation set `CODEX_BIN` to the absolute executable path. Windows requires a
-native `codex.exe`, not a `codex.cmd` shim.
-
-```powershell
-$env:CODEX_BIN = 'C:\path\to\codex.exe'
-node src/cli.js doctor
-```
-
-```sh
-export CODEX_BIN="/path/to/codex"
-node src/cli.js doctor
-```
-
-Sign in through `codex login` or the menu. Agent tasks require ChatGPT sign-in;
-API-key authentication is rejected.
+A completed turn can still lack a recent checkpoint. Check the result
+against your goal before treating the work as done.
 
 ## Configuration
 
-Use `--config soft-landing.example.json`. Resume uses saved settings unless
-explicitly replaced. Unknown keys and invalid values fail.
+Pass `--config FILE` to `start` or `limits`. The desktop menu asks for the
+path when starting a task. Resume uses saved settings unless you explicitly
+replace them with `resume --config FILE`. Each file starts from the defaults.
+Unknown keys are rejected.
 
-| Key | Default | Meaning |
+| Setting | Default | Effect |
 | --- | --- | --- |
-| `warningRemaining` | 20 | Warn at or below this remaining percentage |
-| `handoffRemaining` | 10 | Request pause and block new turns |
-| `weekdayThresholds` | `null` | Optional local-day overrides for five-hour windows |
-| `mode` | `finish` | Finish if realistic; otherwise checkpoint and end |
-| `mode: "pause"` | optional | Pause and block new turns at the warning threshold |
-| `pollSeconds` | 60 | Extra quota read interval; minimum 10 |
-| `staleSeconds` | 180 | Maximum received-data age |
-| `graceSeconds` | 120 | Time before requesting interruption |
-| `limitIds` | `["*"]` | All reported pools/windows |
-| `sandbox` | `workspace-write` | Alternative: `read-only` |
-| `model`, `effort` | `null` | Inherit Codex settings |
+| `warningRemaining` | `20` | Ask for a checkpoint at or below this percentage. |
+| `handoffRemaining` | `10` | Request a pause and hold new turns. |
+| `mode` | `"finish"` | Allow a short finish after warning. Use `"pause"` to pause and hold new turns at the warning threshold. |
+| `weekdayThresholds` | `null` | Override the two thresholds for five-hour windows. |
+| `pollSeconds` | `60` | Supplement quota events with reads every 10 seconds or more. |
+| `staleSeconds` | `180` | Maximum age of a reading. At least twice the poll interval. |
+| `graceSeconds` | `120` | Wait 10–3600 seconds after asking for a pause before requesting an interrupt. |
+| `limitIds` | `["*"]` | Watch all reported pools, or specify an array of exact pool IDs. |
+| `sandbox` | `"workspace-write"` | Use `"read-only"` for review tasks. |
+| `model`, `effort` | `null` | Inherit Codex settings. Optional effort values are `low`, `medium`, `high` and `xhigh`. |
 
-To opt in from the desktop menu, choose **Start a new task** and paste the full
-path to your configuration JSON file when prompted. Press Enter at that prompt
-to use the defaults. From the CLI, pass the file to `start --config` or
-`limits --config`. Resume uses the profile saved for the run, including when
-resuming from the desktop menu. With a profile, `limits --config` shows the
-effective five-hour thresholds and the local weekday and time zone used to
-select them. The saved run summary, also shown in the menu, labels its most
-recent recorded quota evaluation as offline. Resume checks quota again.
-
-For example, save this configuration to a JSON file.
+For example, reserve more of Monday's five-hour allowance.
 
 ```json
 {
   "weekdayThresholds": {
     "timeZone": "Europe/Berlin",
     "days": {
-      "mon": { "warningRemaining": 30, "handoffRemaining": 15 },
-      "tue": { "warningRemaining": 25, "handoffRemaining": 12 }
+      "mon": { "warningRemaining": 30, "handoffRemaining": 15 }
     }
   }
 }
 ```
 
 Use a named IANA time zone and at least one of `mon`, `tue`, `wed`, `thu`,
-`fri`, `sat`, or `sun`. Each listed day needs both percentages with
-`0 <= handoffRemaining < warningRemaining <= 100`. The top-level thresholds
-apply on omitted days and to every window whose reported duration differs from
-300 minutes or is unknown, including the weekly window. Daylight saving follows
-the named zone. The controller applies the new day's thresholds at the next
-quota check or queued warning delivery, using the same measurement while it
-remains fresh. Account blocks still apply, and local midnight leaves the quota
-window and its server reset time in place.
+`fri`, `sat` or `sun`. Every pair must satisfy
+`0 <= handoffRemaining < warningRemaining <= 100`. The top-level values apply
+on other days, to weekly windows and to any duration other than 300 minutes.
+The local weekday changes at midnight in that zone. The next check or queued
+warning uses the new thresholds. Server reset times stay in effect.
 
-A clock reaching the reset time does not establish that quota renewed. Server data
-must confirm it. Missing known windows block new turns. Explicit pool IDs can be
-selected; the controller does not guess model-to-pool mappings.
+Check a file with `limits --config FILE` separately from `limits --run ID`.
+The most restrictive monitored window wins. A missing known window or an
+account block prevents a new turn.
 
-## State and recovery
+## Codex discovery
 
-Under `<project>/.soft-landing/runs/<run-id>/`:
+Use the desktop menu's **5 · Sign in with ChatGPT** or run `codex login`.
+API-key mode is unsupported. Soft Landing searches PATH and common desktop
+and CLI locations. Set `CODEX_BIN` to an absolute executable path if needed.
+On Windows use a native `codex.exe`. Run `doctor` from the same terminal.
 
-- `state.json`: atomically replaced controller state.
-- `checkpoint-*.json`: goal, progress, files, checks, open issues, uncertain outcomes,
-  next step, Git state and file hashes.
-- `events.jsonl`: durable tool/message journal.
+## After a crash
 
-Checkpoints do not back up file contents. Resume checks up to 200 mentioned files
-and hashes files up to 5 MB. Paths outside the project are rejected. Actual state
-must be checked before repeating actions with uncertain outcomes.
+Inspect `.soft-landing/runs/RUN_ID/` in the project. `state.json` holds
+controller state, `checkpoint-*.json` records progress, Git status and file
+fingerprints, and `events.jsonl` contains the journal. Keep these records
+[private](../SECURITY.md). You still need your working files.
 
-Ctrl+C requests a pause; a second Ctrl+C requests interruption. An expired grace
-period requests interruption too. Separately launched background processes may survive.
-
-After a crash, inspect the saved state and verify the controller/server stopped.
-Only then use `unlock --cwd <project>`. Do not resume the same run in concurrent
-clients. There is no universal exactly-once guarantee for external effects.
-
+Verify that the controller and its app-server stopped. Check separately
+launched processes and external effects. Only then use
+`unlock --cwd "/path/to/project"` to remove a stale lock. Read the summary
+before resuming. Never run two clients against the same task.
