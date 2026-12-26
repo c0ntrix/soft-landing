@@ -102,7 +102,7 @@ function showStatus(cwd, values) {
     ...(values.json && !state ? {
       unknownActions: run.tools && Object.values(run.tools).filter(tool => tool.status === 'outcome-unknown').length,
       unknownDeliveries: run.warnings?.filter(w => w.status === 'delivery-outcome-unknown').length,
-    } : { tools: run.tools, warnings: run.warnings }),
+    } : { tools: run.tools, warnings: run.warnings, priorGuidance: run.priorGuidance }),
   }));
   if (values.json) return console.log(JSON.stringify(state ? records[0] : records));
   if (!records.length) console.log('No Soft Landing tasks in this project yet.');

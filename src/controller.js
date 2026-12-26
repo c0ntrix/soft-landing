@@ -358,6 +358,11 @@ export class Controller extends EventEmitter {
     this.state.status = 'running';
     delete this.state.startPending;
     delete this.state.startAfterTurnId;
+    // Keep scope changes even if the new turn never reaches a checkpoint.
+    // A receipt confirms the start, not the outcome of an instruction.
+    if (this.state.unconfirmedResumePrompt) {
+      this.state.priorGuidance = withGuidance(this.state.priorGuidance, this.state.unconfirmedResumePrompt);
+    }
     delete this.state.unconfirmedResumePrompt;
     this.state.needsAttention = this.unsupportedRequest ?? null;
     const early = this.earlyEvents;

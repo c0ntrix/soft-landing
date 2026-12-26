@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
@@ -16,7 +17,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     const gate = params.threadId === threadId ? 'scoped' : 'initial';
     reply(quota(process.env.TEST_BLOCK === gate ? 95 : 5));
   } else if (method === 'thread/start' || method === 'thread/resume') {
-    turnId = method === 'thread/start' ? 'first' : 'retry';
+    turnId = method === 'thread/start' ? 'first' : randomUUID();
     reply({ thread: { id: threadId, status: { type: 'idle' }, turns: [] } });
   } else if (method === 'turn/start') {
     appendFileSync('turns.jsonl', JSON.stringify(params.input[0].text) + '\n');

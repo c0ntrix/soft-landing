@@ -94,6 +94,7 @@ test('a lost turn receipt carries guidance as unconfirmed evidence, never as a f
   assert.match(prompt, /Respect its restrictions/);
   assert.doesNotMatch(prompt, /User continuation: Record the review/);
   assert.equal(state().unconfirmedResumePrompt, undefined);
+  assert.equal(state().priorGuidance, guidance);
 });
 
 test('after a hard kill, resume reports an unfinished command found only in the interrupted turn history', posix, async t => {

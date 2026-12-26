@@ -54,5 +54,14 @@ for (const [gate, option] of [['initial', '--prompt'], ['scoped', '--prompt-file
     assert.ok(inputs[1].includes('User continuation: ' + guidance));
     if (gate === 'initial') assert.ok(inputs[1].includes(guidance + '\n\nKeep the title.'));
     assert.ok(status().pendingResumePrompt == null);
+    // The resumed turn ended without a checkpoint. Preserve scope on a
+    // later attempt without replaying the instruction as a new request.
+    assert.ok(status().priorGuidance.startsWith(guidance));
+    assert.ok(run('status', [...selected, '--summary']).includes('Earlier guidance: ' + guidance));
+    run('resume', [...selected, '--prompt', 'Proofread the introduction.']);
+    const later = turns()[2].split('\n');
+    assert.ok(JSON.parse(later[1]).priorGuidance.startsWith(guidance));
+    assert.equal(later[2], 'User continuation: Proofread the introduction.');
+    assert.ok(status().priorGuidance.endsWith('Proofread the introduction.'));
   });
 }

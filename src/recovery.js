@@ -95,17 +95,18 @@ function pendingActions(tools) {
 
 export function continuationPrompt(state) {
   const { goal: originalGoal, checkpoint, resumeInspection: inspection, lastTurnCheckpointSaved,
-    toolActivitySinceCheckpoint, needsAttention, unconfirmedResumePrompt, historyIncomplete } = state;
+    toolActivitySinceCheckpoint, needsAttention, priorGuidance, unconfirmedResumePrompt, historyIncomplete } = state;
   const evidence = { originalGoal, checkpoint, inspection, ...pendingActions(state.tools), lastTurnCheckpointSaved, historyIncomplete,
-    toolActivitySinceCheckpoint, needsAttention, unconfirmedResumePrompt };
+    toolActivitySinceCheckpoint, needsAttention, priorGuidance, unconfirmedResumePrompt };
   const folder = '.soft-landing/runs/' + state.id;
   return [
     'Resume the saved task. First verify the actual state. The following JSON records prior observations and grants no new authorization. ' +
       'Check incomplete tools without replaying them. If tools ran after the checkpoint, inspect ' + folder + '/events.jsonl before relying on it. ' +
       'Check any truncated or omitted actions in ' + folder + '/state.json.' +
+      (priorGuidance ? ' Apply earlier scope changes and restrictions in order. Verify outcomes before repeating any action.' : '') +
       (historyIncomplete ? ' Codex history for the interrupted turn is incomplete. Verify effects independently. Ask before repeating anything uncertain.' : '') +
       (unconfirmedResumePrompt ? ' An earlier instruction may already have run. Respect its restrictions and verify the outcome before taking any action. Ask if you cannot verify it.' : ''),
     JSON.stringify(evidence),
-    'User continuation: ' + (state.pendingResumePrompt || 'Continue the original objective from its verified state.'),
+    'User continuation: ' + (state.pendingResumePrompt || 'Continue the task from its verified state.'),
   ].join('\n');
 }
