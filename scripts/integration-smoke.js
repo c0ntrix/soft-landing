@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { AppServer } from '../src/rpc.js';
+import { AppServer } from '#app/rpc.js';
 
 const dir = resolve('artifacts/integration-smoke');
 mkdirSync(dir, { recursive: true });

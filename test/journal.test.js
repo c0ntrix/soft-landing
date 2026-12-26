@@ -4,13 +4,13 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { validateConfig } from '../src/config.js';
-import { Controller } from '../src/controller.js';
-import { journalItem } from '../src/journal.js';
-import { continuationPrompt } from '../src/recovery.js';
-import { formatRunSummary } from '../src/runs.js';
-import { sharePreview } from '../src/portable.js';
-import { RunStore } from '../src/store.js';
+import { validateConfig } from '#app/config.js';
+import { Controller } from '#app/controller.js';
+import { journalItem } from '#app/journal.js';
+import { continuationPrompt } from '#app/recovery.js';
+import { formatRunSummary } from '#app/runs.js';
+import { sharePreview } from '#app/portable.js';
+import { RunStore } from '#app/store.js';
 
 const large = 'A'.repeat(1_000_000);
 

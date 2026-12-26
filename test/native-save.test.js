@@ -5,9 +5,9 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main } from '../src/cli.js';
-import { checkpointTools } from '../src/portable.js';
-import { acquireLock } from '../src/store.js';
+import { main } from '#app/cli.js';
+import { checkpointTools } from '#app/portable.js';
+import { acquireLock } from '#app/store.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 const notes = { goal: 'Private draft 🪂', nextStep: 'Check the private review.' };

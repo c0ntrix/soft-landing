@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { parseAgentMessage } from '../src/checkpoints.js';
-import { agentText, liveQuota, plain, quotaNotice, shortGoal, statusRow, taskPreview, taskResult } from '../src/terminal.js';
+import { parseAgentMessage } from '#app/checkpoints.js';
+import { agentText, liveQuota, plain, quotaNotice, shortGoal, statusRow, taskPreview, taskResult } from '#app/terminal.js';
 
 test('only trusted menu labels get color and plain terminals keep the same text', () => {
-  const moduleUrl = new URL('../src/terminal.js', import.meta.url);
+  const moduleUrl = new URL(import.meta.resolve('#app/terminal.js'));
   const preview = (settings, tty = true) => {
     const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
       import { taskPreview } from ${JSON.stringify(moduleUrl.href)};

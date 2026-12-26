@@ -153,14 +153,13 @@ def build(platform, out):
         stage = Path(temp) / name
         stage.mkdir()
         copy_source('packaging/soft-landing', stage / 'soft-landing')
+        copy_source('skills/soft-landing', stage / 'soft-landing/skills/soft-landing')
         # OPEN must never dispatch to an older installer left in the folder.
         verifier = 'open.ps1' if platform == 'windows-x64' else 'open.sh'
         for file in (verifier, 'open.cjs', 'install.cjs'):
             copy_source('packaging/' + file, stage / 'soft-landing' / file)
         app = stage / 'soft-landing/skills/soft-landing/app'
-        app.mkdir()
-        copy_source('src', app / 'src')
-        for file in ('package.json', 'soft-landing.example.json', 'LICENSE'):
+        for file in ('soft-landing.example.json', 'LICENSE'):
             copy_source(file, app / file)
         add_runtime(app / 'runtime', platform)
         # Only the extracted app can use the current profile without an installation pin.
@@ -196,7 +195,7 @@ def source(out):
     with tempfile.TemporaryDirectory(prefix='landing-source-') as temp:
         stage = Path(temp) / f'soft-landing-{VERSION}-source'
         stage.mkdir()
-        for name in ('src', 'test', 'scripts', 'docs', 'packaging', '.github', 'AGENTS.md', 'README.md', 'INSTALLATION.md', 'LICENSE', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'package.json', 'soft-landing.ps1', 'soft-landing.example.json', 'task.example.md', '.gitignore', '.gitattributes'):
+        for name in ('src', 'skills', 'test', 'scripts', 'docs', 'packaging', '.github', 'AGENTS.md', 'README.md', 'INSTALLATION.md', 'LICENSE', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'package.json', 'soft-landing.ps1', 'soft-landing.example.json', 'task.example.md', '.gitignore', '.gitattributes'):
             copy_source(name, stage / name)
         names = sorted(p.relative_to(stage).as_posix() for p in stage.rglob('*') if p.is_file())
         (stage / SOURCE_LIST).write_bytes((json.dumps(names, indent=2) + '\n').encode())
@@ -209,8 +208,9 @@ if __name__ == '__main__':
     args = parser.parse_args()
     source_files()
     plugin = json.loads(local_file('packaging/soft-landing/.codex-plugin/plugin.json').read_text(encoding='utf-8'))
-    if plugin['version'] != VERSION:
-        parser.error('Plugin version must match package.json before building a release.')
+    skill = json.loads(local_file('skills/soft-landing/app/package.json').read_text(encoding='utf-8'))
+    if plugin['version'] != VERSION or skill['version'] != VERSION:
+        parser.error('Skill and plugin versions must match package.json before building a release.')
     out = ROOT / 'dist'
     out.mkdir(exist_ok=True)
     for platform in PINS if args.platform == 'all' else ([] if args.platform == 'source' else [args.platform]):

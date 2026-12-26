@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { beginTurn, confirmTurn, continuationPrompt, observeTool, queueGuidance, readLegacyState, recoverActions } from '../src/recovery.js';
-import { formatRunSummary } from '../src/runs.js';
-import { taskPreview } from '../src/terminal.js';
+import { beginTurn, confirmTurn, continuationPrompt, observeTool, queueGuidance, readLegacyState, recoverActions } from '#app/recovery.js';
+import { formatRunSummary } from '#app/runs.js';
+import { taskPreview } from '#app/terminal.js';
 
 test('a rejected start restores the exact retry boundary and all earlier uncertainty', () => {
   const state = { lastTurnId: 'old', startPending: true, startAfterTurnId: 'old',

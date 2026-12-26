@@ -1,9 +1,11 @@
 {
   "name": "soft-landing",
-  "version": "0.3.0-beta.2",
+  "version": "0.4.0-beta.1",
   "description": "Save and review coding tasks before a usage limit interrupts them",
   "type": "module",
   "private": true,
+  "imports": { "#app/*": "./skills/soft-landing/app/src/*" },
+  "files": ["src", "skills/soft-landing"],
   "engines": { "node": ">=22" },
   "bin": { "soft-landing": "src/cli.js" },
   "scripts": { "test": "node --test test/*.test.js", "probe": "node scripts/probe.js", "test:e2e": "node scripts/e2e.js", "start": "node src/cli.js" },

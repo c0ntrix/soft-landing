@@ -9,9 +9,9 @@ import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { finished } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { claudeEvent } from '../src/claude-hooks.js';
+import { claudeEvent } from '#app/claude-hooks.js';
 
-const script = fileURLToPath(new URL('../src/claude-hooks.js', import.meta.url));
+const script = fileURLToPath(import.meta.resolve('#app/claude-hooks.js'));
 const epoch = 1800000000;
 const meter = (used_percentage, resets_at = epoch + 3600) => ({ used_percentage, resets_at });
 

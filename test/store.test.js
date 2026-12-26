@@ -5,8 +5,8 @@ import childProcess, { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RunStore, acquireLock, unlock, atomicJson, snapshot, compareCheckpointFiles, savePortable } from '../src/store.js';
-import { listRuns } from '../src/runs.js';
+import { RunStore, acquireLock, unlock, atomicJson, snapshot, compareCheckpointFiles, savePortable } from '#app/store.js';
+import { listRuns } from '#app/runs.js';
 
 export const cp = { goal: 'test', completed: ['one'], files: ['file.txt'], tests: ['verified'], open: ['two'], uncertain: [], nextStep: 'two' };
 function workspace(t) {
@@ -190,7 +190,7 @@ test('an interrupted ignore file copy blocks new runs until the private rules ar
   const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
     import fs from 'node:fs';
     import { syncBuiltinESMExports } from 'node:module';
-    import { acquireLock } from ${JSON.stringify(new URL('../src/store.js', import.meta.url).href)};
+    import { acquireLock } from ${JSON.stringify(import.meta.resolve('#app/store.js'))};
     fs.linkSync = () => { throw Object.assign(new Error('No hard links'), { code: 'ENOTSUP' }); };
     const copy = fs.copyFileSync;
     fs.copyFileSync = (source, target, flags) => {
@@ -220,7 +220,7 @@ test('a process exit during lock update leaves a complete owner record for manua
   const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
     import fs from 'node:fs';
     import { syncBuiltinESMExports } from 'node:module';
-    import { acquireLock } from ${JSON.stringify(new URL('../src/store.js', import.meta.url).href)};
+    import { acquireLock } from ${JSON.stringify(import.meta.resolve('#app/store.js'))};
     const lock = acquireLock(process.cwd());
     fs.writeFileSync = target => {
       if (typeof target === 'number') fs.writeSync(target, '{"pid":');

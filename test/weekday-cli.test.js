@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readdirSync, realpathSync, readFileSync, rmSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RunStore } from '../src/store.js';
+import { RunStore } from '#app/store.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 

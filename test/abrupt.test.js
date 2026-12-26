@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { alive } from '../src/store.js';
+import { alive } from '#app/store.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 const fixture = new URL('./fixtures/abrupt-server.js', import.meta.url);

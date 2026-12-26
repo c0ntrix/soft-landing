@@ -5,9 +5,9 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RunStore } from '../src/store.js';
-import { validateConfig } from '../src/config.js';
-import { LimitMonitor } from '../src/limits.js';
+import { RunStore } from '#app/store.js';
+import { validateConfig } from '#app/config.js';
+import { LimitMonitor } from '#app/limits.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 

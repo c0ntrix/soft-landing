@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { checkpointTools, sharePreview } from '../src/portable.js';
-import { RunStore } from '../src/store.js';
+import { checkpointTools, sharePreview } from '#app/portable.js';
+import { RunStore } from '#app/store.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 const notes = { goal: 'Private draft', nextStep: 'Check the review.', files: ['draft.md'] };

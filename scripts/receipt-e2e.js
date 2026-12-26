@@ -6,10 +6,10 @@ import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, rea
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { validateConfig } from '../src/config.js';
-import { Controller } from '../src/controller.js';
-import { AppServer } from '../src/rpc.js';
-import { RunStore, acquireLock, atomicJson } from '../src/store.js';
+import { validateConfig } from '#app/config.js';
+import { Controller } from '#app/controller.js';
+import { AppServer } from '#app/rpc.js';
+import { RunStore, acquireLock, atomicJson } from '#app/store.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 const command = 'node issue.cjs';

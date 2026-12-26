@@ -7,11 +7,11 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Controller } from '../src/controller.js';
-import { validateConfig } from '../src/config.js';
-import { sharePreview } from '../src/portable.js';
-import { RunStore } from '../src/store.js';
-import { taskPreview } from '../src/terminal.js';
+import { Controller } from '#app/controller.js';
+import { validateConfig } from '#app/config.js';
+import { sharePreview } from '#app/portable.js';
+import { RunStore } from '#app/store.js';
+import { taskPreview } from '#app/terminal.js';
 
 // Each later reset timestamp signals a new quota period to the monitor.
 const defaultReset = Math.floor(Date.now() / 1000) + 10000;

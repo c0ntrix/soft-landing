@@ -1,7 +1,0 @@
-interface:
-  display_name: "Soft Landing"
-  short_description: "Pause and resume Codex tasks as quota runs low"
-  icon_small: "./assets/mark.svg"
-  icon_large: "./assets/mark.png"
-  brand_color: "#126B60"
-  default_prompt: "Use $soft-landing to check my setup and quota."

@@ -45,7 +45,7 @@ def verify_source_rebuild(base):
     with zipfile.ZipFile(archive) as zipped:
         zipped.extractall(base)
     tree = base / archive.stem
-    for name in ('docs/private-notes.md', 'src/local.js', 'packaging/soft-landing/notes.txt'):
+    for name in ('docs/private-notes.md', 'skills/soft-landing/app/src/local.js', 'packaging/soft-landing/notes.txt'):
         (tree / name).write_text('local only')
     for name in ('packaging/OPEN.cmd', 'packaging/INSTALL.cmd', 'packaging/open.ps1', 'packaging/install.ps1'):
         script = tree / name

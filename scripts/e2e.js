@@ -4,9 +4,9 @@ import { createHash } from 'node:crypto';
 import { lstatSync, mkdtempSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { Controller } from '../src/controller.js';
-import { RunStore, acquireLock, atomicJson } from '../src/store.js';
-import { validateConfig } from '../src/config.js';
+import { Controller } from '#app/controller.js';
+import { RunStore, acquireLock, atomicJson } from '#app/store.js';
+import { validateConfig } from '#app/config.js';
 
 mkdirSync('artifacts', { recursive: true, mode: 0o700 });
 assert.ok(lstatSync('artifacts').isDirectory(), 'Expected a local artifacts directory');

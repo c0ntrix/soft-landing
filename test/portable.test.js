@@ -5,9 +5,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkpointTools, sharePreview } from '../src/portable.js';
-import { taskPreview } from '../src/terminal.js';
-import { acquireLock, RunStore } from '../src/store.js';
+import { checkpointTools, sharePreview } from '#app/portable.js';
+import { taskPreview } from '#app/terminal.js';
+import { acquireLock, RunStore } from '#app/store.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 const notes = {
@@ -91,7 +91,7 @@ test('an interrupted portable save exposes either a complete record or none and 
       import fs from 'node:fs';
       import { basename } from 'node:path';
       import { syncBuiltinESMExports } from 'node:module';
-      import { checkpointTools } from ${JSON.stringify(new URL('../src/portable.js', import.meta.url).href)};
+      import { checkpointTools } from ${JSON.stringify(import.meta.resolve('#app/portable.js'))};
       const rename = fs.renameSync;
       fs.renameSync = (from, to) => {
         if (!basename(to).startsWith('portable-')) return rename(from, to);

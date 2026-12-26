@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { main } from '../src/cli.js';
-import { assertSameHome, mismatchedSetting } from '../src/profile.js';
-import { RunStore } from '../src/store.js';
+import { main } from '#app/cli.js';
+import { assertSameHome, mismatchedSetting } from '#app/profile.js';
+import { RunStore } from '#app/store.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 

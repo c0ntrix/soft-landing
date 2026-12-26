@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough, Readable } from 'node:stream';
-import { version } from '../src/environment.js';
-import { serveMcp } from '../src/mcp.js';
+import { version } from '#app/environment.js';
+import { serveMcp } from '#app/mcp.js';
 
 const tools = [{ name: 'checkpoint', description: 'Save progress', inputSchema: { type: 'object' },
   annotations: { readOnlyHint: false } }];

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { mockTimers } from './mock-timers.js';
 import assert from 'node:assert/strict';
-import { AppServer } from '../src/rpc.js';
+import { AppServer } from '#app/rpc.js';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 const fixture = fileURLToPath(new URL('./fixtures/rpc-server.js', import.meta.url));
@@ -87,7 +87,7 @@ test('a POSIX terminal interrupt leaves the app-server available for orderly pau
   // The client is the leader of a disposable process group. Only this
   // group receives SIGINT, exactly as if Ctrl+C was pressed in its terminal.
   const client = `
-    import { AppServer } from ${JSON.stringify(new URL('../src/rpc.js', import.meta.url).href)};
+    import { AppServer } from ${JSON.stringify(import.meta.resolve('#app/rpc.js'))};
     import { once } from 'node:events';
     const rpc = new AppServer({ executable: process.execPath, args: [${JSON.stringify(fixture)}] });
     try {

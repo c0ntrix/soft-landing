@@ -1,7 +1,8 @@
 # Working with Soft Landing
 
-For installation requests, follow INSTALLATION.md and use a complete platform
-release. Copying the source skill directory alone omits its controller/runtime.
+For installation requests, follow INSTALLATION.md. The entire
+`skills/soft-landing` directory works with Node.js 22+. Platform ZIPs include
+their own runtime. Keep `app/` with the skill in both cases.
 
 For code changes, run `node --test test/*.test.js`. For installer or packaging
 changes, build the native release and run `scripts/verify-package.py` on that

@@ -5,9 +5,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findClaude } from '../src/environment.js';
+import { findClaude } from '#app/environment.js';
 
-const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+const cli = fileURLToPath(import.meta.resolve('#app/cli.js'));
 const posix = { skip: process.platform === 'win32' };
 const fake = `#!/usr/bin/env node
 const { writeFileSync, readFileSync, statSync } = require('node:fs');

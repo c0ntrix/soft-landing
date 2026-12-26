@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { findCodex } from '../src/environment.js';
-import { doctor } from '../src/doctor.js';
-import { listRuns } from '../src/runs.js';
-import { RunStore } from '../src/store.js';
+import { findCodex } from '#app/environment.js';
+import { doctor } from '#app/doctor.js';
+import { listRuns } from '#app/runs.js';
+import { RunStore } from '#app/store.js';
 
 test('discovery finds a desktop executable without Node or Codex on PATH', () => {
   const root = mkdtempSync(join(tmpdir(), 'landing-discovery-'));

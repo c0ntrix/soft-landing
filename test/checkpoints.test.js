@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseAgentMessage } from '../src/checkpoints.js';
+import { parseAgentMessage } from '#app/checkpoints.js';
 
 const start = '<soft-landing-checkpoint>', end = '</soft-landing-checkpoint>';
 const block = value => start + JSON.stringify(value) + end;

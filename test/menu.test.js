@@ -6,13 +6,13 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RunStore } from '../src/store.js';
-import { listRuns } from '../src/runs.js';
+import { RunStore } from '#app/store.js';
+import { listRuns } from '#app/runs.js';
 
 // Package verification runs this suite with the installed runtime and menu.
 const menu = process.argv[2] === '--installed-app'
   ? realpathSync(join(process.argv[3], 'src', 'menu.js'))
-  : fileURLToPath(new URL('../src/menu.js', import.meta.url));
+  : fileURLToPath(import.meta.resolve('#app/menu.js'));
 const resumePrompt = 'Resume this task? (y/N, q = quota): ';
 const notePrompt = 'Note for Codex (one line): ';
 

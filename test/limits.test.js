@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LimitMonitor, validateSavedMonitor } from '../src/limits.js';
-import { validateConfig } from '../src/config.js';
+import { LimitMonitor, validateSavedMonitor } from '#app/limits.js';
+import { validateConfig } from '#app/config.js';
 
 const now = 1000000, reset = 5000;
 const window = (usedPercent, resetsAt = reset, windowDurationMins = 300) => ({ usedPercent, resetsAt, windowDurationMins });

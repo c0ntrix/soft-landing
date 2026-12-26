@@ -1,4 +1,4 @@
-import { AppServer } from '../src/rpc.js';
+import { AppServer } from '#app/rpc.js';
 const rpc = new AppServer();
 try {
   console.log('Server:', await rpc.initialize());

@@ -1,18 +1,18 @@
 {
   "name": "soft-landing",
-  "version": "0.3.0-beta.2",
-  "description": "Save progress and resume a Codex task when your quota renews.",
+  "version": "0.4.0-beta.1",
+  "description": "Save your place in a coding session and see what changed while you were away.",
   "author": {
     "name": "c0ntrix"
   },
   "skills": "./skills/",
   "interface": {
     "displayName": "Soft Landing",
-    "shortDescription": "Pause and resume Codex tasks as quota runs low",
-    "longDescription": "Start a task in Soft Landing. As quota runs low, it asks Codex to save progress and pause. Review changed files and resume the same thread when you are ready.",
+    "shortDescription": "Save progress and review changes in your current chat",
+    "longDescription": "Save a checkpoint in your project. Return in the same conversation or another coding agent to check changed files, test results and actions that still need verification.",
     "developerName": "c0ntrix",
     "category": "Productivity",
     "capabilities": [],
-    "defaultPrompt": "Check my Soft Landing setup and quota."
+    "defaultPrompt": "Save my place in this project, including what I should check first when I come back."
   }
 }
