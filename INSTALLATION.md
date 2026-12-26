@@ -6,7 +6,12 @@ uses a temporary folder and no quota.
 
 ## 1. Download your ZIP
 
-Find **0.3.0-beta.1** on the [releases page](https://github.com/c0ntrix/soft-landing/releases).
+These steps describe the **0.3.0-beta.1** packages. Until they appear on
+the [releases page](https://github.com/c0ntrix/soft-landing/releases),
+run `node src/menu.js` from a checkout with Node.js 22+ or use the
+[0.2 installation guide](https://github.com/c0ntrix/soft-landing/blob/v0.2.0-beta.2/INSTALLATION.md)
+for the Codex-only downloads.
+
 Under **Assets**, choose the ZIP for your computer and the matching
 `.zip.sha256` file. [Verify the download](docs/PACKAGE-CHECK.md) before opening it.
 
@@ -20,9 +25,6 @@ On a Mac, check **Apple menu → About This Mac**. The
 [bundled runtime](https://github.com/nodejs/node/blob/v24.24.0/BUILDING.md#supported-platforms)
 requires macOS 13.5+ or Windows 10+. Your agent may need a newer system.
 Windows ARM is unsupported. The source archives are for development.
-
-If you're reading ahead of a release, run `node src/menu.js` in a checkout
-with Node.js 22+ or follow the guide included in your downloaded ZIP.
 
 ## 2. Open the menu
 

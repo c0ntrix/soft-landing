@@ -29,8 +29,9 @@ at 15%. Codex tasks keep your settings on resume.
 
 ## Install
 
-[Download your ZIP](INSTALLATION.md#1-download-your-zip), extract it and
-open **OPEN.command** on Mac or **OPEN.cmd** on Windows. Node.js is included.
+This is the **0.3 source preview**. Run `node src/menu.js` from a checkout
+with Node.js 22+. The current [0.2 downloads](https://github.com/c0ntrix/soft-landing/releases/tag/v0.2.0-beta.2)
+support Codex only. [Install 0.2](https://github.com/c0ntrix/soft-landing/blob/v0.2.0-beta.2/INSTALLATION.md)
 
 Choose **6** to see a paused task in a temporary folder. It works offline
 without an account or installation.
@@ -43,8 +44,10 @@ Unconfirmed Review request
 Next        Check for reviews.
 ```
 
-For a desktop shortcut and the Codex skill, open **INSTALL.command** or
-**INSTALL.cmd**. You can also paste this into Codex.
+The [0.3 platform ZIPs](INSTALLATION.md#1-download-your-zip) will include Node.js.
+Open **OPEN.command** on Mac or **OPEN.cmd** on Windows. For a desktop shortcut
+and the Codex skill, open **INSTALL.command** or **INSTALL.cmd**. You can
+also ask Codex to install the published release.
 
 ```text
 Install the GitHub project
