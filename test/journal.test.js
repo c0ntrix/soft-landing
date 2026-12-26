@@ -169,3 +169,42 @@ test('the durable journal and state agree on both item phases without losing che
   assert.match(events[1].data.contentItems[0].text, /^failed /);
   assert.ok(JSON.stringify(events).length < 50000);
 });
+
+test('interrupted writes survive a later checkpoint without warning on reads or ordinary failures', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-partial-'));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const store = new RunStore(cwd);
+  const rpc = new EventEmitter();
+  const controller = new Controller({ cwd, config: validateConfig(), rpc, store });
+  controller.recording = controller.turnRequested = true;
+  Object.assign(controller.state, { threadId: 'thread', turnId: 'turn', goal: 'Check the draft.' });
+  const emit = (method, item) => rpc.emit('notification', { method, params: { threadId: 'thread', turnId: 'turn', item } });
+  for (const type of ['webSearch', 'imageView', 'sleep']) emit('item/started', { id: type, type });
+  const shell = { type: 'commandExecution', status: 'failed', exitCode: null, command: 'issue receipt' };
+  const patch = { type: 'fileChange', status: 'failed', changes: [{ path: 'first.txt' }, { path: 'second.txt' }] };
+  for (const item of [
+    { ...shell, id: 'stopped' },
+    { ...shell, id: 'ordinary', exitCode: 1 },
+    { ...shell, id: 'declined', status: 'declined' },
+    { ...patch, id: 'batch' },
+    { ...patch, id: 'done', status: 'completed' },
+    { ...patch, id: 'single', changes: patch.changes.slice(0, 1) },
+    { id: 'remote', type: 'dynamicToolCall', namespace: 'reviews', tool: 'submit', status: 'failed' },
+  ]) emit('item/completed', item);
+  const checkpoint = { goal: 'Check the draft.', completed: [], files: [], tests: [], open: [], uncertain: [], nextStep: 'Check.' };
+  emit('item/completed', { type: 'agentMessage', id: 'message',
+    text: '<soft-landing-checkpoint>' + JSON.stringify(checkpoint) + '</soft-landing-checkpoint>' });
+  const saved = store.load();
+  assert.equal(saved.toolActivitySinceCheckpoint, false);
+  const { uncertainTools } = JSON.parse(continuationPrompt(saved).split('\n')[1]);
+  assert.deepEqual(Object.keys(uncertainTools), ['stopped', 'batch', 'remote']);
+  for (const tool of Object.values(uncertainTools)) {
+    assert.equal(tool.status, 'failed');
+    assert.equal(tool.possiblePartialEffects, true);
+  }
+  const summary = formatRunSummary(saved);
+  assert.match(summary, /partial effects.*issue receipt/);
+  assert.match(summary, /partial effects.*first\.txt, second\.txt/);
+  assert.match(summary, /reviews \/ submit/);
+  assert.equal(sharePreview(cwd, store.id).review.managed.unconfirmedActions, 3);
+});

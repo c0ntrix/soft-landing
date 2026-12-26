@@ -118,10 +118,11 @@ export function confirmTurn(state, previous) {
 
 function actionTarget(item) {
   if (item.type === 'fileChange' && Array.isArray(item.changes)) {
-    const paths = item.changes.slice(0, 3).map(change => change.path).filter(Boolean);
+    const paths = item.changes.slice(0, 3).map(change =>
+      change?.kind?.move_path ? change.path + ' → ' + change.kind.move_path : change?.path).filter(Boolean);
     if (paths.length) return 'Edit ' + paths.join(', ') + (item.changes.length > 3 ? ', …' : '');
   }
-  if (item.tool) return [item.server, item.tool].filter(Boolean).join(' / ');
+  if (item.tool) return [item.type === 'dynamicToolCall' ? item.namespace : item.server, item.tool].filter(Boolean).join(' / ');
   if (item.type === 'imageGeneration') return item.savedPath;
 }
 
@@ -229,6 +230,11 @@ function checkHistoricalCheckpoint(state, turn) {
   }
 }
 
+function multiStepEdit(item) {
+  return item.type === 'fileChange' && Array.isArray(item.changes) &&
+    (item.changes.length > 1 || Boolean(item.changes[0]?.kind?.move_path));
+}
+
 export function observeTool(state, item) {
   if (!isTool(item)) return;
   state.toolActivitySinceCheckpoint = true;
@@ -239,6 +245,7 @@ export function observeTool(state, item) {
     target: actionTarget(item) ?? previous?.target, exitCode: item.exitCode, outputTruncated: item.outputTruncated,
     at: new Date().toISOString(),
   };
+  if (multiStepEdit(item) || previous?.multiStepEdit) tool.multiStepEdit = true;
   // Item IDs are opaque and can coincide with properties on Object.prototype.
   Object.defineProperty(state.tools, item.id, { value: tool, enumerable: true, writable: true, configurable: true });
   return tool;
@@ -297,7 +304,20 @@ export function recoverActions(state, history) {
       // A missed view, search or wait has no lasting effect to verify.
       if (!isTool(item) || readOnlyTools.has(item.type)) continue;
       if (typeof item.id !== 'string' || !item.id) { missing.add(turn.id); continue; }
-      if (Object.hasOwn(state.tools, item.id)) continue;
+      if (Object.hasOwn(state.tools, item.id)) {
+        // A start may precede the final path, image location or process exit.
+        // Fill missing details without turning history into a live receipt.
+        const known = state.tools[item.id];
+        const origin = known.recoveredFromTurn ?? known.unconfirmedTurnId;
+        if (known.type === item.type && known.status === 'outcome-unknown' && (!origin || origin === turn.id)) {
+          known.target ??= actionTarget(item);
+          known.command ??= item.command;
+          if (item.exitCode !== undefined) known.exitCode ??= item.exitCode;
+          if (item.status && (!known.historyStatus || known.historyStatus === 'inProgress')) known.historyStatus = item.status;
+          if (multiStepEdit(item)) known.multiStepEdit = true;
+        }
+        continue;
+      }
       // Even a completed history entry is not proof of the external outcome.
       const tool = observeTool(state, item);
       tool.historyStatus = item.status;
@@ -326,10 +346,15 @@ export function possiblePartialEffects(tool) {
   if (status !== 'failed') return false;
   // A remote tool can fail after submitting a request.
   if (tool.type === 'mcpToolCall' || tool.type === 'dynamicToolCall') return true;
-  return tool.type === 'commandExecution' && (tool.interruptRequested === true || [129, 130, 131, 137, 143].includes(tool.exitCode));
+  // A move or batch may have written one path before another failed.
+  if (tool.type === 'fileChange') return tool.multiStepEdit === true;
+  // An explicit null means no process exit code was reported.
+  return tool.type === 'commandExecution' &&
+    (tool.interruptRequested === true || tool.exitCode === null || [129, 130, 131, 137, 143].includes(tool.exitCode));
 }
 
 export function needsVerification(tool) {
+  if (readOnlyTools.has(tool?.type)) return false;
   // Earlier versions stored raw statuses, including timeouts.
   return Boolean(tool) && (toolOutcome(tool) === 'outcome-unknown' || possiblePartialEffects(tool));
 }

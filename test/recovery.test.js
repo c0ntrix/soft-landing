@@ -243,3 +243,35 @@ test('history-only failures retain their source and possible partial effects', (
   assert.equal(write.possiblePartialEffects, true);
   assert.match(formatRunSummary(state), /Failed .*143.*possible partial effects.*record receipt/);
 });
+
+test('interrupted starts recover paths and exit details without treating history as a receipt', () => {
+  const state = { id: 'run', lastTurnId: 'old', tools: {} };
+  const edit = { id: 'edit', type: 'fileChange', changes: [] };
+  const image = { id: 'image', type: 'imageGeneration', savedPath: null };
+  const shell = { id: 'shell', type: 'commandExecution', command: 'issue receipt', exitCode: null };
+  for (const item of [edit, image, shell]) observeTool(state, item);
+  recoverActions(state, [{ id: 'old', itemsView: 'summary', items: [{ id: 'shell', type: shell.type }] }]);
+  assert.equal(state.tools.shell.exitCode, null);
+  const items = [
+    { ...edit, status: 'failed', changes: [{ path: 'old.js', kind: { type: 'update', move_path: 'new.js' }, diff: 'private' }] },
+    { ...image, status: 'completed', savedPath: '/images/art.png', result: 'private' },
+    { ...shell, status: 'failed', exitCode: 143, aggregatedOutput: 'private' },
+  ];
+  const history = [{ id: 'old', itemsView: 'full', status: 'interrupted', items }];
+  assert.deepEqual(recoverActions(state, history), []);
+  const saved = structuredClone(state);
+  recoverActions(state, history);
+  assert.deepEqual(state, saved);
+  const { uncertainTools } = JSON.parse(continuationPrompt(state).split('\n')[1]);
+  assert.equal(uncertainTools.image.status, 'outcome-unknown');
+  assert.equal(uncertainTools.image.historyStatus, 'completed');
+  assert.equal(uncertainTools.edit.possiblePartialEffects, true);
+  assert.equal(uncertainTools.shell.possiblePartialEffects, true);
+  assert.equal(uncertainTools.shell.exitCode, 143);
+  for (const text of [formatRunSummary(state), taskPreview(state), continuationPrompt(state)]) {
+    assert.match(text, /old\.js.*new\.js/);
+    assert.match(text, /\/images\/art\.png/);
+    assert.doesNotMatch(text, /private/);
+  }
+  assert.doesNotMatch(JSON.stringify(state), /private/);
+});
