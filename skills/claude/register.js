@@ -40,30 +40,33 @@ async function read($) {
 
 async function check($, event, next, stateFor) {
   const result = await next(event);
-  if (result.block || result.preventContinuation || result.suppressOriginalPrompt || event.agent_id != null) return result;
+  // Other mods can hide the original prompt for privacy and still allow it to run.
+  if (result.block || result.preventContinuation || event.agent_id != null) return result;
   const state = stateFor(event.session_id);
   if (!state.enabled || !valid(state.warning, state.pause)) return result;
+  // A read-only turn can be followed by edits in the same quota window.
+  // Limit save requests to one per turn, even if a different limit takes over.
+  const prompt = event.hook_event_name === 'UserPromptSubmit';
+  if (prompt) state.warned = false;
   const usage = await read($);
   if (!usage) return result;
   // Compare before subtraction to include fractional thresholds.
   if (usage.used + state.pause >= 100) {
-    const reason = 'Soft Landing paused. ' + describe(usage) +
-      ' Check /usage before continuing. A checkpoint may be missing.';
-    return event.hook_event_name === 'PostToolBatch'
-      ? { ...result, preventContinuation: true, stopReason: reason }
-      : { ...result, block: reason, suppressOriginalPrompt: true };
+    if (prompt) {
+      const block = 'Soft Landing held this prompt before it ran. ' + describe(usage) +
+        ' No new checkpoint was made. Check /usage and submit the prompt again in this chat when quota recovers.';
+      return { ...result, block, suppressOriginalPrompt: true };
+    }
+    const stopReason = 'Soft Landing paused after the tool batch. ' + describe(usage) +
+      ' A checkpoint may be missing. Check /usage and verify unconfirmed actions before continuing.';
+    return { ...result, preventContinuation: true, stopReason };
   }
-  if (usage.used + state.warning < 100) {
-    state.warned = undefined;
-    return result;
-  }
-  const key = usage.kind + '/' + usage.reset;
-  if (state.warned === key) return result;
-  state.warned = key;
+  if (state.warned || usage.used + state.warning < 100) return result;
+  state.warned = true;
   const text = 'Soft Landing · ' + describe(usage) +
-    ' For this turn only. If there is progress to preserve and local writes are permitted, use the ' +
-    'soft-landing:soft-landing skill to save one concise local checkpoint. Omit secrets. Report the ID ' +
-    'only on success. If unconfirmed, summarize progress and the first check here. Do not retry blindly.';
+    ' This turn only, if local writes are allowed, use soft-landing:soft-landing in this chat to save ' +
+    'one checkpoint for new project progress. Skip unchanged saves. Omit secrets. Report a confirmed ID ' +
+    'or summarize progress and what to verify. Do not retry blindly.';
   return { ...result, additionalContext: [...(result.additionalContext || []), text] };
 }
 
@@ -72,15 +75,16 @@ const help = 'Use /soft-landing-quota 30/15 to change this session. Choose 0 to 
 async function configure($, event, state) {
   const args = event.args.trim();
   if (args && event.origin?.kind === 'plugin') return { text: 'Change thresholds from your chat.' };
-  if (args === 'off') state.enabled = false;
-  else if (args === 'on') state.enabled = true;
+  if (args === 'off') {
+    state.enabled = false;
+    state.warned = false;
+  } else if (args === 'on') state.enabled = true;
   else if (args) {
     const pair = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(args);
     if (!pair || !valid(Number(pair[1]), Number(pair[2]))) return { text: help };
     state.warning = Number(pair[1]);
     state.pause = Number(pair[2]);
     state.enabled = true;
-    state.warned = undefined;
   }
   if (!state.enabled) return { text: 'Soft Landing is off for this session. Use /soft-landing-quota on to resume checks.' };
   if (!valid(state.warning, state.pause)) return { text: 'Invalid thresholds. No automatic pause. ' + help };

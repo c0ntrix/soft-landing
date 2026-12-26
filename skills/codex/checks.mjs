@@ -32,7 +32,9 @@ function recent(file, now) {
   return (readSmallJson(file) ?? []).filter(r => r && /^[a-f0-9]{64}$/.test(r.key) &&
     ['ok', 'unknown', 'warning', 'pause'].includes(r.level) && typeof r.tool === 'boolean' &&
     Number.isFinite(r.at) && r.at <= now && now - r.at < 6 * 3600000)
-    .map(({ key, at, level, tool }) => ({ key, at, level, tool }));
+    .map(({ key, at, level, tool, alert }) => ({
+      key, at, level, tool, alert: ['warning', 'pause'].includes(alert) ? alert : undefined,
+    }));
 }
 
 // Only after-tool events may skip a read. Never use cached quota to decide
@@ -47,15 +49,25 @@ export function beginCheck(dir, key, tool, now) {
       release = claim(join(dir, '.checking-' + key));
       if (!release) return { skip: true };
     }
-    const file = join(dir, 'recent-checks.json');
-    const previous = recent(file, now()).find(row => row.key === key);
+    let file = join(dir, 'recent-checks.json');
+    let rows;
+    try { rows = recent(file, now()); }
+    catch {
+      // Preserve a damaged or unexpected file. Rebuild the throttle once
+      // instead of starting another app-server for every command in a turn.
+      file = join(dir, 'recent-checks.recovered.json');
+      rows = recent(file, now());
+    }
+    const previous = rows.find(row => row.key === key);
     if (tool && previous) {
-      const interval = previous.level === 'unknown' ? 3000 : 60000;
+      // Retry an unavailable preflight once, then return to the usual cadence.
+      const interval = !previous.tool && previous.level === 'unknown' ? 3000 : 60000;
       const afterWarning = !previous.tool && previous.level === 'warning';
       if (!afterWarning && now() - previous.at < interval) return { skip: true, release };
     }
     return {
-      release, previous: previous?.level,
+      release,
+      notified: level => previous?.level === level || previous?.alert === level,
       remember(level) {
         // Other chats may have finished during the live read. Serialize only
         // this short merge, never the network operation or prompt admission.
@@ -64,7 +76,11 @@ export function beginCheck(dir, key, tool, now) {
         try {
           const at = now();
           const rows = recent(file, at).filter(r => r.key !== key);
-          atomicJson(file, [{ key, at, level, tool }, ...rows.slice(0, 15)]);
+          // An outage is not a recovery. Carry the last alert across it.
+          const alert = tool && level === 'unknown'
+            ? previous?.alert ?? (['warning', 'pause'].includes(previous?.level) ? previous.level : undefined)
+            : undefined;
+          atomicJson(file, [{ key, at, level, tool, alert }, ...rows.slice(0, 15)]);
         } finally { unlock(); }
       },
     };

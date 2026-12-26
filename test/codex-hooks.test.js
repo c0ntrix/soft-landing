@@ -105,6 +105,53 @@ test('a temporary outage retries quickly, then one warning survives repeated pol
   assert.match((await run(tool, 5)).systemMessage, /pause/);
 });
 
+test('a continuing outage backs off after one retry and cannot suppress a new prompt check', async t => {
+  const { run, reads, advance } = fixture(t);
+  assert.match((await run(prompt, null)).systemMessage, /could not/);
+  for (let i = 0; i < 10; i++) {
+    advance(4000);
+    assert.deepEqual(await run(tool, null), {});
+  }
+  assert.equal(reads(), 2);
+  advance(24000);
+  assert.match((await run(tool, 9)).systemMessage, /pause/);
+  assert.equal((await run(prompt, 9)).decision, 'block');
+  assert.equal(reads(), 4);
+});
+
+test('unavailable readings do not rearm the same save request, but escalation and recovery still work', async t => {
+  const { run, advance } = fixture(t);
+  assert.match((await run(prompt, 15)).systemMessage, /save/);
+  assert.match((await run(tool, null)).systemMessage, /could not/);
+  const poll = remaining => { advance(60000); return run(tool, remaining); };
+  assert.deepEqual(await poll(null), {});
+  assert.deepEqual(await poll(17), {});
+  assert.match((await poll(null)).systemMessage, /could not/);
+  assert.match((await poll(5)).systemMessage, /pause/);
+  assert.match((await poll(null)).systemMessage, /could not/);
+  assert.deepEqual(await poll(4), {});
+  assert.deepEqual(await poll(80), {});
+  assert.match((await poll(14)).systemMessage, /save/);
+});
+
+test('damaged cache data stays intact while the next checks regain their normal cadence', async t => {
+  const { run, reads, advance, env } = fixture(t);
+  mkdirSync(env.PLUGIN_DATA);
+  const broken = join(env.PLUGIN_DATA, 'recent-checks.json');
+  writeFileSync(broken, 'not JSON');
+  assert.match((await run(tool, 18)).systemMessage, /save/);
+  for (let i = 0; i < 10; i++) {
+    advance(4000);
+    assert.deepEqual(await run(tool, 17), {});
+  }
+  assert.equal(reads(), 1);
+  advance(20000);
+  assert.match((await run(tool, 5)).systemMessage, /pause/);
+  assert.equal((await run(prompt, 7)).decision, 'block');
+  assert.equal(reads(), 3);
+  assert.equal(readFileSync(broken, 'utf8'), 'not JSON');
+});
+
 test('only one of four concurrent tools asks to pause, without losing other chats', async t => {
   const { run, reads, env } = fixture(t);
   await Promise.all(['one', 'two', 'three'].map(id => run(prompt, id === 'one' ? 18 : 95, id)));

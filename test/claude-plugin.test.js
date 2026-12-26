@@ -66,28 +66,59 @@ test('the two marketplaces install one skill with separate native hooks', () => 
   assert.deepEqual(Object.keys(json('skills/' + codex.hooks).hooks).sort(), ['PostToolUse', prompt]);
 });
 
-test('Claude warns once per reading period, preserves context and pauses at either boundary', async () => {
+test('Claude warns once per turn across changing limits and still checks for a pause', async () => {
   const f = await fixture();
   f.usage(window(80));
   const result = await f.event(prompt, { additionalContext: ['earlier hook'], sessionTitle: 'Draft' });
   assert.equal(result.sessionTitle, 'Draft');
   assert.equal(result.additionalContext[0], 'earlier hook');
-  assert.match(result.additionalContext[1], /20% remaining.*checkpoint/);
-  assert.deepEqual(await f.event(batch), {});
-  f.usage(window(82, 'five_hour', iso(200000)));
-  assert.match((await f.event(batch)).additionalContext[0], /18% remaining/);
+  assert.match(result.additionalContext[1], /20% remaining.*writes.*soft-landing:soft-landing.*checkpoint.*Skip unchanged/);
+  for (const reading of [window(82, 'five_hour', iso(200000)), window(88, 'seven_day'), window(2), window(80)]) {
+    f.usage(reading);
+    assert.deepEqual(await f.event(batch), {});
+  }
   f.usage(window(90), window(99, 'seven_day'));
-  const hold = await f.event(prompt);
-  assert.match(hold.block, /7d · 1% remaining/);
-  assert.equal(hold.suppressOriginalPrompt, true);
-  assert.equal(hold.additionalContext, undefined);
   const stop = await f.event(batch);
   assert.equal(stop.preventContinuation, true);
-  assert.match(stop.stopReason, /checkpoint may be missing/);
-  f.usage(window(2));
+  assert.match(stop.stopReason, /7d · 1% remaining.*checkpoint may be missing/);
+  const hold = await f.event(prompt);
+  assert.match(hold.block, /7d · 1% remaining.*No new checkpoint.*[Ss]ubmit.*again.*this chat/);
+  assert.equal(hold.suppressOriginalPrompt, true);
+  assert.equal(hold.additionalContext, undefined);
+});
+
+test('a later turn can request a save in the same weekly window even if the first was read-only', async () => {
+  const f = await fixture();
+  const low = window(82, 'seven_day');
+  f.usage(low);
+  const first = await f.event(prompt, {}, { prompt: 'Read only' });
+  assert.match(first.additionalContext[0], /18% remaining/);
+  assert.deepEqual(await f.event(prompt, {}, { agent_id: 'child' }), {});
+  assert.deepEqual(await f.event(batch), {});
+  assert.deepEqual(await f.event(prompt), first);
+  f.usage();
   assert.deepEqual(await f.event(prompt), {});
-  f.usage(window(82, 'five_hour', iso(200000)));
-  assert.match((await f.event(batch)).additionalContext[0], /18% remaining/);
+  f.usage(low);
+  assert.deepEqual(await f.event(batch), first);
+  assert.deepEqual(await f.event(batch), {});
+});
+
+test('only a new turn or a real restart of checks reopens a warning', async () => {
+  const f = await fixture();
+  f.usage(window(85));
+  const first = await f.event(prompt);
+  assert.ok(first.additionalContext);
+  await f.command();
+  await f.command('on');
+  await f.command('30/12');
+  assert.deepEqual(await f.event(batch), {});
+  await f.command('off');
+  assert.deepEqual(await f.event(batch), {});
+  await f.command('on');
+  assert.deepEqual(await f.event(batch), first);
+  assert.deepEqual(await f.event(batch), {});
+  f.switchTo('fresh');
+  assert.deepEqual(await f.event(batch), first);
 });
 
 test('Claude only acts on supported numbers with a plausible future reset', async () => {
@@ -136,9 +167,24 @@ test('earlier hook decisions survive, and invalid settings can be corrected in p
   assert.deepEqual(await f.event(prompt), {});
   assert.match(await f.command('30/15'), /30%.*15%/);
   const reads = f.reads();
-  for (const decision of [{ block: 'Earlier decision' }, { preventContinuation: true }, { suppressOriginalPrompt: true }]) {
+  for (const decision of [{ block: 'Earlier decision' }, { preventContinuation: true }]) {
     assert.strictEqual(await f.event(prompt, decision), decision);
   }
   assert.equal(f.reads(), reads);
   assert.ok((await f.event(prompt)).block);
+});
+
+test('suppressing the original prompt preserves privacy without bypassing quota checks', async () => {
+  const f = await fixture();
+  const previous = { suppressOriginalPrompt: true, additionalContext: ['earlier hook'] };
+  f.usage(window(85));
+  const warning = await f.event(prompt, previous);
+  assert.equal(warning.suppressOriginalPrompt, true);
+  assert.equal(warning.additionalContext[0], 'earlier hook');
+  assert.match(warning.additionalContext[1], /checkpoint/);
+  f.usage(window(90));
+  const held = await f.event(prompt, previous);
+  assert.equal(held.suppressOriginalPrompt, true);
+  assert.deepEqual(held.additionalContext, ['earlier hook']);
+  assert.match(held.block, /10% remaining/);
 });

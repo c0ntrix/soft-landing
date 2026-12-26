@@ -111,7 +111,7 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
     try { result = assess(await check(policy)); }
     catch { result = { level: 'unknown' }; }
     try { cache.remember?.(result.level); } catch { /* Keep the live decision. */ }
-    if (tool && cache.previous === result.level) return {};
+    if (tool && cache.notified?.(result.level)) return {};
     return notice(event, result.level, result.window);
   } finally { cache.release?.(); }
 }
