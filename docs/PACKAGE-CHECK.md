@@ -29,7 +29,8 @@ These Mac checks use a simulated Codex server. See the [validation report](TEST-
 for the separate signed-in Apple Silicon test. The tagged release workflow
 repeats the package checks and publishes only after all three platform jobs pass.
 
-The builder downloads Node 24.21.0 distributions using pinned SHA256 values, extracts
+The current builder downloads [Node 24.24.0 LTS](https://nodejs.org/en/blog/release/v24.24.0)
+using pinned SHA256 values, extracts
 only runtime/license files, copies an explicit source allowlist and generates
 per-file manifests. It excludes development artifacts, login data, live runs and caches.
 Use a Git checkout or the release's `-source.zip` to rebuild. That archive

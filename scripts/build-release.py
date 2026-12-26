@@ -20,11 +20,11 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_LIST = 'SOURCE-FILES.json'
-NODE = 'v24.21.0'
+NODE = 'v24.24.0'
 PINS = {
-    'windows-x64': ('win-x64/node.exe', 'ba4e6d110e8c1592a1ecd390f6b05f3da124b13871a5be62b341a07a853c6c32'),
-    'macos-arm64': (f'node-{NODE}-darwin-arm64.tar.gz', 'bed7eea5325e1108f32ce5228ddd6a5f0f08a499ee42aa7442aea583702f6057'),
-    'macos-x64': (f'node-{NODE}-darwin-x64.tar.gz', '1462cb3b3046b815cf8ea436d3da450ec1a9f11dac7e5a46b0ada5305d7e8097'),
+    'windows-x64': ('win-x64/node.exe', '48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e'),
+    'macos-arm64': (f'node-{NODE}-darwin-arm64.tar.gz', 'a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14'),
+    'macos-x64': (f'node-{NODE}-darwin-x64.tar.gz', '584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272'),
 }
 
 def digest(data):
