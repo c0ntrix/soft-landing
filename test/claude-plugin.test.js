@@ -1,0 +1,144 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { register } from '../skills/claude/register.js';
+
+const now = Date.parse('2026-12-26T14:00:00Z');
+const iso = ms => new Date(now + ms).toISOString();
+const window = (percentUsed, kind = 'five_hour', resetsAt = iso(100000)) => ({ kind, percentUsed, resetsAt });
+const prompt = 'UserPromptSubmit', batch = 'PostToolBatch';
+
+// The host API deliberately exposes no shell, disk or credentials here.
+async function fixture(options) {
+  const handlers = {}, commands = [];
+  let session = 'one', usage = [], reads = 0;
+  const host = {
+    session: {
+      id: async () => session,
+      async usage() {
+        reads++;
+        if (usage instanceof Error) throw usage;
+        return { rateLimits: usage };
+      },
+    },
+    clock: { now: async () => now },
+    command: { register: async entry => commands.push(entry.name) },
+  };
+  register((name, ...args) => {
+    if (name === 'command.run') assert.deepEqual(args[0], { command: 'soft-landing-quota' });
+    handlers[name] = args.at(-1);
+  }, options);
+  await handlers['session.start'](host, {}, async () => ({}));
+  assert.deepEqual(commands, ['soft-landing-quota']);
+  return {
+    switchTo(value) { session = value; },
+    usage(...values) { usage = values.length === 1 && values[0] instanceof Error ? values[0] : values; },
+    reads: () => reads,
+    async command(args = '', kind = 'composer') {
+      return (await handlers['command.run'](host, { args, origin: { kind } })).text;
+    },
+    async event(name, previous = {}, extra = {}) {
+      const input = { hook_event_name: name, session_id: session, prompt: 'private message', ...extra };
+      let calls = 0;
+      const result = await handlers['classic.' + name](host, input, async data => {
+        calls++;
+        assert.strictEqual(data, input);
+        return Object.freeze(previous);
+      });
+      assert.equal(calls, 1);
+      assert.doesNotMatch(JSON.stringify(result), /private message|sensitive diagnostics/);
+      return result;
+    },
+  };
+}
+
+test('the two marketplaces install one skill with separate native hooks', () => {
+  const json = file => JSON.parse(readFileSync(new URL('../' + file, import.meta.url)));
+  const version = json('package.json').version;
+  const claude = json('skills/.claude-plugin/plugin.json');
+  const codex = json('skills/.codex-plugin/plugin.json');
+  assert.equal(claude.version, version);
+  assert.equal(codex.version, version);
+  assert.deepEqual(claude.skills, [codex.skills]);
+  assert.equal(json('.claude-plugin/marketplace.json').plugins[0].source, './skills');
+  assert.equal(json('.agents/plugins/marketplace.json').plugins[0].source.path, './skills');
+  assert.deepEqual(json('skills/' + claude.hooks), { modules: ['./register.js'] });
+  assert.deepEqual(Object.keys(json('skills/' + codex.hooks).hooks).sort(), ['PostToolUse', prompt]);
+});
+
+test('Claude warns once per reading period, preserves context and pauses at either boundary', async () => {
+  const f = await fixture();
+  f.usage(window(80));
+  const result = await f.event(prompt, { additionalContext: ['earlier hook'], sessionTitle: 'Draft' });
+  assert.equal(result.sessionTitle, 'Draft');
+  assert.equal(result.additionalContext[0], 'earlier hook');
+  assert.match(result.additionalContext[1], /20% remaining.*checkpoint/);
+  assert.deepEqual(await f.event(batch), {});
+  f.usage(window(82, 'five_hour', iso(200000)));
+  assert.match((await f.event(batch)).additionalContext[0], /18% remaining/);
+  f.usage(window(90), window(99, 'seven_day'));
+  const hold = await f.event(prompt);
+  assert.match(hold.block, /7d · 1% remaining/);
+  assert.equal(hold.suppressOriginalPrompt, true);
+  assert.equal(hold.additionalContext, undefined);
+  const stop = await f.event(batch);
+  assert.equal(stop.preventContinuation, true);
+  assert.match(stop.stopReason, /checkpoint may be missing/);
+  f.usage(window(2));
+  assert.deepEqual(await f.event(prompt), {});
+  f.usage(window(82, 'five_hour', iso(200000)));
+  assert.match((await f.event(batch)).additionalContext[0], /18% remaining/);
+});
+
+test('Claude only acts on supported numbers with a plausible future reset', async () => {
+  const f = await fixture();
+  for (const bad of [null, window('91'), window(101), window(Infinity), window(-5), window(100, 'other'),
+    window(100, 'five_hour', null), window(100, 'five_hour', iso(-1)), window(100, 'five_hour', iso(0)),
+    window(100, 'seven_day', iso(9 * 86400000)), new Error('sensitive diagnostics')]) {
+    f.usage(bad);
+    assert.deepEqual(await f.event(prompt), {});
+    assert.deepEqual(await f.event(batch), {});
+    assert.match(await f.command(), /unavailable.*No automatic pause/);
+  }
+  f.usage(window(110, 'spend_limit'));
+  assert.match((await f.event(prompt)).block, /spend estimate · 0%/);
+  f.usage(window(94, 'unknown'), window(90));
+  assert.match((await f.event(prompt)).block, /5h · 10%/);
+});
+
+test('session overrides and opt-outs expire on a chat change and exclude subagents', async () => {
+  const f = await fixture({ warning_remaining: 35, pause_remaining: 15 });
+  f.usage(window(89.8));
+  assert.match(await f.command('20/10.2'), /20%.*10.2%/);
+  assert.ok((await f.event(prompt)).block);
+  assert.match(await f.command('5/15'), /higher number first/);
+  assert.match(await f.command(), /20%.*10.2%/);
+  await f.command('off');
+  const reads = f.reads();
+  assert.deepEqual(await f.event(prompt), {});
+  assert.deepEqual(await f.event(batch, {}, { session_id: 'child', agent_id: 'child' }), {});
+  assert.deepEqual(await f.event(batch), {});
+  assert.equal(f.reads(), reads);
+  assert.match(await f.command('on'), /20%.*10.2%/);
+  assert.ok((await f.event(prompt)).block);
+  await f.command('off');
+  f.switchTo('fresh');
+  assert.match(await f.command(), /35%.*15%/);
+  assert.ok((await f.event(prompt)).block);
+  await f.command('off', 'plugin');
+  assert.ok((await f.event(prompt)).block);
+});
+
+test('earlier hook decisions survive, and invalid settings can be corrected in place', async () => {
+  const f = await fixture({ warning_remaining: 10, pause_remaining: 10 });
+  f.usage(window(95));
+  assert.match(await f.command(), /Invalid thresholds/);
+  assert.deepEqual(await f.event(prompt), {});
+  assert.match(await f.command('30/15'), /30%.*15%/);
+  const reads = f.reads();
+  for (const decision of [{ block: 'Earlier decision' }, { preventContinuation: true }, { suppressOriginalPrompt: true }]) {
+    assert.strictEqual(await f.event(prompt, decision), decision);
+  }
+  assert.equal(f.reads(), reads);
+  assert.ok((await f.event(prompt)).block);
+});

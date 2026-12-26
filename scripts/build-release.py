@@ -195,7 +195,8 @@ def source(out):
     with tempfile.TemporaryDirectory(prefix='landing-source-') as temp:
         stage = Path(temp) / f'soft-landing-{VERSION}-source'
         stage.mkdir()
-        copy_source('.agents/plugins/marketplace.json', stage / '.agents/plugins/marketplace.json')
+        for manifest in ('.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json'):
+            copy_source(manifest, stage / manifest)
         for name in ('src', 'skills', 'test', 'scripts', 'docs', 'packaging', '.github', 'AGENTS.md', 'README.md', 'INSTALLATION.md', 'LICENSE', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'package.json', 'soft-landing.ps1', 'soft-landing.example.json', 'task.example.md', '.gitignore', '.gitattributes'):
             copy_source(name, stage / name)
         names = sorted(p.relative_to(stage).as_posix() for p in stage.rglob('*') if p.is_file())
@@ -220,11 +221,10 @@ if __name__ == '__main__':
     parser.add_argument('--platform', choices=[*PINS, 'all', 'source'], default='all')
     args = parser.parse_args()
     source_files()
-    plugin = json.loads(local_file('packaging/soft-landing/.codex-plugin/plugin.json').read_text(encoding='utf-8'))
-    marketplace = json.loads(local_file('skills/.codex-plugin/plugin.json').read_text(encoding='utf-8'))
-    skill = json.loads(local_file('skills/soft-landing/app/package.json').read_text(encoding='utf-8'))
-    if any(entry['version'] != VERSION for entry in (plugin, marketplace, skill)):
-        parser.error('Skill and plugin versions must match package.json before building a release.')
+    for manifest in ('packaging/soft-landing/.codex-plugin/plugin.json', 'skills/.codex-plugin/plugin.json',
+                     'skills/.claude-plugin/plugin.json', 'skills/soft-landing/app/package.json'):
+        if json.loads(local_file(manifest).read_text(encoding='utf-8'))['version'] != VERSION:
+            parser.error(f'The version in {manifest} must match package.json before building a release.')
     out = ROOT / 'dist'
     out.mkdir(exist_ok=True)
     for platform in PINS if args.platform == 'all' else ([] if args.platform == 'source' else [args.platform]):

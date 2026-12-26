@@ -1,0 +1,23 @@
+{
+  "name": "soft-landing",
+  "version": "0.4.0-beta.1",
+  "description": "Save your place in the current chat. Ask for a checkpoint as reported quota runs low and hold new prompts at your pause threshold.",
+  "author": { "name": "c0ntrix" },
+  "license": "MIT",
+  "skills": ["./soft-landing/"],
+  "hooks": "./claude/hooks.json",
+  "userConfig": {
+    "warning_remaining": {
+      "type": "number",
+      "title": "Warn at % remaining",
+      "description": "Ask Claude to save progress. Choose a higher number than the pause threshold.",
+      "min": 0, "max": 100, "default": 20
+    },
+    "pause_remaining": {
+      "type": "number",
+      "title": "Pause at % remaining",
+      "description": "Hold prompts and stop after tool batches when reported usage reaches this level.",
+      "min": 0, "max": 100, "default": 10
+    }
+  }
+}

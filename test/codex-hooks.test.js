@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { checkProfile, quotaHook } from '../skills/hooks/quota.mjs';
+import { checkProfile, quotaHook } from '../skills/codex/quota.mjs';
 import { readQuotaOnce } from '#app/doctor.js';
 import { defaults } from '#app/config.js';
 import { LimitMonitor } from '#app/limits.js';
@@ -218,7 +218,7 @@ test('a missing cache identity, broken cache or large result cannot grant a prom
 
 test('the CLI hook and installer never require Codex in a managed or disabled process', t => {
   const { env } = fixture(t);
-  const file = fileURLToPath(new URL('../skills/hooks/quota.mjs', import.meta.url));
+  const file = fileURLToPath(new URL('../skills/codex/quota.mjs', import.meta.url));
   for (const flags of [{ SOFT_LANDING_INTERNAL: '1' }, { SOFT_LANDING_CODEX: 'off' }]) {
     const result = spawnSync(process.execPath, [file, prompt], {
       env: { ...env, ...flags, CODEX_BIN: 'absent', SystemRoot: process.env.SystemRoot || '' },

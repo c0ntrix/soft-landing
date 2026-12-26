@@ -1,0 +1,11 @@
+{
+  "name": "soft-landing",
+  "owner": { "name": "c0ntrix" },
+  "plugins": [
+    {
+      "name": "soft-landing",
+      "source": "./skills",
+      "description": "Save a checkpoint in the current chat and pause on reported Claude Code limits."
+    }
+  ]
+}
