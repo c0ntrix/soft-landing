@@ -3,7 +3,7 @@ import { mockTimers } from './mock-timers.js';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,10 +59,13 @@ function complete(rpc, id = rpc.turnId, status = 'completed') {
 function itemEvent(rpc, method, item, turnId = 'turn') {
   rpc.emit('notification', { method, params: { threadId: 'thread', turnId, item } });
 }
+function checkpointMessage(goal, nextStep = 'verify', files = []) {
+  const checkpoint = { goal, completed: [], files, tests: [], open: [], uncertain: [], nextStep };
+  return { type: 'agentMessage', id: goal,
+    text: `<soft-landing-checkpoint>${JSON.stringify(checkpoint)}</soft-landing-checkpoint>` };
+}
 function saveCheckpoint(rpc, goal, turnId = rpc.turnId) {
-  const checkpoint = { goal, completed: [], files: [], tests: [], open: [], uncertain: [], nextStep: 'verify' };
-  itemEvent(rpc, 'item/completed', { type: 'agentMessage', id: goal,
-    text: `<soft-landing-checkpoint>${JSON.stringify(checkpoint)}</soft-landing-checkpoint>` }, turnId);
+  itemEvent(rpc, 'item/completed', checkpointMessage(goal), turnId);
 }
 test('preflight blocks critical quota and API billing before any model call', async () => {
   for (const kind of ['quota', 'auth']) {
@@ -396,6 +399,135 @@ function statusAfterTurns(t) {
   };
   return { store, status, completeTurn };
 }
+
+test('a live full turn recovers a missed final checkpoint exactly once and preserves its pre-edit fingerprints', async t => {
+  const { cwd, store, status } = statusWorkspace(t);
+  const rpc = new FakeRpc();
+  const c = reopen(t, { cwd, store, config: validateConfig() }, rpc);
+  const saves = [];
+  c.on('checkpoint', name => saves.push(name));
+  await c.prepare({ goal: 'Review the draft' });
+  const running = c.run(); await settle();
+  const initial = checkpointMessage('initial', 'Request a review.');
+  const final = checkpointMessage('final', 'Verify the receipt. Do not retry.', ['draft.md']);
+  const action = { id: 'review', type: 'commandExecution', command: 'request review', status: 'completed' };
+  itemEvent(rpc, 'item/completed', initial);
+  writeFileSync(join(cwd, 'draft.md'), 'before the pause');
+  itemEvent(rpc, 'item/completed', action);
+  c.acceptLimits(quota(95)); await c.queue;
+  const turn = { id: rpc.turnId, status: 'completed', itemsView: 'full', items: [initial, action, final] };
+  rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn } });
+  assert.equal((await running).status, 'paused');
+  assert.equal(saves.length, 2);
+  const paused = store.load();
+  assert.equal(paused.checkpointFile, saves[1]);
+  assert.equal(paused.lastTurnCheckpointSaved, true);
+  assert.equal(paused.toolActivitySinceCheckpoint, false);
+  assert.equal(status('--run', store.id).nextStep, 'Verify the receipt. Do not retry.');
+  await c.close();
+
+  writeFileSync(join(cwd, 'draft.md'), 'manual changes');
+  const next = new FakeRpc();
+  const resumed = reopen(t, c, next);
+  holdRequest(next, 'thread/resume').reply({ thread: { id: 'thread', status: { type: 'idle' }, turns: [turn] } });
+  await resumed.prepare({ resume: true });
+  assert.equal(store.load().checkpointFile, paused.checkpointFile);
+  assert.deepEqual(store.load().checkpoint, paused.checkpoint);
+  assert.notEqual(store.load().resumeInspection.files['draft.md'].sha256, paused.checkpoint.actualState.files['draft.md'].sha256);
+  assert.equal(store.load().needsAttention, null);
+});
+
+test('completion ignores an earlier missed checkpoint and never snapshots a repeated live message', async t => {
+  for (const itemsView of [undefined, 'full', 'summary']) {
+    const { c, rpc, events } = create();
+    t.after(() => c.close());
+    await c.prepare({ goal: 'test' });
+    const running = c.run(); await settle();
+    saveCheckpoint(rpc, 'latest');
+    const first = c.state.checkpoint;
+    const turn = { id: 'turn', status: 'completed', itemsView, items: [checkpointMessage('old'), checkpointMessage('latest')] };
+    rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn } });
+    assert.equal((await running).checkpoint, first);
+    assert.equal(c.state.needsAttention, null);
+    assert.equal(events.some(e => e.type === 'recovered-checkpoint'), false);
+  }
+});
+
+test('a late malformed checkpoint preserves the last valid terminal save and marks it stale', async t => {
+  const { c, rpc, events } = create();
+  t.after(() => c.close());
+  await c.prepare({ goal: 'test' });
+  const running = c.run(); await settle();
+  const valid = checkpointMessage('final');
+  const bad = { id: 'bad', type: 'agentMessage', text: '<soft-landing-checkpoint>cut off' };
+  const turn = { id: 'turn', status: 'interrupted', items: [checkpointMessage('old'), valid, bad] };
+  rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn } });
+  const state = await running;
+  assert.equal(state.status, 'interrupted');
+  assert.equal(state.checkpoint.goal, 'final');
+  assert.equal(state.invalidCheckpoint, true);
+  assert.deepEqual(events.filter(e => e.type === 'recovered-checkpoint').map(e => e.data.itemId), ['final']);
+});
+
+test('a different checkpoint found only on resume warns without attaching later edits to earlier notes', async t => {
+  const { cwd, store } = statusWorkspace(t);
+  const rpc = new FakeRpc();
+  const c = reopen(t, { cwd, store, config: validateConfig() }, rpc);
+  await c.prepare({ goal: 'Review the draft' });
+  const running = c.run(); await settle();
+  const initial = checkpointMessage('initial', 'Run the build', ['draft.md']);
+  writeFileSync(join(cwd, 'draft.md'), 'before disconnect');
+  itemEvent(rpc, 'item/completed', initial);
+  rpc.emit('disconnect', new Error('offline'));
+  const interrupted = await running;
+  await c.close();
+  writeFileSync(join(cwd, 'draft.md'), 'manual changes');
+  const next = new FakeRpc();
+  next.turnId = 'retry';
+  const resumed = reopen(t, c, next);
+  const notices = [];
+  resumed.on('notice', text => notices.push(text));
+  const turn = { id: rpc.turnId, status: 'interrupted', itemsView: 'full',
+    items: [initial, checkpointMessage('missed', 'Verify the receipt', ['draft.md'])] };
+  holdRequest(next, 'thread/resume').reply({ thread: { id: 'thread', status: { type: 'idle' }, turns: [turn] } });
+  await resumed.prepare({ resume: true });
+  assert.match(notices.join(' '), /checkpoint in Codex history differs/);
+  assert.equal(store.load().checkpointFile, interrupted.checkpointFile);
+  const retry = resumed.run(); await settle();
+  const facts = JSON.parse(next.calls.find(call => call.method === 'turn/start').params.input[0].text.split('\n')[1]);
+  assert.match(facts.needsAttention, /checkpoint in Codex history differs/);
+  assert.deepEqual(facts.checkpoint, interrupted.checkpoint);
+  assert.notEqual(facts.inspection.files['draft.md'].sha256, facts.checkpoint.actualState.files['draft.md'].sha256);
+  complete(next);
+  await retry;
+});
+
+test('partial or conflicting completion evidence cannot replace a live checkpoint or clear subsequent tool activity', async t => {
+  const earlier = checkpointMessage('earlier'), latest = checkpointMessage('latest');
+  const tool = { type: 'fileChange', id: 'edit' };
+  const first = checkpointMessage('first');
+  for (const [items, itemsView, precursor] of [
+    [[earlier, tool, latest], 'summary'], [[earlier, tool, latest], 'notLoaded'],
+    [[tool, latest]], [[earlier, latest]], [[earlier, latest, tool]],
+    [[earlier, tool, latest, latest]], [[earlier, tool, { ...latest, id: 'earlier' }]],
+    [[checkpointMessage('earlier', 'Conflicting text'), tool, latest]],
+    [[earlier, first, tool, latest], 'full', first],
+  ]) {
+    const { c, rpc } = create();
+    t.after(() => c.close());
+    await c.prepare({ goal: 'test' });
+    const running = c.run(); await settle();
+    if (precursor) itemEvent(rpc, 'item/completed', precursor);
+    itemEvent(rpc, 'item/completed', earlier);
+    itemEvent(rpc, 'item/completed', tool);
+    const turn = { id: 'turn', status: 'completed', itemsView, items };
+    rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn } });
+    assert.equal((await running).status, 'needs-attention');
+    assert.match(c.state.needsAttention, /checkpoint could not be verified/);
+    assert.equal(c.state.checkpoint.goal, 'earlier');
+    assert.equal(c.state.toolActivitySinceCheckpoint, true);
+  }
+});
 
 test('status reports a missing first agent checkpoint after turn completion', async t => {
   const { completeTurn } = statusAfterTurns(t);

@@ -1,3 +1,7 @@
+import { hash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { parseAgentMessage } from './checkpoints.js';
+
 // A budget hold can happen before the very first thread or during a
 // later resume. Never treat a damaged existing task as a new one.
 export function checkResumeThread(state) {
@@ -127,6 +131,68 @@ const contextItems = new Set(['agentMessage', 'userMessage', 'plan', 'reasoning'
   'functionCallOutput', 'subAgentActivity', 'enteredReviewMode', 'exitedReviewMode', 'contextCompaction']);
 const readOnlyTools = new Set(['imageView', 'webSearch', 'sleep']);
 const isTool = item => item && !contextItems.has(item.type);
+const fullItems = turn => Array.isArray(turn.items) && (turn.itemsView ?? 'full') === 'full';
+
+// Keep only a fixed-size receipt for each completed message in a long turn.
+export function messageReceipt(item) {
+  return hash('sha256', JSON.stringify([item.id, item.text]));
+}
+
+// Only a live completion can supply a missing snapshot. Earlier notes
+// cannot be paired with files observed after a subsequent tool or on resume.
+export function completionCheckpoint(turn, streamed, toolIds) {
+  if (!Array.isArray(turn.items)) return;
+  const ids = new Set(), missing = new Set(toolIds);
+  let trusted = fullItems(turn), matched = 0, laterTool = false;
+  let pending, unseen = false;
+  for (const item of turn.items) {
+    if (!item?.type) { trusted = false; continue; }
+    if (isTool(item)) {
+      if (typeof item.id !== 'string' || !item.id) trusted = false;
+      missing.delete(item.id);
+      if (pending) laterTool = true;
+      continue;
+    }
+    if (item.type !== 'agentMessage') continue;
+    if (typeof item.id !== 'string' || !item.id || ids.has(item.id)) trusted = false;
+    ids.add(item.id);
+    const known = streamed[matched] === messageReceipt(item);
+    if (known) matched++;
+    const { blocks } = parseAgentMessage(item.text);
+    if (!blocks.length) continue;
+    if (known) {
+      pending = null; // Never replay a message preceding an observed checkpoint.
+    } else {
+      unseen = true;
+      // Only the last valid block can describe the final files. Keep any
+      // later invalid attempt visible without taking another snapshot.
+      const valid = blocks.findLast(block => block.checkpoint);
+      if (valid || laterTool || !pending) pending = { id: item.id, blocks: valid ? [valid] : [] };
+      if (blocks.at(-1).error) pending.blocks.push(blocks.at(-1));
+      laterTool = false;
+    }
+  }
+  if (!unseen || (!pending && matched === streamed.length)) return;
+  if (!trusted || matched !== streamed.length || missing.size || laterTool) {
+    return { warning: 'The final checkpoint could not be verified. Check the Codex thread and files before relying on the saved step.' };
+  }
+  return pending;
+}
+
+// A historical message may be newer than the last local snapshot, but
+// the files available during thread/resume can already include manual edits.
+function checkHistoricalCheckpoint(state, turn) {
+  for (let i = turn.items.length - 1; i >= 0; i--) {
+    const item = turn.items[i];
+    if (item?.type !== 'agentMessage') continue;
+    const last = parseAgentMessage(item.text).blocks.at(-1);
+    if (!last) continue;
+    const changed = last.error ? !state.invalidCheckpoint : Object.keys(last.checkpoint)
+      .some(key => !isDeepStrictEqual(last.checkpoint[key], state.checkpoint?.[key]));
+    if (changed) state.needsAttention ||= 'The last checkpoint in Codex history differs from the local save. Check the thread and current files before relying on the saved step.';
+    return;
+  }
+}
 
 export function observeTool(state, item) {
   if (!isTool(item)) return;
@@ -175,7 +241,8 @@ export function recoverActions(state, history) {
   for (const turn of turns) {
     if (!turn.id || (turn.id !== target && !missing.has(turn.id))) continue;
     const items = [];
-    const full = Array.isArray(turn.items) && (turn.itemsView ?? 'full') === 'full';
+    const full = fullItems(turn);
+    if (full && !state.turnId && turn.id === target) checkHistoricalCheckpoint(state, turn);
     if (full) missing.delete(turn.id);
     else if (turn.id === state.turnId && ['interrupted', 'failed'].includes(turn.status)) missing.add(turn.id);
     for (const item of Array.isArray(turn.items) ? turn.items : []) {

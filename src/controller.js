@@ -2,7 +2,10 @@ import { EventEmitter } from 'node:events';
 import { AppServer } from './rpc.js';
 import { journalItem } from './journal.js';
 import { LimitMonitor } from './limits.js';
-import { beginTurn, checkResumeThread, confirmTurn, continuationPrompt, handoffWarning, observeTool, prepareHistory, queueGuidance, recoverActions } from './recovery.js';
+import {
+  beginTurn, checkResumeThread, completionCheckpoint, confirmTurn, continuationPrompt, handoffWarning,
+  messageReceipt, observeTool, prepareHistory, queueGuidance, recoverActions,
+} from './recovery.js';
 import { assertSameHome, checkedOwner, mismatchedSetting, sameWorkspace } from './profile.js';
 import { RunStore, snapshot } from './store.js';
 import { parseAgentMessage } from './checkpoints.js';
@@ -34,6 +37,8 @@ export class Controller extends EventEmitter {
     this.cwd = cwd; this.config = config; this.rpc = rpc; this.store = store || new RunStore(cwd); this.now = now;
     this.state = { version: 1, id: this.store.id, cwd, createdAt: new Date().toISOString(), status: 'created', threadId: null, turnId: null, goal: '', checkpoint: null, toolActivitySinceCheckpoint: false, tools: {}, warnings: [], pendingWarnings: [], config: storedConfig(config) };
     this.monitor = new LimitMonitor(config);
+    this.streamedMessages = [];
+    this.streamedTools = new Set();
     this.queue = Promise.resolve();
     rpc.on('notification', msg => { try { this.onNotification(msg); } catch (e) { this.fail(e, { saveAfterFinish: true }); } });
     rpc.on('disconnect', error => { if (!this.closing) this.fail(error); });
@@ -368,11 +373,29 @@ export class Controller extends EventEmitter {
     }
   }
   recordHistory(turns) {
+    const previousAttention = this.state.needsAttention;
     const recovered = recoverActions(this.state, turns);
+    if (!previousAttention && this.state.needsAttention) this.emit('notice', this.state.needsAttention);
     if (!recovered.length) return;
     this.persist();
     for (const record of recovered) this.store.event('recovered-actions', record);
     this.emit('notice', 'Codex history contains actions missing from the local log. Their outcomes need verification.');
+  }
+  saveBlocks(blocks) {
+    for (const { checkpoint, error } of blocks) {
+      if (error) {
+        this.state.invalidCheckpoint = true;
+        this.store.event('invalid-checkpoint', { message: error });
+        this.emit('notice', `Invalid checkpoint: ${error}`);
+        continue;
+      }
+      // Publish checkpoint and freshness together, keeping prior evidence
+      // if the write fails.
+      const next = { ...this.state, lastTurnCheckpointSaved: true, toolActivitySinceCheckpoint: false, invalidCheckpoint: false };
+      this.store.checkpoint({ ...checkpoint, source: 'agent' }, next);
+      Object.assign(this.state, next);
+      this.emit('checkpoint', this.state.checkpointFile);
+    }
   }
   activateTurn(id, previous) {
     if (typeof id !== 'string' || !id.trim() || id === this.state.lastTurnId || this.previousTurns?.has(id)) {
@@ -452,6 +475,7 @@ export class Controller extends EventEmitter {
       // Record a start as unconfirmed before appending to the journal. Keep
       // its completion in the journal before clearing that durable marker.
       const tool = observeTool(this.state, record);
+      if (tool) this.streamedTools.add(item.id);
       if (method === 'item/completed') {
         this.store.event(method, record);
         if (tool) tool.status = item.status || 'completed';
@@ -462,21 +486,8 @@ export class Controller extends EventEmitter {
       if (method === 'item/completed' && item.type === 'agentMessage') {
         const { text, blocks } = parseAgentMessage(item.text);
         this.emit('message', text);
-        for (const { checkpoint, error } of blocks) {
-          if (error) {
-            this.state.invalidCheckpoint = true;
-            this.store.event('invalid-checkpoint', { message: error });
-            this.emit('notice', `Invalid checkpoint: ${error}`);
-            continue;
-          }
-          // Publish checkpoint and freshness together, keeping prior evidence
-          // if the write fails.
-          const next = { ...this.state, lastTurnCheckpointSaved: true, toolActivitySinceCheckpoint: false };
-          next.invalidCheckpoint = false;
-          this.store.checkpoint({ ...checkpoint, source: 'agent' }, next);
-          Object.assign(this.state, next);
-          this.emit('checkpoint', this.state.checkpointFile);
-        }
+        this.streamedMessages.push(messageReceipt(item));
+        this.saveBlocks(blocks);
       }
       this.persist();
       if (method === 'item/started') this.store.event(method, record);
@@ -486,6 +497,14 @@ export class Controller extends EventEmitter {
       // Completion can include actions missing from the item stream. Recover
       // their identities without duplicating raw results or reasoning.
       this.recordHistory([p.turn]);
+      const final = completionCheckpoint(p.turn, this.streamedMessages, this.streamedTools);
+      if (final?.warning) this.state.needsAttention ||= final.warning;
+      else if (final) {
+        this.saveBlocks(final.blocks);
+        if (final.blocks.some(block => block.checkpoint)) {
+          this.store.event('recovered-checkpoint', { turnId: p.turn.id, itemId: final.id });
+        }
+      }
       const { id, status, error, startedAt, completedAt } = p.turn;
       this.store.event(method, { id, status, error, startedAt, completedAt });
       this.state.lastTurnId = p.turn.id; this.state.turnId = null;
