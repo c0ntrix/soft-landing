@@ -13,7 +13,7 @@ const critical = usage(96), healthy = usage(12);
 const invalid = [usage(null), usage(4, 'broken'), { rateLimitsByLimitId: { codex: null } }];
 const denied = { rateLimits: { spendControlReached: true } };
 
-async function run({ before = [], during = [], reply = {}, settings }, event = 'UserPromptSubmit') {
+function fakeServer({ before = [], during = [], reply = {} }) {
   const rpc = new EventEmitter();
   const notify = params => rpc.emit('notification', { method: 'account/rateLimits/updated', params });
   rpc.initialize = async () => before.forEach(notify);
@@ -23,6 +23,11 @@ async function run({ before = [], during = [], reply = {}, settings }, event = '
     return reply;
   };
   rpc.close = () => { rpc.closed = true; };
+  return rpc;
+}
+
+async function run({ settings, ...scenario }, event = 'UserPromptSubmit') {
+  const rpc = fakeServer(scenario);
   const input = Readable.from([Buffer.from(JSON.stringify({ hook_event_name: event }))]);
   const env = { CODEX_HOME: fileURLToPath(new URL('./empty-profile', import.meta.url)) };
   const output = await quotaHook(event, { input, env, check: config => checkProfile({ ...config, ...settings }, rpc) });
@@ -32,8 +37,8 @@ async function run({ before = [], during = [], reply = {}, settings }, event = '
   return output;
 }
 
-test('a different Codex profile cannot supply a pause during initialization', async () => {
-  for (const params of [critical, denied, { ordinaryUsageAllowed: false }]) {
+test('a different Codex profile cannot supply a warning or pause during initialization', async () => {
+  for (const params of [usage(85), critical, denied, { ordinaryUsageAllowed: false }]) {
     const rpc = Object.assign(new EventEmitter(), {
       expectedHome: fileURLToPath(new URL('../', import.meta.url)),
       initialize: AppServer.prototype.initialize,
@@ -48,6 +53,39 @@ test('a different Codex profile cannot supply a pause during initialization', as
     assert.equal(rpc.listenerCount('notification'), 0);
     assert.equal(rpc.closed, true);
   }
+});
+
+test('a warning before a disconnect still requests a save without claiming a complete read', async () => {
+  const scenario = { during: [usage(85)], reply: new Error('private failure') };
+  for (const event of ['UserPromptSubmit', 'PostToolUse']) {
+    const result = await run(scenario, event);
+    assert.equal(result.decision, undefined);
+    assert.match(result.systemMessage, /15% remaining/);
+    assert.match(result.hookSpecificOutput.additionalContext, /Save at the next safe point/);
+  }
+  const status = await checkProfile(defaults, fakeServer(scenario));
+  assert.equal(status.health, 'unknown');
+  assert.equal(status.canStart, false);
+  assert.doesNotMatch(JSON.stringify(status), /private/);
+  for (const pause of [critical, denied]) {
+    assert.equal((await run({ ...scenario, during: [usage(85), pause] })).decision, 'block');
+  }
+});
+
+test('a failed read cannot turn healthy, malformed or expired usage into a save request', async t => {
+  const reply = new Error('private failure');
+  for (const during of [[], [healthy], [usage('85')], [usage(85, 'broken')], [usage(85, 1)], [usage(85), usage(null)]]) {
+    const result = await run({ during, reply });
+    assert.match(result.systemMessage, /could not check/);
+    assert.equal(result.hookSpecificOutput, undefined);
+  }
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const rpc = fakeServer({ before: [usage(85)] });
+  rpc.request = async () => {
+    t.mock.timers.tick(defaults.staleSeconds * 1000 + 1);
+    throw reply;
+  };
+  await assert.rejects(checkProfile(defaults, rpc), reply);
 });
 
 test('initial quota evidence survives a missing or damaged pool and unrelated valid readings', async () => {

@@ -138,7 +138,8 @@ Each check starts a short-lived local Codex app-server. It reads account
 usage without starting a model turn. This adds latency. The default profile
 can differ from a custom provider, gateway or another account. Missing
 readings trigger a warning and let work continue unless we already saw a
-critical reading or explicit denial during that check.
+critical reading or explicit denial during that check. A fresh low-quota
+notification can still prompt a save if the final read fails.
 
 Use `/hooks` to turn off both hooks or launch a CLI with
 `SOFT_LANDING_CODEX=off`. This leaves the skill available. For the

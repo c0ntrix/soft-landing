@@ -117,12 +117,17 @@ export async function checkProfile(config, rpc = new AppServer({
   try {
     return await readQuotaOnce(rpc, monitor, { excludeResetCreditDetails: true });
   } catch (error) {
-    // A disconnected server can leave valid pause evidence. A different
-    // profile cannot speak for the one that requested this check.
+    // A different profile cannot speak for the one that requested this check.
     if (error instanceof ProfileMismatch) throw error;
     const now = Date.now();
     const observed = monitor.withEvidence(monitor.evaluate(now), now);
-    if (assess(observed).level === 'pause') return observed;
-    throw error;
+    // A fresh notification can still justify asking for a save or a pause.
+    // A failed read can never establish that the account is clear to start.
+    const { level } = assess(observed);
+    if (level !== 'warning' && level !== 'pause') throw error;
+    return {
+      ...observed, health: 'unknown', canStart: false,
+      issues: [...observed.issues, 'Quota read failed. Using limits reported during this check.'],
+    };
   } finally { clearTimeout(timeout); await rpc.close(); }
 }
