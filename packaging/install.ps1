@@ -31,9 +31,13 @@ try {
     & $landingNode $landingInstaller $SkillRoot
     if ($LASTEXITCODE -ne 0) { exit 1 }
 
-    $landingMenu = Join-Path $landingTarget 'app\Start-Soft-Landing.ps1'
-    $landingArguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + $landingMenu + '"'
+    $landingApp = Join-Path $landingTarget 'app'
+    $landingArguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "{0}\Start-Soft-Landing.ps1"'
     try {
+        # Resolve junctions once. Base64 preserves Unicode through PowerShell 5.1's console code page.
+        $landingEncoded = & $landingNode -p "Buffer.from(require('node:fs').realpathSync.native(process.argv[1])).toString('base64')" $landingApp
+        if ($LASTEXITCODE -ne 0 -or -not $landingEncoded) { throw 'Could not resolve the installed app folder.' }
+        $landingApp = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($landingEncoded))
         if (-not $ShortcutDirectory) { $ShortcutDirectory = [Environment]::GetFolderPath('Desktop') }
         [System.IO.Directory]::CreateDirectory($ShortcutDirectory) | Out-Null
         $landingShortcutPath = Join-Path $ShortcutDirectory 'Soft Landing.lnk'
@@ -41,14 +45,14 @@ try {
         $landingShell = New-Object -ComObject WScript.Shell
         $landingShortcut = $landingShell.CreateShortcut($landingShortcutPath)
         $landingShortcut.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $landingShortcut.Arguments = $landingArguments
-        $landingShortcut.WorkingDirectory = Join-Path $landingTarget 'app'
+        $landingShortcut.Arguments = $landingArguments -f $landingApp
+        $landingShortcut.WorkingDirectory = $landingApp
         $landingShortcut.Description = 'Soft Landing - Graceful checkpoints for Codex tasks'
         $landingShortcut.Save()
         Write-Host ('Open the menu by double-clicking ' + $landingShortcutPath)
     } catch {
         Write-Host ('Desktop launcher unavailable. ' + $_.Exception.Message) -ForegroundColor Yellow
-        Write-Host ('Open the menu with Win+R and run' + [Environment]::NewLine + '  powershell.exe ' + $landingArguments)
+        Write-Host ('Open the menu with Win+R and run' + [Environment]::NewLine + '  powershell.exe ' + ($landingArguments -f $landingApp))
     }
     Write-Host ''
     Write-Host 'Installation finished offline. Choose option 1 (Check setup) in the menu to verify Codex sign-in and quota.'

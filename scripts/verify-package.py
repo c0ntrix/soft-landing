@@ -77,7 +77,7 @@ def verify(target, codex_check=False):
             assert hashlib.sha256((package / name).read_bytes()).hexdigest() == digest, name
         plugin = package / 'soft-landing/.codex-plugin/plugin.json'
         assert json.loads(plugin.read_text(encoding='utf-8'))['version'] == VERSION
-        skill_root, desktop = base / "User's [Codex] $ home" / 'skills', base / 'desktop'
+        skill_root, desktop = base / "User's [Codex] $ home 中文" / 'skills', base / 'desktop'
         installed = skill_root / 'soft-landing'
         # Exercise CODEX_HOME and the real setup path without ever discovering a runner account.
         env = {k: v for k, v in os.environ.items() if not k.startswith(('CODEX_', 'OPENAI_', 'SOFT_LANDING_', 'NODE_', 'TEST_'))}
@@ -115,7 +115,15 @@ def verify(target, codex_check=False):
             "});\n", encoding='utf-8')
         runtime = 'node.exe' if os.name == 'nt' else 'node'
         simulated = dict(env, CODEX_BIN=str(payload / 'app/runtime' / runtime))
-        output = offline(command, env=simulated, cwd=base)
+        # A launcher must stay with its original installation when an alias moves.
+        # Directory junctions avoid elevated symlink permissions on Windows.
+        alias = base / 'profile alias'
+        skill_root.parent.mkdir(exist_ok=True)
+        offline([simulated['CODEX_BIN'], '-e',
+                 "require('node:fs').symlinkSync(process.argv[1], process.argv[2], 'junction')",
+                 skill_root.parent, alias])
+        output = offline(command, env=dict(simulated, CODEX_HOME=str(alias)), cwd=base)
+        alias = alias.rename(base / 'renamed profile alias')
         assert not observed.exists() and 'Checking Codex setup' not in output
         assert f'Installed Soft Landing {VERSION}' in output and 'Check setup' in output
         assert 'View a paused example (offline)' in output
@@ -140,11 +148,13 @@ def verify(target, codex_check=False):
             check = """[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
             $link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:TEST_LINK)
             [Console]::WriteLine($link.TargetPath)
-            [Console]::WriteLine($link.Arguments)"""
-            shell_path, args = offline([*powershell, '-Command', check], env=dict(env, TEST_LINK=str(launcher))).splitlines()
+            [Console]::WriteLine($link.Arguments)
+            [Console]::WriteLine($link.WorkingDirectory)"""
+            shell_path, args, working_dir = offline([*powershell, '-Command', check], env=dict(env, TEST_LINK=str(launcher))).splitlines()
             # Compare the actual files. The temporary directory can use an 8.3 alias.
             system_shell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
             assert Path(shell_path).samefile(system_shell), shell_path
+            assert Path(working_dir).samefile(app), working_dir
             prefix = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "'
             assert args.startswith(prefix) and args.endswith('"'), args
             menu_path = Path(args[len(prefix):-1])
@@ -179,12 +189,17 @@ def verify(target, codex_check=False):
         conflict = dict(desktop_env, CODEX_HOME=str(base / 'different profile'))
         output = offline([node, '-e', drive, *shortcut], env=conflict, cwd=base)
         assert 'CODEX_HOME' in output and not observed.exists(), output
-        if os.name != 'nt':
-            alias = base / 'profile alias'
-            alias.symlink_to(skill_root.parent, target_is_directory=True)
-            result = offline([node, cli, 'doctor', '--json'], cwd=base, env=dict(desktop_env, CODEX_HOME=str(alias)))
-            assert json.loads(result)['ok'] and Path(observed.read_text(encoding='utf-8')).samefile(skill_root.parent)
-            observed.unlink()
+        result = offline([node, cli, 'doctor', '--json'], cwd=base, env=dict(desktop_env, CODEX_HOME=str(alias)))
+        assert json.loads(result)['ok'] and Path(observed.read_text(encoding='utf-8')).samefile(skill_root.parent)
+        observed.unlink()
+        # A wrapper could override the pinned path after it starts. Reject
+        # another reported profile before sending any account request.
+        requests = base / 'profile-requests.log'
+        other = dict(desktop_env, TEST_SERVER_HOME=str(base / 'different profile'), TEST_QUOTA_LOG=str(requests))
+        result = offline([node, cli, 'doctor', '--json'], expected=2, env=other, cwd=base)
+        assert 'CODEX_HOME' in json.loads(result)['error']
+        assert requests.read_text().splitlines() == ['initialize']
+        observed.unlink()
         # A damaged local path must not silently select the default account.
         saved = profile.rename(base / 'saved-home.txt')
         assert 'No Soft Landing tasks' in offline([node, cli, 'status', '--cwd', project])
@@ -225,8 +240,11 @@ def verify(target, codex_check=False):
         if os.name == 'nt':
             output = offline([*command, '-SkillRoot', skill_root, '-NoCheck'], env=update_env)
         else:
-            update_env.update(SOFT_LANDING_SKILL_ROOT=str(skill_root), SOFT_LANDING_NO_CHECK='1')
+            update_env.update(SOFT_LANDING_SKILL_ROOT=str(skill_root), SOFT_LANDING_NO_CHECK='1', LC_ALL='en_US.UTF-8')
             output = offline(['/bin/bash', package / 'install.sh'], env=update_env)
+            # Exercise the exact copy/paste command in the default Mac shell.
+            fallback = next(line for line in output.splitlines() if line.strip().startswith('/bin/bash '))
+            assert 'SOFT LANDING' in offline(['/bin/zsh', '-f', '-c', fallback], env=update_env, input='0\n')
         assert 'Checking Codex setup' not in output and not (base / 'unused').exists()
         assert 'Desktop launcher unavailable' in output and 'double-clicking' not in output
         assert launcher.read_text() == 'user shortcut'
