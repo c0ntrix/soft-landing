@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { loadConfig, validateConfig } from './config.js';
 import { Controller } from './controller.js';
 import { version } from './environment.js';
-import { assertSameHome } from './profile.js';
+import { assertSameHome, sameWorkspace } from './profile.js';
 import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy, validateSavedMonitor } from './limits.js';
 import { RunStore, acquireLock, unlock } from './store.js';
@@ -110,7 +110,7 @@ function showStatus(cwd, values) {
 }
 
 function savedSettings(cwd, state, configFile) {
-  if (state.cwd !== cwd) throw new Error('Saved task does not match this workspace.');
+  if (!sameWorkspace(state.cwd, cwd)) throw new Error('Saved task does not match this workspace.');
   const saved = state.config;
   if (!configFile && (!saved || typeof saved !== 'object' || Array.isArray(saved) || !Object.keys(saved).length)) {
     throw new Error('No usable quota settings saved for this task. Inspect the run and supply a configuration file to resume.');

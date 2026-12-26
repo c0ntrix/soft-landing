@@ -3,7 +3,7 @@ import { AppServer } from './rpc.js';
 import { journalItem } from './journal.js';
 import { LimitMonitor } from './limits.js';
 import { continuationPrompt, observeTool, recoverActions, withGuidance } from './recovery.js';
-import { assertSameHome, checkedOwner, mismatchedSetting } from './profile.js';
+import { assertSameHome, checkedOwner, mismatchedSetting, sameWorkspace } from './profile.js';
 import { RunStore, snapshot, parseCheckpoints } from './store.js';
 
 export const checkpointInstructions = `You are working in a Codex Soft Landing managed session.
@@ -166,7 +166,9 @@ export class Controller extends EventEmitter {
     this.resuming = resume;
     if (resume) {
       this.state = this.store.load();
-      if (this.state.cwd !== this.cwd) throw new Error('Run belongs to a different workspace');
+      if (!sameWorkspace(this.state.cwd, this.cwd)) throw new Error('Run belongs to a different workspace');
+      // Future checkpoints must use the selected folder even if an old link moves.
+      this.state.cwd = this.cwd;
       if (!this.state.threadId && !['created', 'waiting-for-budget'].includes(this.state.status)) throw new Error('Thread creation outcome is unknown. Inspect Codex history before starting a new run.');
       // Older versions only recorded the status before sending turn/start.
       if (this.state.status === 'starting' && !this.state.turnId) this.state.startPending = true;

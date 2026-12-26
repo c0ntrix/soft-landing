@@ -1,20 +1,27 @@
 import { hash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { delimiter, dirname, isAbsolute, relative } from 'node:path';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { delimiter, dirname, isAbsolute } from 'node:path';
 
 function sameDirectory(expected, actual, { mustExist = false } = {}) {
   if (![expected, actual].every(path => typeof path === 'string' && isAbsolute(path))) return false;
-  if (!mustExist && !relative(expected, actual)) return true;
-  // macOS aliases /var to /private/var. Windows shortcuts can use 8.3 paths.
-  try { return !relative(realpathSync.native(expected), realpathSync.native(actual)); }
-  catch { return false; }
+  if (!mustExist && expected === actual) return true;
+  // Let the filesystem resolve case, Unicode spellings, links and 8.3 paths.
+  // path.relative would also fold case on case-sensitive Windows directories.
+  try {
+    const resolved = realpathSync.native(expected);
+    return resolved === realpathSync.native(actual) && statSync(resolved).isDirectory();
+  } catch { return false; }
+}
+
+export function sameWorkspace(expected, actual) {
+  return sameDirectory(expected, actual, { mustExist: true });
 }
 
 export function mismatchedSetting(session, options) {
   // Resumed threads can retain historical metadata. Prefer the effective
   // settings, falling back only when an older server omits a field.
   const { thread, cwd = thread.cwd, modelProvider = thread.modelProvider, approvalPolicy, sandbox } = session;
-  if (cwd !== undefined && !sameDirectory(options.cwd, cwd, { mustExist: true })) return 'project folder';
+  if (cwd !== undefined && !sameWorkspace(options.cwd, cwd)) return 'project folder';
   if (approvalPolicy !== undefined && approvalPolicy !== options.approvalPolicy) return 'approval policy';
   if (modelProvider !== undefined && modelProvider !== options.modelProvider) return 'OpenAI provider';
   if (sandbox !== undefined && sandbox?.type !== 'readOnly' &&

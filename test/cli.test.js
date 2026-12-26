@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { main } from '../src/cli.js';
+import { assertSameHome, mismatchedSetting } from '../src/profile.js';
 import { RunStore } from '../src/store.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
@@ -102,6 +103,62 @@ test('CLI version and help use the package version without starting Codex', t =>
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(run('--version'), version);
   assert.ok(run('--help').startsWith('Soft Landing ' + version + '\n'));
+});
+
+test('saved quota and resume accept only aliases of the same project folder', async t => {
+  const { cwd: root } = project(t);
+  const cwd = join(root, 'Café Santé');
+  mkdirSync(cwd);
+  const alias = join(root, 'original link'), other = join(root, 'other');
+  const moved = join(cwd, 'moved link');
+  const type = process.platform === 'win32' ? 'junction' : 'dir';
+  mkdirSync(other);
+  symlinkSync(cwd, alias, type);
+  symlinkSync(other, moved, type);
+  const fixture = new URL('./fixtures/task-server.js', import.meta.url);
+  writeFileSync(join(root, 'app-server'), 'import(' + JSON.stringify(fixture.href) + ');\n');
+  const log = join(root, 'calls');
+  const store = new RunStore(cwd, 'saved');
+  const paths = [[alias, true], [other, false], [moved, false], [join(root, 'missing'), false], ['.', false]];
+  // Lexically this looks like cwd. On POSIX the link changes the parent.
+  if (process.platform !== 'win32') paths.push([moved + '/..', false]);
+  // On a sensitive volume these spellings can be independent, existing projects.
+  for (const name of ['Café Santé'.normalize('NFD'), 'café santé']) {
+    const path = join(root, name);
+    const same = existsSync(path);
+    if (!same) mkdirSync(path);
+    paths.push([path, same]);
+  }
+  for (const [saved, same] of paths) {
+    store.save({ cwd: saved, status: 'paused', goal: 'Draft', threadId: 'package-thread', config: { mode: 'finish' } });
+    const before = store.load();
+    assert.equal(mismatchedSetting({ cwd: saved, thread: {} }, { cwd }), same ? undefined : 'project folder');
+    if (same) assertSameHome(saved, cwd);
+    else assert.throws(() => assertSameHome(saved, cwd), /original profile/);
+    for (const command of ['limits', 'resume']) {
+      const args = [command, '--cwd', cwd, '--run', store.id];
+      if (!same) {
+        await assert.rejects(main(args), /does not match this workspace/);
+        assert.deepEqual(store.load(), before);
+        continue;
+      }
+      writeFileSync(log, '');
+      const result = spawnSync(process.execPath, [cli, ...args], {
+        cwd: root, windowsHide: true, timeout: 10000, encoding: 'utf8',
+        env: { CODEX_BIN: process.execPath, TEST_QUOTA_LOG: log, SystemRoot: process.env.SystemRoot || '' },
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+      if (command === 'limits') {
+        assert.deepEqual(store.load(), before);
+        assert.doesNotMatch(readFileSync(log, 'utf8'), /thread\/|turn\//);
+      } else {
+        assert.equal(store.load().status, 'turn-completed');
+        assert.equal(store.load().cwd, cwd);
+        assert.match(readFileSync(log, 'utf8'), /thread\/resume/);
+      }
+    }
+  }
 });
 
 test('another Codex home cannot read quota for or resume a saved task', t => {
