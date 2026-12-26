@@ -321,6 +321,48 @@ test('a previous owner cannot update or release a replacement lock', t => {
   assert.deepEqual(readdirSync(join(cwd, '.soft-landing')), ['.gitignore']);
 });
 
+test('a live store cannot write through a new owner or a copy of the original storage', t => {
+  for (const replacement of ['other lock', 'copied folder']) {
+    const cwd = workspace(t);
+    const root = join(cwd, '.soft-landing');
+    const lock = acquireLock(cwd);
+    const store = new RunStore(cwd).guard(lock);
+    store.checkpoint(cp, { cwd, goal: 'first' });
+    const copy = join(cwd, 'backup');
+    fs.renameSync(root, copy);
+    assert.throws(() => store.save({ goal: 'second' }), /lock ownership/);
+    assert.equal(existsSync(root), false);
+    if (replacement === 'copied folder') fs.cpSync(copy, root, { recursive: true });
+    else acquireLock(cwd);
+    const before = readFileSync(join(root, 'controller.lock'));
+    assert.throws(() => store.event('tool', { text: 'private' }), /lock ownership/);
+    assert.throws(() => store.checkpoint(cp, { cwd }), /lock ownership/);
+    lock.release();
+    assert.deepEqual(readFileSync(join(root, 'controller.lock')), before);
+    assert.equal(existsSync(join(store.dir, 'events.jsonl')), false);
+  }
+});
+
+test('a missing ignore rule is restored but a missing or replaced active run stops writes', t => {
+  const cwd = workspace(t);
+  const lock = acquireLock(cwd);
+  t.after(() => lock.release());
+  const store = new RunStore(cwd).guard(lock);
+  store.save({ cwd, goal: 'first' });
+  const file = join(store.dir, '.gitignore');
+  rmSync(file);
+  store.event('test', { text: 'private' });
+  assert.equal(readFileSync(file, 'utf8'), '*\n');
+  const resumed = new RunStore(cwd, store.id).guard(lock);
+  assert.equal(resumed.load().goal, 'first');
+  fs.renameSync(store.dir, join(cwd, 'backup'));
+  assert.throws(() => store.save({ goal: 'later' }), /run folder changed/);
+  assert.equal(existsSync(store.dir), false);
+  mkdirSync(store.dir);
+  assert.throws(() => resumed.event('test', { text: 'private' }), /run folder changed/);
+  assert.deepEqual(readdirSync(store.dir), []);
+});
+
 test('a damaged or live child lock is preserved for manual inspection', t => {
   const cwd = workspace(t);
   const file = join(cwd, '.soft-landing/controller.lock');

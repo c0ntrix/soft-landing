@@ -49,7 +49,7 @@ const evidence = { date: new Date().toISOString(), cwd, simulated: ['10% remaini
 const lock = acquireLock(cwd);
 let c, timeout;
 try {
-  c = new Controller({ cwd, config }); lock.update(c.rpc.child.pid);
+  c = new Controller({ cwd, config, store: new RunStore(cwd).guard(lock) }); lock.update(c.rpc.child.pid);
   const firstPid = c.rpc.child.pid;
   const runId = c.store.id;
   evidence.runId = runId;
@@ -100,7 +100,7 @@ try {
   evidence.real.push('matching critical steer accepted; subsequent agent checkpoint captured phase1.txt=437; paused before the second command');
   evidence.first = { pid: firstPid, status: first.status, threadId: first.threadId, turnId: first.lastTurnId, warnings: first.warnings, checkpointFile: first.checkpointFile, phase1: before };
 
-  c = new Controller({ cwd, config, store: new RunStore(cwd, runId) }); lock.update(c.rpc.child.pid);
+  c = new Controller({ cwd, config, store: new RunStore(cwd, runId).guard(lock) }); lock.update(c.rpc.child.pid);
   assert.notEqual(c.rpc.child.pid, firstPid);
   await c.prepare({ resume: true });
   assert.equal(c.state.threadId, first.threadId);

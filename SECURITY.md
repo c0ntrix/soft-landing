@@ -78,6 +78,12 @@ rules and the root `.gitignore`. New managed and portable records also
 carry their own ignore rule. Interrupted portable saves can leave hidden
 temporary folders.
 
+Keep the project and its task records in place while Codex is running.
+Exclude `.soft-landing/` from cleanup tools that remove ignored files.
+The controller checks its lock and active run folder before writes. A
+missing lock can only be detected at the next check. If a folder moved,
+stop both processes and inspect the original records before resuming.
+
 Before publishing, check for tracked files from the project root.
 
 ```sh

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -53,8 +53,23 @@ async function start(t, scenario) {
     assert.equal(state().status, 'turn-completed');
     return JSON.parse(read('resume-input.txt').split('\n')[1]);
   }
-  return { child, closed, id, file, read, state, run, resume, env };
+  return { child, closed, id, file, read, state, run, resume, env, output: () => output };
 }
+
+test('the CLI stops without recreating private records after a project cleanup', async t => {
+  const { closed, id, file, read, output } = await start(t, 'moved-records');
+  const saved = 'saved/runs/' + id + '/state.json';
+  renameSync(file('.soft-landing'), file('saved'));
+  const before = read(saved);
+  writeFileSync(file('continue.txt'), '');
+  const [code, signal] = await closed;
+  assert.equal(signal, null);
+  assert.notEqual(code, 0, output());
+  assert.match(output(), /lock ownership changed/);
+  assert.doesNotMatch(output(), /turn-completed/);
+  assert.equal(existsSync(file('.soft-landing')), false);
+  assert.equal(read(saved), before);
+});
 
 function checkRecovery({ id, run, resume, env, file, state }) {
   const denied = state();

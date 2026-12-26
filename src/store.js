@@ -6,6 +6,7 @@ import { resolve, relative, isAbsolute, join, dirname, sep } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { readLegacyState } from './recovery.js';
+import { bindProject } from './inputs.js';
 
 export const portablePrefix = 'portable-';
 
@@ -103,7 +104,9 @@ export function acquireLock(cwd) {
     if (e.code === 'EEXIST') throw new Error('Workspace locked. Inspect status; use unlock only after the previous controller and its app-server have stopped.');
     throw e;
   }
+  let location;
   const owned = () => {
+    if (location && !location.unchanged()) return false;
     try {
       const current = readLock(join(storageRoot(cwd), 'controller.lock'));
       return current.token === owner.token && current.pid === owner.pid;
@@ -111,11 +114,17 @@ export function acquireLock(cwd) {
   };
   // Another controller may own the path by the time a retry runs.
   const release = () => retrySharingConflict(() => { if (owned()) unlinkSync(file); });
-  try { ensurePrivateRules(root); }
+  try { location = bindProject(root); ensurePrivateRules(root); }
   catch (error) { release(); throw error; }
+  function assertOwned(project) {
+    if (project !== cwd || !owned()) {
+      throw new Error('Workspace lock ownership changed. Stop and check the original .soft-landing folder before resuming.');
+    }
+  }
   return {
+    assertOwned,
     update(childPid) {
-      if (!owned()) throw new Error('Workspace lock ownership changed.');
+      assertOwned(cwd);
       atomicJson(file, { ...owner, childPid });
     },
     release,
@@ -314,21 +323,33 @@ function latestTurnEvent(dir) {
 }
 
 export class RunStore {
-  #prepared = false;
+  #location;
+  #lock;
   constructor(cwd, id = randomUUID()) {
     if (typeof id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(id)) throw new Error('Invalid run ID');
     this.cwd = cwd;
     this.id = id;
   }
   get dir() { return directory(join(runsRoot(this.cwd), this.id)); }
-  // User-owned parent rules can allow JSON and log files. Protect each
-  // run at the first write, leaving offline inspection entirely read-only.
-  #writeDir() {
+  // Bind existing runs before the first asynchronous setup step. Offline
+  // readers need neither a lock nor a writable directory.
+  guard(lock) {
+    lock.assertOwned(this.cwd);
+    this.#lock = lock;
     const dir = this.dir;
-    if (!this.#prepared) {
-      ensurePrivateRules(dir, '.soft-landing/runs/' + this.id);
-      this.#prepared = true;
+    if (lstatSync(dir, { throwIfNoEntry: false })) this.#location ??= bindProject(dir);
+    return this;
+  }
+  // Cleanup of ignored files can remove a whole active run. Never recreate
+  // it on the next save, including a retry after the first write failed.
+  #writeDir() {
+    this.#lock?.assertOwned(this.cwd);
+    const dir = this.dir;
+    if (this.#location && !this.#location.unchanged()) {
+      throw new Error('The active run folder changed or is unavailable. Check the original task before resuming.');
     }
+    ensurePrivateRules(dir, '.soft-landing/runs/' + this.id);
+    this.#location ??= bindProject(dir);
     return dir;
   }
   load() {

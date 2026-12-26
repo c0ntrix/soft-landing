@@ -93,6 +93,7 @@ setTimeout(() => {}, 6000);\n`); // Bounded wait, no further effects if the help
   }
 
   try {
+    store.guard(lock);
     const first = await turn({ goal });
     const interruptedState = first.state;
     assert.equal(first.signal, 'SIGKILL', interruptedState.error || 'Missed the interrupted write');

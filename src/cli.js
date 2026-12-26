@@ -210,6 +210,7 @@ async function runTask({ cwd, config, store, saved, prompt, menu, reviewedFiles 
   process.on('SIGINT', onSignal);
   try {
     lock = acquireLock(cwd);
+    store.guard(lock);
     // The preview and configuration may predate another controller's last write.
     if (resume && !isDeepStrictEqual(store.load(), saved)) {
       throw new Error('This task changed. Review the saved task again before resuming.');
