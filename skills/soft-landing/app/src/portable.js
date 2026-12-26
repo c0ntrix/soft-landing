@@ -85,6 +85,9 @@ const pickNotes = record => Object.fromEntries(Object.keys(fields).map(key => [k
 
 function reviewable(cwd, state) {
   if (!available(cwd, state)) return false;
+  // Portable saves always use ISO UTC. Date.parse also accepts comments
+  // and normalizes impossible dates, which can change the newest selection.
+  if (new Date(state.checkpoint.at).toISOString() !== state.checkpoint.at) return false;
   try { validateNotes(pickNotes(state.checkpoint)); }
   catch (error) {
     if (error instanceof InputError) return false;
@@ -98,7 +101,7 @@ function reviewable(cwd, state) {
 function sharedCheckpoint(cwd, id) {
   const state = new RunStore(cwd, id).load();
   if (!available(cwd, state) || state.checkpoint.source !== 'agent' || state.kind === 'portable') {
-    throw new Error('Choose a managed task with an agent checkpoint in this project. Check status --summary first.');
+    throw new Error('Choose a managed task with an agent checkpoint in this project. Check status --run ID --summary first.');
   }
   const { checkpoint } = state;
   const notes = pickNotes(checkpoint);
@@ -239,7 +242,10 @@ export function checkpointTools(folder, sharedRef) {
       // The client may send this message to a remote model. Keep local
       // filenames, saved data and OS diagnostics on the user's machine.
       if (error instanceof InputError) throw error;
-      throw new Error('Cannot access that checkpoint. Check the project and any active task locally with status.');
+      if (name === 'save_checkpoint') {
+        throw new Error('Could not confirm the save. Check write permissions and use status --list to check for an active task or existing checkpoint before retrying.');
+      }
+      throw new Error('Cannot access that checkpoint. Check the project and any active task locally with status --list.');
     }
     checkProject();
     return result;

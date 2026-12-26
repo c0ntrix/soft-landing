@@ -1,6 +1,6 @@
 import { checkpointSaveWarning, needsVerification, possiblePartialEffects } from './recovery.js';
 import { existsSync, readdirSync } from 'node:fs';
-import { RunStore, runsRoot, compareCheckpointFiles } from './store.js';
+import { RunStore, runsRoot, compareCheckpointFiles, portablePrefix } from './store.js';
 import { formatFiveHourPolicy, percentage } from './limits.js';
 
 function lastActivity(run) {
@@ -21,7 +21,10 @@ export function listRuns(cwd, { include = () => true, select = run => run } = {}
   if (!existsSync(root)) return [];
   const rows = [];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.isSymbolicLink() || !include(entry.name)) continue;
+    if (!include(entry.name)) continue;
+    // Keep a damaged portable ID visible. RunStore rejects links and files
+    // without following them, so --latest cannot silently select older work.
+    if ((!entry.isDirectory() || entry.isSymbolicLink()) && !entry.name.startsWith(portablePrefix)) continue;
     let run;
     try { run = new RunStore(cwd, entry.name).load(); }
     catch (error) { run = { id: entry.name, status: 'unreadable', error: error.message }; }

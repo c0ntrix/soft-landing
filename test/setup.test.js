@@ -114,7 +114,7 @@ test('CLI reports unknown run IDs without creating saved tasks or starting Codex
         timeout: 10000,
       });
       assert.equal(result.status, 1, result.stderr);
-      assert.match(result.stderr, /No saved state for run missing.*status without --run/);
+      assert.match(result.stderr, /No saved state for run missing.*status --list/);
       assert.equal(existsSync(join(root, '.soft-landing')), false);
     }
   } finally { rmSync(root, { recursive: true, force: true }); }

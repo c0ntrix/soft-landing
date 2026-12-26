@@ -90,6 +90,8 @@ test('malformed, oversized or unauthorized input never echoes the payload or cre
   const valid = JSON.stringify(notes);
   for (const [input, error] of [
     ['', /stdin/], ['{private', /JSON object/], [valid + '\n' + valid, /one .*JSON object/],
+    ['{"goal":"private","go\\u0061l":"changed","nextStep":"Check"}', /only once/],
+    ['{"goal":"Check","nextStep":"Ask","uncertain":["private"],"uncertain":[]}', /only once/],
     [Buffer.concat([Buffer.from('{"goal":"'), Buffer.of(0xff), Buffer.from('","nextStep":"private"}')]), /UTF-8/],
     ['null', /JSON object/], [`[${valid}]`, /JSON object/], ['{"goal":"private"}', /nextStep/],
     [JSON.stringify({ ...notes, cwd: 'private' }), /optional lists/],
@@ -99,6 +101,13 @@ test('malformed, oversized or unauthorized input never echoes the payload or cre
     [valid + ' '.repeat(1024 * 1024 + 1 - Buffer.byteLength(valid)), /1 MiB/],
   ]) assert.match(run(['save', '--json'], input, 1), error);
   assert.deepEqual(readdirSync(cwd), []);
+});
+
+test('colons, backslashes and quotes inside notes do not count as extra fields', t => {
+  const { run } = project(t);
+  const goal = 'Check \\"x\\": "goal": :\\\\ before retrying.';
+  run(['save', '--json'], JSON.stringify({ ...notes, goal, nextStep: 'Check the review.' }));
+  assert.equal(JSON.parse(run(['review'])).checkpoint.goal, goal);
 });
 
 test('save accepts only its own options and respects the managed task lock', async t => {

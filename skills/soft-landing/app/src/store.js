@@ -384,7 +384,7 @@ export class RunStore {
     catch (error) {
       if (error instanceof SyntaxError) throw new Error(`Invalid JSON in state.json for run ${this.id}. ${recovery}`);
       if (error.code !== 'ENOENT') throw error;
-      const help = lstatSync(dir, { throwIfNoEntry: false }) ? recovery : 'Use status without --run in this workspace to list saved tasks.';
+      const help = lstatSync(dir, { throwIfNoEntry: false }) ? recovery : 'Use status --list in this workspace to list saved tasks.';
       throw new Error(`No saved state for run ${this.id}. ${help}`);
     }
     if (state?.id !== this.id) throw new Error(`Saved task does not match run ${this.id}. ${recovery}`);

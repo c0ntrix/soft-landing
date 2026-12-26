@@ -29,6 +29,7 @@ Usage:
   start --prompt "TASK" [--thresholds WARN/PAUSE | --config FILE]
   start --prompt-file FILE [--thresholds WARN/PAUSE | --config FILE]
   save [--cwd DIRECTORY] [--json]
+  review [--run ID | --latest] [--cwd DIRECTORY]
   status [--run ID] [--json]
   status --list
   status --run ID --summary
@@ -45,6 +46,8 @@ Use --cwd DIRECTORY to select a project. The current folder is the default excep
 The save command reads one UTF-8 JSON object from stdin and stores a portable checkpoint offline.
 Include goal and nextStep strings. Optional lists are completed, open, tests, uncertain and files.
 Omit secrets. MCP clients connected to this project can read all its portable checkpoints.
+The review command prints one portable checkpoint and current file checks as JSON. It works offline.
+With several portable checkpoints, choose an ID from status --list or use --latest for the newest.
 Use --share-preview to review one managed checkpoint offline before sharing it.
 The experimental claude command opens an interactive POSIX session. Quota appears only when reported.
 Status works offline. Use status --list for IDs, dates and statuses without task text.
@@ -57,14 +60,14 @@ const string = { type: 'string' };
 const flag = { type: 'boolean' };
 const options = {
   cwd: string, config: string, thresholds: string, run: string, resume: string, prompt: string, 'prompt-file': string,
-  list: flag, summary: flag, files: flag, 'share-preview': flag, share: string, json: flag,
+  list: flag, summary: flag, files: flag, 'share-preview': flag, share: string, json: flag, latest: flag,
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
 };
 const taskOptions = ['config', 'prompt', 'prompt-file'];
 const commands = {
   doctor: ['json'], status: ['run', 'list', 'summary', 'files', 'share-preview', 'json'], limits: ['config', 'thresholds', 'run'],
   start: [...taskOptions, 'thresholds'], resume: [...taskOptions, 'run'], unlock: [], mcp: ['share'],
-  claude: ['thresholds', 'resume'], save: ['json'],
+  claude: ['thresholds', 'resume'], save: ['json'], review: ['run', 'latest'],
 };
 
 function parseCommand(args) {
@@ -98,6 +101,7 @@ function parseCommand(args) {
   }
   if (seen.has('thresholds') && seen.has('config')) throw new Error('Use either --thresholds or --config.');
   if (seen.has('thresholds') && seen.has('run')) throw new Error('Use either limits --run or limits --thresholds.');
+  if (seen.has('latest') && seen.has('run')) throw new Error('Use either review --run ID or review --latest.');
   return { command, values };
 }
 
@@ -118,11 +122,16 @@ export function displayLimits(result) {
   }
 }
 
+// Preserve the original notes for JSON readers without replaying terminal controls.
+function printReview(json) {
+  console.log(json.replace(/[\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
+    c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
+}
+
 export function printSharePreview(cwd, id) {
   const { review, args } = sharePreview(cwd, id);
   console.log('Offline preview. The client can send these notes and live file checks to its model provider.');
-  console.log(JSON.stringify(review, null, 2).replace(/[\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,
-    c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
+  printReview(JSON.stringify(review, null, 2));
   return args;
 }
 
@@ -142,8 +151,24 @@ async function readNotes() {
   } catch { throw new Error('Cannot read stdin. ' + usage); }
   if (length > bytes.length) throw new Error('Keep the JSON on stdin within 1 MiB.');
   // Parser diagnostics can quote the original input.
-  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length))); }
+  let text, notes;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length));
+    notes = JSON.parse(text);
+  }
   catch { throw new Error(usage); }
+  // Notes are a flat object of strings and lists of strings. JSON.parse
+  // silently keeps the last duplicate, which could discard a restriction.
+  if (notes && typeof notes === 'object' && !Array.isArray(notes)) {
+    let fields = 0, quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === '\\') i++;
+      else if (text[i] === '"') quoted = !quoted;
+      else if (!quoted && text[i] === ':') fields++;
+    }
+    if (fields !== Object.keys(notes).length) throw new Error('Use a flat JSON object and include each field only once.');
+  }
+  return notes;
 }
 
 async function saveCheckpoint(values) {
@@ -154,6 +179,30 @@ async function saveCheckpoint(values) {
   console.log(`Saved portable checkpoint ${id}`);
   console.log(`Review it in this project with status --run ${id} --summary.`);
   if (unchecked.length) console.log(`Inspect unchecked files (${unchecked.length}) with status --run ${id} --files.`);
+}
+
+function reviewCheckpoint({ cwd, run, latest }) {
+  const { call } = checkpointTools(cwd || process.cwd());
+  const choose = 'Use status --list to choose a portable ID, then review --run ID.';
+  if (!run) {
+    const { checkpoints: [first, second], warning } = JSON.parse(call('list_checkpoints', {}));
+    // A damaged record can be newer than every checkpoint we can still read.
+    if (warning) throw new Error('Some portable checkpoints are damaged or belong to another project. ' + choose);
+    if (!first) throw new Error('No portable checkpoints in this project. Check status --list for managed tasks.');
+    if (second && Date.parse(first.at) === Date.parse(second.at)) {
+      throw new Error('Several checkpoints share the newest timestamp. ' + choose);
+    }
+    if (second && !latest) {
+      throw new Error('Several portable checkpoints found. ' + choose + ' For the newest, use review --latest.');
+    }
+    run = first.id;
+  }
+  let review;
+  try { review = call('review_checkpoint', { id: run }); }
+  catch {
+    throw new Error('Cannot review that ID in this project. ' + choose + ' For managed tasks use status --run ID --summary.');
+  }
+  printReview(review);
 }
 
 // Corrupt saves can include invalid IDs, free-form statuses or annotated dates.
@@ -319,6 +368,7 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
   }
   if (command === 'mcp') return serveMcp(checkpointTools(values.cwd, values.share));
   if (command === 'save') return saveCheckpoint(values);
+  if (command === 'review') return reviewCheckpoint(values);
   const cwd = projectFolder(values.cwd || process.cwd());
   if (command === 'claude') return launchClaude(cwd, values.thresholds ? thresholdConfig(values.thresholds) : defaults, { resume: values.resume });
   if (command === 'status') return showStatus(cwd, values);
