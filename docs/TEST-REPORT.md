@@ -1,13 +1,14 @@
 # What we tested
 
-**Two real Codex sessions paused and resumed on Apple silicon.** Both used
-a ChatGPT sign-in and real project files. Both used controlled pause
-conditions. We did not exhaust a real allowance or redeem a reset.
+**Each task resumed in its original Codex thread.** On December 26, 2026,
+we tested [beta 2](https://github.com/c0ntrix/soft-landing/commit/c606e189b5c640008162bb047bcc0b0d363c3b96)
+on Apple silicon with Codex CLI 0.178.0, a ChatGPT sign-in and real files.
+We controlled the pause conditions. We did not exhaust an allowance or
+redeem a reset.
 
 ## A quota warning during a command
 
-On December 26, 2026, the [source controller](https://github.com/c0ntrix/soft-landing/commit/caa7fbcc62b20072989596c72e64e9e248d671d9)
-ran with Node 26.15.1 and Codex CLI 0.178.0 on macOS.
+We ran the source controller with Node 26.15.1.
 
 1. The task asked for two separate commands. The first wrote `437` and
    waited. While it ran, the harness injected **10% remaining** into the
@@ -25,9 +26,8 @@ the source checkout. It spends real quota and leaves local evidence under
 
 ## A manual edit and a change of plan
 
-The [beta 2 Mac build](https://github.com/c0ntrix/soft-landing/commit/2267bc94bc602b5633f4b1b33245aa8444d72652)
-was installed into a temporary skill folder. It ran with bundled Node 24.24.0,
-a minimal launcher PATH and the same real Codex CLI.
+We installed the Mac ZIP into a temporary skill folder. It ran with
+bundled Node 24.24.0 and a minimal launcher PATH.
 
 1. The task was to write a foreword and then edit chapter two. One Ctrl+C
    during the first command paused it before the second edit.
@@ -39,6 +39,19 @@ a minimal launcher PATH and the same real Codex CLI.
 4. The same thread verified the edit, created the note and saved a checkpoint.
    The foreword and chapter two retained their exact bytes and timestamps.
 
+## Compatibility checks
+
+- **Upgrading from beta 1.** We ran the [previous CLI](https://github.com/c0ntrix/soft-landing/tree/v0.2.0-beta.1)
+  against a scripted server, then opened its saved tasks in beta 2.
+  All 27 cases passed. They included lost start receipts, repeated quota
+  holds, incomplete history and a 30-second pause request timeout.
+  Offline review left the saved files unchanged.
+- **[Codex CLI 0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0).**
+  On Apple silicon, a clean profile found the installed skill and icons.
+  Setup reported the missing sign-in. A temporary thread returned the
+  expected sandbox, approval policy and provider. We did not start a
+  model turn with this version.
+
 ## Offline coverage
 
 Run these commands from a checkout. They need no account.
@@ -48,11 +61,13 @@ node --test test/*.test.js
 node scripts/offline-demo.js
 ```
 
-The tests use disposable workspaces and scripted responses. Cases include
+All 298 tests passed on Apple silicon with Node 22.0.0. The suite uses
+disposable workspaces and scripted responses. Cases include
 overlapping quota updates, resets, missing data, interrupted writes,
 unconfirmed actions, a killed process, stale locks and changed files.
-Platform-specific tests run where supported. The [native package checks](PACKAGE-CHECK.md)
-exercise Windows x64, macOS Apple silicon and macOS Intel without a live model.
+Platform-specific tests run where supported. The [three native jobs](https://github.com/c0ntrix/soft-landing/actions/runs/51885715840)
+also run the [package checks](PACKAGE-CHECK.md) on Windows x64, Apple silicon
+and Intel Macs without a live model.
 
 ## Earlier versions
 
