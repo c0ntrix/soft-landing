@@ -486,7 +486,18 @@ export class Controller extends EventEmitter {
     if (pause) this.pauseRequested = true;
     const text = `SOFT LANDING ${pause ? 'HANDOFF' : 'WARNING'}: ${JSON.stringify(warnings)}. ${pause ? 'Pause in an orderly way now: finish only the current necessary safety check, emit a factual checkpoint, list uncertain tool outcomes, and end this turn. Do not start another milestone.' : 'Finish the task only if realistically achievable within the remaining budget. Reduce optional scope; retain necessary checks. Save a milestone checkpoint now. If completion is doubtful, checkpoint and end this turn.'}`;
     const record = { warnings, handoff: pause, turnId: this.state.turnId, status: 'delivery-outcome-unknown', at: new Date().toISOString() };
-    this.state.warnings.push(record); this.store.event('steer-attempt', record); this.persist();
+    this.state.warnings.push(record);
+    try {
+      this.store.event('steer-attempt', record);
+      this.persist();
+    } catch (error) {
+      // No request left this process. Restore only this batch and stop now,
+      // before a delivery queued by a day change can run.
+      this.state.warnings.pop();
+      this.state.pendingWarnings = warnings;
+      this.fail(new Error(`The ${pause ? 'handoff' : 'warning'} was not sent. ${error.message}`, { cause: error }));
+      return;
+    }
     this.emit('notice', text, record);
     if (pause && !this.graceTimer) this.graceTimer = setTimeout(() => this.interrupt('Handoff grace period elapsed').catch(e => this.fail(e)), this.config.graceSeconds * 1000);
     try {

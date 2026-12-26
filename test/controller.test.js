@@ -94,6 +94,85 @@ test('ambiguous steer result is journaled and never automatically retried', asyn
   assert.equal(events.filter(x => x.type === 'steer-attempt').length, 1);
   assert.equal(events.find(x => x.type === 'steer-result').data.status, 'delivery-outcome-unknown');
 });
+test('a failed attempt write keeps unsent quota warnings for manual resume without replaying a pause', async t => {
+  for (const failure of ['journal', 'state']) {
+    const { c, rpc, store } = create({ weekdayThresholds: { timeZone: 'UTC', days: {
+      tue: { warningRemaining: 20, handoffRemaining: 10 },
+    } } });
+    t.after(() => c.close());
+    let now = Date.parse('2026-12-28T23:59:59Z');
+    c.now = () => now;
+    rpc.resetsAt = now / 1000 + 3600;
+    await c.prepare({ goal: 'test' });
+    const running = c.run(); await settle();
+    const event = store.event.bind(store), save = store.save.bind(store);
+    store.event = (type, data) => {
+      if (failure === 'journal' && type === 'steer-attempt') {
+        store.event = event;
+        throw new Error('Journal unavailable');
+      }
+      event(type, data);
+    };
+    store.save = state => {
+      if (failure === 'state' && state.warnings.length) {
+        store.save = save;
+        throw new Error('State unavailable');
+      }
+      save(state);
+    };
+    c.acceptLimits(quota(85, rpc.resetsAt));
+    now += 1000; // A day change also queues another delivery before the failure.
+    if (failure === 'state') await c.pause();
+    await c.queue;
+    assert.equal(rpc.calls.some(call => call.method === 'turn/steer'), false);
+    assert.equal((await running).status, 'needs-attention');
+    assert.match(store.state.error, /unavailable/);
+    assert.deepEqual(store.state.warnings, []);
+    assert.equal(store.state.pendingWarnings[0].key, 'codex/primary');
+    const next = new FakeRpc(); next.turnId = 'retry';
+    next.used = 85;
+    next.resetsAt = rpc.resetsAt;
+    const resumed = new Controller({ cwd: c.cwd, config: c.config, rpc: next, store, now: c.now });
+    t.after(() => resumed.close());
+    await resumed.prepare({ resume: true });
+    const continuation = resumed.run(); await settle();
+    resumed.acceptLimits(quota(85, next.resetsAt)); await resumed.queue;
+    const steers = next.calls.filter(call => call.method === 'turn/steer');
+    assert.equal(steers.length, 1);
+    assert.match(steers[0].params.input[0].text, /^SOFT LANDING WARNING: .*"remaining":15/);
+    complete(next);
+    await continuation;
+  }
+});
+
+test('a failed pause write leaves an earlier uncertain delivery suppressed on resume', async t => {
+  const { c, rpc, store } = create();
+  t.after(() => c.close());
+  await c.prepare({ goal: 'test' });
+  const running = c.run(); await settle();
+  rpc.steerError = Object.assign(new Error('Lost receipt'), { uncertain: true });
+  c.acceptLimits(quota(85)); await c.queue;
+  const event = store.event.bind(store);
+  store.event = (type, data) => {
+    if (type === 'steer-attempt') throw new Error('Journal unavailable');
+    event(type, data);
+  };
+  await c.pause();
+  await running;
+  assert.equal(rpc.calls.filter(call => call.method === 'turn/steer').length, 1);
+  assert.deepEqual(store.state.warnings.map(w => w.status), ['delivery-outcome-unknown']);
+  store.event = event;
+  const next = new FakeRpc(); next.turnId = 'retry';
+  next.used = 85;
+  const resumed = new Controller({ cwd: c.cwd, config: c.config, rpc: next, store });
+  t.after(() => resumed.close());
+  await resumed.prepare({ resume: true });
+  const continuation = resumed.run(); await settle();
+  assert.equal(next.calls.some(call => call.method === 'turn/steer'), false);
+  complete(next);
+  await continuation;
+});
+
 test('only an acknowledged handoff counts as paused, even if the turn finishes before the receipt', async t => {
   for (const outcome of ['accepted', 'rejected', 'delivery-outcome-unknown']) {
     const { c, rpc, store } = create();
