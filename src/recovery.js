@@ -320,7 +320,9 @@ export function recoverActions(state, history) {
 // HUP, INT, QUIT, KILL and TERM are clues, never proof of a signal or a write.
 export function possiblePartialEffects(tool) {
   if (!tool) return false;
-  const status = tool.status === 'outcome-unknown' ? tool.historyStatus : tool.status;
+  // Beta 2 defaulted missing statuses to "completed" regardless of the exit
+  // code. Apply the current checks without changing the saved observation.
+  const status = tool.status === 'outcome-unknown' ? tool.historyStatus : toolOutcome(tool);
   if (status !== 'failed') return false;
   // A remote tool can fail after submitting a request.
   if (tool.type === 'mcpToolCall' || tool.type === 'dynamicToolCall') return true;
@@ -328,7 +330,8 @@ export function possiblePartialEffects(tool) {
 }
 
 export function needsVerification(tool) {
-  return ['outcome-unknown', 'inProgress', 'interrupted'].includes(tool?.status) || possiblePartialEffects(tool);
+  // Earlier versions stored raw statuses, including timeouts.
+  return Boolean(tool) && (toolOutcome(tool) === 'outcome-unknown' || possiblePartialEffects(tool));
 }
 
 function pendingActions(tools) {

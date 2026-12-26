@@ -210,6 +210,28 @@ test('saved interruption clues survive review without rewriting command outcomes
   }
 });
 
+test('beta 2 completion defaults and raw timeouts still need review after an upgrade', () => {
+  // Beta 2 used "completed" if item/completed omitted the status, even on a signal exit.
+  const command = { type: 'commandExecution', status: 'completed' };
+  const state = { id: 'draft', tools: {
+    interrupted: { ...command, command: 'write receipt', exitCode: 130 },
+    timeout: { type: 'mcpToolCall', status: 'timedOut', target: 'example / create' },
+    success: { ...command, command: 'read receipt', exitCode: 0 },
+    ordinary: { ...command, command: 'grep', exitCode: 1 },
+  } };
+  const saved = structuredClone(state);
+  for (const text of [formatRunSummary(state), taskPreview(state)]) {
+    assert.match(text, /exit 130.*possible partial effects.*write receipt/);
+    assert.match(text, /example \/ create/);
+    assert.doesNotMatch(text, /read receipt|grep/);
+  }
+  assert.deepEqual(JSON.parse(continuationPrompt(state).split('\n')[1]).uncertainTools, {
+    interrupted: { ...saved.tools.interrupted, possiblePartialEffects: true },
+    timeout: saved.tools.timeout,
+  });
+  assert.deepEqual(state, saved);
+});
+
 test('history-only failures retain their source and possible partial effects', () => {
   const state = { id: 'draft', lastTurnId: 'old', tools: {} };
   const item = { id: 'write', type: 'commandExecution', status: 'failed', exitCode: 143, command: 'record receipt' };
