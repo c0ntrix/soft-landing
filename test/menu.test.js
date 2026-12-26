@@ -14,6 +14,7 @@ const menu = process.argv[2] === '--installed-app'
   ? realpathSync(join(process.argv[3], 'src', 'menu.js'))
   : fileURLToPath(new URL('../src/menu.js', import.meta.url));
 const resumePrompt = 'Resume this task? (y/N, q = quota): ';
+const notePrompt = 'Note for Codex (one line): ';
 
 async function selectRun(t, prepare, canResume, answer = 'n', drive = offlineMenu) {
   const root = mkdtempSync(join(tmpdir(), 'soft-landing-menu-'));
@@ -127,6 +128,7 @@ test('Desktop menu previews a paused example offline without opening a project o
   assert.match(stdout, /Files now\nChanged +draft.md\nMissing +outline.md/);
   assert.match(stdout, /Unconfirmed +Review request\nNext +Verify before retrying\./);
   assert.match(stdout, /Simulated receipt #42 · Review queued\.\nThe request went through\. Skip it\./);
+  assert.match(stdout, /check the receipt\nyourself\. In 4, press a to tell Codex/);
   assert.doesNotMatch(stdout, /Project folder|Resume this task|private draft/);
   assert.equal(readFileSync(join(cwd, 'draft.md'), 'utf8'), 'private draft');
   assert.deepEqual(readdirSync(cwd), ['draft.md']);
@@ -293,7 +295,17 @@ test('portable reviews stay visible and offer the agent only in the original pro
     assert.equal(stdout.includes('review_checkpoint'), !moved);
     assert.equal(stdout.includes('Offline review only.'), moved);
     assert.doesNotMatch(stdout, /Resume this task\?/);
+    assert.doesNotMatch(stdout, /Press a to add/);
   }
+});
+
+test('a moved Codex task offers no resume note', async t => {
+  const { stdout, stderr } = await selectRun(t, cwd => {
+    new RunStore(cwd, 'saved').save({ cwd: join(cwd, 'original'), status: 'paused', goal: 'Draft a note.' });
+  }, false, '', (root, cwd, steps) => offlineMenu(root, cwd, [...steps, ['Press Enter to return to the menu', '']]));
+  assert.equal(stderr, '');
+  assert.match(stdout, /Offline review only/);
+  assert.doesNotMatch(stdout, /Press a to add|Resume this task/);
 });
 
 test('A small terminal keeps the empty-project instructions visible above the returning menu', async t => {
@@ -767,7 +779,9 @@ async function reviewDraft(t, answers) {
       ['Choose: ', '4'],
       ['Project folder (paste its full path): ', cwd],
       ['Task number (0 = back): ', '1'],
-      ...answers.map(([answer, edit]) => [resumePrompt, answer, edit && (() => writeFileSync(draft, edit))]),
+      ...answers.flatMap(([answer, text]) => answer === 'a'
+        ? [[resumePrompt, answer], [notePrompt, text]]
+        : [[resumePrompt, answer, text && (() => writeFileSync(draft, text))]]),
     ],
   });
   assert.equal(stderr, '');
@@ -775,6 +789,81 @@ async function reviewDraft(t, answers) {
   assert.equal(requests.split('turn/start').length - 1, 1);
   return { stdout, store, requests, draft };
 }
+
+test('the latest note survives quota and file rechecks and only enters the confirmed turn', async t => {
+  const note = '--review was queued. Keep my edit.';
+  const { stdout, store } = await reviewDraft(t, [
+    ['a', 'Old note'], ['a', note], ['q'], ['y', 'Draft B'], ['y'],
+  ]);
+  const [initial, first, edited, live, refreshed, confirmed] = stdout.split(resumePrompt);
+  assert.match(initial, /Press a to add a note for Codex/);
+  assert.match(first, /Draft note for Codex: Old note\nPress a to edit or clear/);
+  assert.match(live, /Default provider check passed/);
+  assert.match(refreshed, /Files changed since the preview/);
+  for (const preview of [edited, live, refreshed]) {
+    assert.ok(preview.includes('Draft note for Codex: ' + note));
+    assert.doesNotMatch(preview, /Old note|Checking quota before starting/);
+  }
+  assert.match(confirmed, /Turn completed/);
+  assert.equal(store.load().priorGuidance, note);
+});
+
+test('an empty edit clears the note before resuming', async t => {
+  const { stdout, store } = await reviewDraft(t, [['a', 'Old note'], ['a', ''], ['y']]);
+  assert.doesNotMatch(stdout.split(resumePrompt)[2], /Old note|Draft note/);
+  assert.equal(store.load().priorGuidance, undefined);
+});
+
+test('checking quota keeps a note in the menu without saving it or starting a turn', async t => {
+  const { stdout, stderr } = await selectRun(t, cwd => {
+    new RunStore(cwd, 'saved').save({ cwd, status: 'paused', config: { mode: 'finish' } });
+    const fixture = new URL('./fixtures/task-server.js', import.meta.url);
+    writeFileSync(join(cwd, 'app-server'), 'import(' + JSON.stringify(fixture.href) + ');\n');
+  }, true, 'a', async (root, cwd, steps) => {
+    const log = join(root, 'requests.log');
+    const result = await driveMenu({
+      cwd, steps: [...steps, [notePrompt, 'Review queued.'], [resumePrompt, 'q'], [resumePrompt, '']],
+      env: { CODEX_BIN: process.execPath, TEST_QUOTA_LOG: log, SystemRoot: process.env.SystemRoot || '' },
+    });
+    assert.equal(readFileSync(log, 'utf8'), 'initialize\ninitialized\naccount/rateLimits/read\n');
+    return result;
+  });
+  assert.equal(stderr, '');
+  assert.match(stdout, /Default provider check passed[\s\S]+Draft note for Codex: Review queued\./);
+});
+
+for (const [label, replies, notice] of [
+  ['cancelled entry', [[notePrompt, '/cancel']]],
+  ['EOF at entry', [[notePrompt, null]]],
+  ['declined resume', [[notePrompt, 'Keep the edit.'], [resumePrompt, 'n']]],
+  ['EOF at confirmation', [[notePrompt, 'Keep the edit.'], [resumePrompt, null]]],
+  ['pasted confirmation', [[notePrompt, 'Keep the edit.\ny']], /Unexpected input/],
+  ['pasted partial line', [[notePrompt, Buffer.from('Keep the edit.\ny')]], /Unexpected input/],
+  ['terminal controls', [[notePrompt, 'Keep\x1b[2Jthe edit.']], /Unexpected input/],
+]) {
+  test('a draft note leaves the saved task untouched on ' + label, async t => {
+    const { stdout, stderr } = await selectRun(t, cwd => {
+      new RunStore(cwd, 'saved').save({ cwd, status: 'paused', goal: 'Read my draft.', pendingResumePrompt: 'Keep my title.' });
+    }, true, 'a', (root, cwd, steps) => offlineMenu(root, cwd, [...steps, ...replies]));
+    if (notice) assert.match(stderr, notice);
+    else assert.equal(stderr, '');
+    assert.doesNotMatch(stdout, /Checking quota before starting/);
+  });
+}
+
+test('sharing a checkpoint excludes the draft note and leaves the task untouched', async t => {
+  const { stdout, stderr } = await selectRun(t, cwd => {
+    new RunStore(cwd, 'saved').checkpoint({ source: 'agent', goal: 'Review draft', nextStep: 'Read it.', files: [] },
+      { cwd, status: 'paused', goal: 'Review draft' });
+  }, true, 'a', (root, cwd, steps) => offlineMenu(root, cwd, [
+    ...steps, [notePrompt, 'Private note'], [resumePrompt, 's'], ['Agent (', '1'], ['Press Enter to return', ''],
+  ]));
+  assert.equal(stderr, '');
+  const [local, shared] = stdout.split('Offline preview.');
+  assert.match(local, /Draft note for Codex: Private note/);
+  assert.match(shared, /Review draft[\s\S]+--share/);
+  assert.doesNotMatch(shared, /Private note/);
+});
 
 test('checking quota can discover a new window without invalidating the reviewed task', async t => {
   const { stdout, store, requests } = await reviewDraft(t, [['q'], ['Yes']]);

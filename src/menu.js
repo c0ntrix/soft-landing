@@ -132,6 +132,9 @@ async function showExample() {
     console.log('\nSimulated receipt #42 · Review queued.');
     console.log('The request went through. Skip it.');
     console.log('Keep the draft edit. Check the outline.');
+    console.log('\nFor a real task, check the receipt');
+    console.log('yourself. In 4, press a to tell Codex');
+    console.log('what you found before resuming.');
     await ask('\nOffline example · Enter to return: ');
   }
 }
@@ -198,12 +201,21 @@ async function savedTasks(folder) {
   const options = ['--cwd', cwd, '--run', run.id];
   const context = { reviewed: run, reviewedFiles };
   const share = run.checkpoint?.source === 'agent';
+  let note = '';
   while (true) {
     console.log('\nProject: ' + cwd + '\nTask ID: ' + run.id);
     if (share) console.log('Press s to preview sharing this checkpoint.');
-    const action = await confirm('Resume this task? (y/N, q = quota): ', share ? ['q', 's'] : ['q']);
+    if (note) console.log('Draft note for Codex: ' + plain(note));
+    console.log(note ? 'Press a to edit or clear the note.' : 'Press a to add a note for Codex.');
+    const action = await confirm('Resume this task? (y/N, q = quota): ', share ? ['q', 'a', 's'] : ['q', 'a']);
     if (!action) return;
     checkedFolder(folder);
+    if (action === 'a') {
+      console.log('Enter clears the draft. /cancel returns to the menu.');
+      note = await ask('Note for Codex (one line): ');
+      if (note === null || note === '/cancel') return;
+      continue;
+    }
     if (action === 's') {
       const args = printSharePreview(cwd, run.id);
       console.log('\nCheck for private details before connecting an agent. Choose a format to see settings.');
@@ -211,7 +223,9 @@ async function savedTasks(folder) {
       continue;
     }
     if (action === 'y') {
-      try { return await runCodex(['resume', ...options], context); }
+      const args = ['resume', ...options];
+      if (note) args.push(`--prompt=${note}`);
+      try { return await runCodex(args, context); }
       catch (error) {
         if (!(error instanceof PreviewChanged)) throw error;
         console.log('\n' + error.message + '\n');

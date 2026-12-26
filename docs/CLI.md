@@ -96,8 +96,11 @@ stop the request before the new instructions are saved.
 
 Menu option **4** offers the same offline review, most recent activity first.
 Use `n` and `p` to change pages and enter a number shown on the current
-page. For a managed task, `q` checks live quota, `y` resumes and Enter goes
-back. If Codex saved an agent checkpoint, `s` opens a
+page. For a managed task, `q` checks live quota and Enter goes back.
+Press `a` to add or edit a one-line note, such as “I verified receipt #42.
+Skip the review request.” Leave the line empty to clear the draft. Only
+`y` resumes with the note. Leaving the menu discards the draft.
+If Codex saved an agent checkpoint, `s` opens a
 [sharing preview](AGENT-SETUP.md#share-one-managed-codex-checkpoint).
 If a checked file changes during review, the menu shows the updated list
 and asks again.
