@@ -40,8 +40,9 @@ def verify_checksum(archive):
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     assert archive.with_suffix('.zip.sha256').read_bytes() == f'{digest}  {archive.name}\n'.encode('ascii')
 
-def verify_source_rebuild(base, node, offline):
+def verify_source_rebuild(base, node, env):
     # Keep both archives out of dist on platform-only jobs.
+    offline = partial(run, env=env)
     runpy.run_path(str(ROOT / 'scripts/build-release.py'))['source'](base)
     source = base / f'soft-landing-{VERSION}-source.zip'
     skill = base / f'soft-landing-{VERSION}-skill.zip'
@@ -69,6 +70,25 @@ def verify_source_rebuild(base, node, offline):
     review = json.loads(offline([*cli, 'review', '--run', saved['id']], cwd=project))
     assert review['id'] == saved['id'] and review['checkpoint']['goal'] == notes['goal']
     assert review['files'][0]['status'] == 'changed'
+
+    if os.name == 'nt':
+        # Exercise the skill's PowerShell recipe with the shipped runtime.
+        # Getting a valid receipt alone does not prove that the path survived.
+        draft = project / 'Résumé 東京.md'
+        draft.write_text('Second')
+        notes = {'goal': 'Check the résumé', 'files': [draft.name], 'nextStep': 'Read it'}
+        text = project / 'fixture.json'
+        text.write_text(json.dumps(notes, ensure_ascii=False), encoding='utf-8')
+        command = r"""$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        Get-Content -LiteralPath 'fixture.json' -Raw -Encoding UTF8 | & $env:TEST_NODE $env:TEST_CLI save --json
+        exit $LASTEXITCODE"""
+        start = time.monotonic()
+        result = offline(['powershell.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command],
+                         cwd=project, env=dict(env, TEST_NODE=str(node), TEST_CLI=str(cli[1])))
+        print(f'PowerShell package save in {time.monotonic() - start:.2f}s')
+        review = json.loads(offline([*cli, 'review', '--run', json.loads(result)['id']], cwd=project))
+        assert review['checkpoint']['goal'] == notes['goal']
+        assert review['files'] == [{'file': draft.name, 'status': 'unchanged'}]
 
     for name in ('docs/private-notes.md', 'skills/soft-landing/app/src/local.js', 'packaging/soft-landing/notes.txt'):
         (tree / name).write_text('local only')
@@ -192,7 +212,7 @@ def verify(target, codex_check=False):
             f"  return import({json.dumps(fixture)});\n"
             "});\n", encoding='utf-8')
         runtime = 'node.exe' if os.name == 'nt' else 'node'
-        verify_source_rebuild(base, payload / 'app/runtime' / runtime, offline)
+        verify_source_rebuild(base, payload / 'app/runtime' / runtime, env)
         simulated = dict(env, CODEX_BIN=str(payload / 'app/runtime' / runtime))
         # A deliberate setup check uses the inherited profile and never saves it into the ZIP.
         output = offline(open_menu, input='1\n', env=simulated, cwd=base)

@@ -23,14 +23,21 @@ function fixture(t) {
   const notes = { goal: "Review $draft in 東京 🪂", files: ['Résumé 中文.md'], nextStep: "Check O'Brien’s edits" };
   writeFileSync(join(project, notes.files[0]), 'Draft');
   const shell = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+  // Keep the OS installation paths PowerShell uses for command discovery,
+  // but no personal settings, API keys or user modules.
+  const system = ['ALLUSERSPROFILE', 'CommonProgramFiles', 'CommonProgramFiles(x86)',
+    'ComSpec', 'NUMBER_OF_PROCESSORS', 'OS', 'PATHEXT', 'PROCESSOR_ARCHITECTURE',
+    'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'SystemDrive', 'SystemRoot', 'windir'];
   const env = {
-    SystemRoot: process.env.SystemRoot, WINDIR: process.env.SystemRoot, SystemDrive: process.env.SystemDrive,
-    ComSpec: process.env.ComSpec, PATHEXT: '.COM;.EXE;.BAT;.CMD', PSModulePath: join(dirname(shell), 'Modules'),
+    ...Object.fromEntries(system.map(key => [key, process.env[key]])),
+    PSModulePath: join(dirname(shell), 'Modules'), HOME: root, USERPROFILE: root,
+    APPDATA: join(root, 'AppData/Roaming'), LOCALAPPDATA: join(root, 'AppData/Local'),
     PATH: [dirname(process.execPath), join(process.env.SystemRoot, 'System32'), dirname(shell)].join(delimiter),
     TMP: root, TEMP: root, CODEX_HOME: root, CODEX_BIN: join(root, 'absent.exe'),
     TEST_SCRIPT: script, TEST_CLI: join(checkout, 'skills/soft-landing/app/src/cli.js'),
     TEST_PROJECT: project, TEST_NOTES: join(root, 'notes.json'),
   };
+  for (const dir of [env.APPDATA, env.LOCALAPPDATA]) mkdirSync(dir, { recursive: true });
   function run(args, input, expected = 0) {
     const start = Date.now();
     // Match a terminal launch. On legacy PowerShell a hidden console can
