@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { parseAgentMessage } from '../src/checkpoints.js';
-import { agentText, liveQuota, plain, quotaNotice, shortGoal, taskResult } from '../src/terminal.js';
+import { agentText, liveQuota, plain, quotaNotice, shortGoal, statusRow, taskResult } from '../src/terminal.js';
 
 test('only trusted menu labels get color and plain terminals keep the same text', () => {
   const moduleUrl = new URL('../src/terminal.js', import.meta.url);
@@ -51,6 +51,18 @@ test('goal previews clean controls before measuring and preserve exact fits', ()
   assert.equal(shortGoal(run, 8), 'Review…');
   assert.equal(shortGoal({ error: 'Cannot read' }, 6), 'Canno…');
   assert.equal(shortGoal({ id: 'task-01' }, 7), 'task-01');
+});
+
+test('terminal status keeps the full ID and fits the goal to the available space', () => {
+  const run = { id: 'portable-' + 'a'.repeat(36), at: '2026-03-01T10:00:00Z', status: 'running', goal: '界'.repeat(100) };
+  for (const columns of [48, 80, 120]) {
+    const text = statusRow(run, columns);
+    assert.ok(text.startsWith(run.id));
+    assert.match(text, /Running at last save\s+界+…$/);
+    const lines = text.split('\n');
+    assert.equal(lines.length, columns === 120 ? 1 : 2);
+    for (const line of lines) assert.ok(line.replaceAll('界', 'xx').length < columns, line);
+  }
 });
 
 test('agent messages keep prose and code without replaying checkpoint transport or terminal controls', () => {

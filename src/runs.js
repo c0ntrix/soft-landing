@@ -3,19 +3,33 @@ import { existsSync, readdirSync } from 'node:fs';
 import { RunStore, runsRoot, compareCheckpointFiles } from './store.js';
 import { formatFiveHourPolicy, percentage } from './limits.js';
 
-export function lastActivity(run) {
+function lastActivity(run) {
   // Older saves have a creation date and may have a more recent checkpoint.
-  return [run.updatedAt, run.checkpoint?.at, run.createdAt]
-    .find(value => typeof value === 'string' && Number.isFinite(Date.parse(value)));
+  const dates = run.kind === 'portable' ? [run.checkpoint?.at] : [run.updatedAt, run.checkpoint?.at, run.createdAt];
+  return dates.find(value => typeof value === 'string' && Number.isFinite(Date.parse(value)));
 }
 
-export function listRuns(cwd, include = () => true) {
+export function taskHeading(run, at) {
+  const { id, status, goal, error } = run;
+  return { id, status, goal, error, at };
+}
+
+// Keep just the requested fields while sorting. Retaining every tool and
+// fingerprint can cost more memory than the whole terminal session.
+export function listRuns(cwd, { include = () => true, select = run => run } = {}) {
   const root = runsRoot(cwd);
   if (!existsSync(root)) return [];
-  return readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory() && !e.isSymbolicLink() && include(e.name)).map(entry => {
-    try { return new RunStore(cwd, entry.name).load(); }
-    catch (error) { return { id: entry.name, status: 'unreadable', error: error.message }; }
-  }).sort((a, b) => (Date.parse(lastActivity(b)) || 0) - (Date.parse(lastActivity(a)) || 0) || a.id.localeCompare(b.id));
+  const rows = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.isSymbolicLink() || !include(entry.name)) continue;
+    let run;
+    try { run = new RunStore(cwd, entry.name).load(); }
+    catch (error) { run = { id: entry.name, status: 'unreadable', error: error.message }; }
+    const at = lastActivity(run);
+    rows.push({ id: run.id, time: Date.parse(at) || 0, value: select(run, at) });
+  }
+  rows.sort((a, b) => b.time - a.time || a.id.localeCompare(b.id));
+  return rows.map(row => row.value);
 }
 
 const missing = 'Not recorded';

@@ -34,11 +34,15 @@ export function agentText(message) {
     .replace(/^```(?:json)?\s*\n```\s*$/gm, '').trim();
 }
 
+let localClock;
 export function localTime(when) {
-  if (when == null || !Number.isFinite(new Date(when).getTime())) return '';
-  return new Date(when).toLocaleString(undefined, {
+  if (typeof when !== 'string' && typeof when !== 'number') return '';
+  const date = new Date(when);
+  if (!Number.isFinite(date.getTime())) return '';
+  localClock ??= new Intl.DateTimeFormat(undefined, {
     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
   });
+  return localClock.format(date);
 }
 
 const graphemes = new Intl.Segmenter();
@@ -55,6 +59,24 @@ export function shortGoal(run, width) {
     }
   }
   return text;
+}
+
+// Keep the full ID copyable. On narrow screens give the goal its own line.
+export function statusRow(run, columns) {
+  const id = plain(run.id).replace(/\s+/g, ' ');
+  const date = localTime(run.at);
+  const status = statusLabel(run.status);
+  let heading = id;
+  let room = columns - 1 - id.length;
+  if (date) {
+    let cells = 2;
+    for (const { segment } of graphemes.segment(date)) cells += wide.test(segment) ? 2 : 1;
+    if (room >= cells) { heading += '  ' + date; room -= cells; }
+  }
+  const available = room - status.length - 4;
+  if (available >= 16) return heading + '  ' + status + '  ' + shortGoal(run, Math.min(available, 80));
+  const space = columns - status.length - 5;
+  return heading + '\n  ' + status + (space >= 12 ? '  ' + shortGoal(run, space) : '\n  ' + shortGoal(run, columns - 3));
 }
 
 export function taskPreview(state, files) {

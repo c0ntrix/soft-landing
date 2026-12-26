@@ -116,6 +116,19 @@ test('an interrupted portable save exposes either a complete record or none and 
   assert.equal(call('list_checkpoints').checkpoints.length, 2);
 });
 
+test('portable listings use the checkpoint time even if a different update time is present', t => {
+  const { cwd, run, call } = project(t);
+  const ids = ['portable-new', 'portable-old'];
+  for (const [i, id] of ids.entries()) {
+    const at = new Date(Date.UTC(2026, 0, 3 - i)).toISOString();
+    const updatedAt = new Date(Date.UTC(2026, 0, 5 + i)).toISOString();
+    new RunStore(cwd, id).save({ cwd, id, status: 'saved', kind: 'portable', updatedAt,
+      checkpoint: { ...notes, source: 'portable', at } });
+  }
+  assert.deepEqual(call('list_checkpoints').checkpoints.map(row => row.id), ids);
+  assert.deepEqual(JSON.parse(run(['status', '--json']).stdout).map(row => row.id), ids);
+});
+
 test('older portable records with a separate checkpoint file remain readable', t => {
   const { cwd, call } = project(t);
   const store = new RunStore(cwd, 'portable-older');
@@ -298,7 +311,7 @@ test('a damaged portable task cannot become a Codex task or leak local diagnosti
   const result = run(['resume', '--config', config, '--run', id]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Invalid portable checkpoint/);
-  store.save({ ...state, checkpoint: { ...state.checkpoint, at: { secret: true } } });
+  store.save({ ...state, checkpoint: { ...state.checkpoint, at: { toString: 'broken' } } });
   assert.deepEqual(call('list_checkpoints').checkpoints, []);
   assert.throws(() => call('review_checkpoint', { id }), /Choose an ID/);
   store.save({ ...state, checkpoint: { ...state.checkpoint, nextStep: undefined } });

@@ -191,6 +191,24 @@ test('Desktop menu pages through similar tasks by activity and reviews the selec
   assert.match(stdout, /Check receipt 2\n/);
 });
 
+test('selecting a task reloads the record if Codex saved while the list was open', async t => {
+  const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing latest ')));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const store = new RunStore(cwd, 'review');
+  const task = { cwd, goal: 'Request a review.', status: 'running', turnId: 'old' };
+  store.save({ ...task, checkpoint: { nextStep: 'Send the request.' } });
+  const { stdout, stderr } = await offlineMenu(cwd, cwd, [
+    ['Choose: ', '4'], ['Project folder (paste its full path): ', cwd],
+    ['Task number (0 = back): ', '1', () => store.save({ ...task, status: 'paused', turnId: null,
+      checkpoint: { source: 'agent', nextStep: 'Check the receipt first.' }, lastTurnCheckpointSaved: true })],
+    [resumePrompt, ''],
+  ]);
+  assert.equal(stderr, '');
+  assert.match(stdout, /Running at last save .*Request a review\.[\s\S]*Paused +Request a review\./);
+  assert.match(stdout, /Next +Check the receipt first\./);
+  assert.doesNotMatch(stdout, /Send the request/);
+});
+
 test('Desktop menu explains when no checkpoint was saved', async t => {
   const { stdout, stderr } = await selectRun(t, cwd => {
     const store = new RunStore(cwd, 'no-checkpoint');

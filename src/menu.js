@@ -9,7 +9,7 @@ import { isClaudeSessionId, launchClaude } from './claude.js';
 import { mcpConfig } from './mcp-config.js';
 import { main, PreviewChanged, printSharePreview } from './cli.js';
 import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
-import { lastActivity, listRuns } from './runs.js';
+import { listRuns, taskHeading } from './runs.js';
 import { highlight, localTime, plain, quotaPreview, shortGoal, statusLabel, taskPreview } from './terminal.js';
 import { findCodex, version } from './environment.js';
 import { projectFolder } from './inputs.js';
@@ -136,7 +136,7 @@ async function chooseTask(runs) {
       const number = String(i + 1);
       const prefix = compact ? '  ' : '  ' + status + ' | ';
       console.log(highlight(number, 'cyan') + prefix + shortGoal(run, width - number.length - prefix.length));
-      const detail = compact ? status : localTime(lastActivity(run));
+      const detail = compact ? status : localTime(run.at);
       const id = runs.length > 1 ? plain(run.id).slice(-8) : '';
       const info = [detail, id].filter(Boolean).join(compact ? ' · ' : '   ·   ');
       if (info) console.log('   ' + (info.length + 3 <= width ? info : shortGoal({ goal: detail }, width - 3)));
@@ -156,13 +156,15 @@ async function chooseTask(runs) {
 }
 
 async function savedTasks(cwd) {
-  const runs = listRuns(cwd);
+  const runs = listRuns(cwd, { select: taskHeading });
   if (!runs.length) {
     console.log('No tasks in this project yet. Choose 3 to start a Codex task.');
     return console.log('For Claude Code or OpenCode, connect with 7 and ask the agent to call save_checkpoint.');
   }
-  const run = await chooseTask(runs);
-  if (!run) return;
+  const selected = await chooseTask(runs);
+  if (!selected) return;
+  // The controller may have saved a new checkpoint while the list was open.
+  const run = new RunStore(cwd, selected.id).load();
   console.log();
   const reviewedFiles = showCheckpoint(cwd, run);
   const moved = run.cwd && !sameWorkspace(run.cwd, cwd);

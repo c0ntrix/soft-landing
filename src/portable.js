@@ -160,6 +160,10 @@ function approvedCheckpoint(cwd, ref) {
   return shared;
 }
 
+function preview({ id, checkpoint, kind }) {
+  return { id, at: checkpoint.at, goal: [...checkpoint.goal].slice(0, 200).join(''), kind };
+}
+
 export function checkpointTools(cwd, sharedRef) {
   const shared = sharedRef && approvedCheckpoint(cwd, sharedRef);
   const portable = id => id.startsWith(portablePrefix);
@@ -173,14 +177,12 @@ export function checkpointTools(cwd, sharedRef) {
     if (name === 'list_checkpoints') {
       const { offset = 0 } = args;
       if (!Number.isSafeInteger(offset) || offset < 0) throw new InputError('Use a nonnegative integer offset.');
-      const saved = listRuns(cwd, portable);
-      const runs = saved.filter(run => reviewable(cwd, run));
+      const saved = listRuns(cwd, { include: portable, select: run => reviewable(cwd, run) ? preview(run) : null });
+      const runs = saved.filter(Boolean);
       const warning = runs.length < saved.length
         ? 'Some checkpoints are damaged or belong to another project path. Inspect them offline in menu 4.' : undefined;
-      if (shared) runs.unshift(shared);
-      const checkpoints = runs.slice(offset, offset + 10).map(({ id, checkpoint, kind }) => ({
-        id, at: checkpoint.at, goal: [...checkpoint.goal].slice(0, 200).join(''), kind,
-      }));
+      if (shared) runs.unshift(preview(shared));
+      const checkpoints = runs.slice(offset, offset + 10);
       return { checkpoints, nextOffset: offset + 10 < runs.length ? offset + 10 : undefined, warning };
     }
     if (shared && args.id === shared.id) return review(cwd, shared);
