@@ -11,7 +11,7 @@ const critical = usage(96), healthy = usage(12);
 const invalid = [usage(null), usage(4, 'broken'), { rateLimitsByLimitId: { codex: null } }];
 const denied = { rateLimits: { spendControlReached: true } };
 
-async function run({ before = [], during = [], reply = {} }, event = 'UserPromptSubmit') {
+async function run({ before = [], during = [], reply = {}, settings }, event = 'UserPromptSubmit') {
   const rpc = new EventEmitter();
   const notify = params => rpc.emit('notification', { method: 'account/rateLimits/updated', params });
   rpc.initialize = async () => before.forEach(notify);
@@ -23,7 +23,7 @@ async function run({ before = [], during = [], reply = {} }, event = 'UserPrompt
   rpc.close = () => { rpc.closed = true; };
   const input = Readable.from([Buffer.from(JSON.stringify({ hook_event_name: event }))]);
   const env = { CODEX_HOME: fileURLToPath(new URL('./empty-profile', import.meta.url)) };
-  const output = await quotaHook(event, { input, env, check: config => checkProfile(config, rpc) });
+  const output = await quotaHook(event, { input, env, check: config => checkProfile({ ...config, ...settings }, rpc) });
   assert.equal(rpc.listenerCount('notification'), 0);
   assert.equal(rpc.closed, true);
   assert.doesNotMatch(JSON.stringify(output), /private/);
@@ -107,6 +107,18 @@ test('initialization cannot change what an event actually measured during the re
   for (const reply of [{}, ...invalid, new Error('private failure')]) {
     assert.equal((await run({ ...lower, reply })).decision, 'block');
   }
+});
+
+test('weekday thresholds survive a sparse update until the reply corrects the duration', async () => {
+  const days = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(day =>
+    [day, { warningRemaining: 35, handoffRemaining: 25 }]));
+  const settings = { weekdayThresholds: { timeZone: 'UTC', days } };
+  const window = (usedPercent, windowDurationMins) => ({ rateLimits: { primary: { usedPercent, windowDurationMins, resetsAt: reset } } });
+  const before = [window(1, 300)], during = [window(77)];
+  for (const reply of [{}, window(77), window(77, 300)]) {
+    assert.match((await run({ settings, before, during, reply })).reason, /5h · 23% remaining/);
+  }
+  assert.deepEqual(await run({ settings, before, during, reply: window(77, 10080) }), {});
 });
 
 test('unlimited individual credit retires an initial pause only after a full read', async () => {

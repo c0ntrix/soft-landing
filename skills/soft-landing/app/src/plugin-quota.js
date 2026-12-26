@@ -18,16 +18,16 @@ export function assess(status) {
 class ProfileMonitor extends LimitMonitor {
   critical = new Map();
   denied = new Map();
-  reading = false;
 
   ingest(data, now, full, updates) {
-    if (!full && updates && !this.reading) {
+    if (!full && updates && !this.initial) {
       // The reply can correct initialization. Never stamp an earlier peak
       // or reset time onto a notification received during the actual read.
-      this.buckets.clear();
-      this.reading = true;
+      this.initial = this.buckets;
+      this.buckets = new Map();
     }
-    const result = super.ingest(data, now, full, updates);
+    let result = super.ingest(data, now, full, updates);
+    if (!full && updates && this.weekday && this.inheritDurations(updates)) result = this.evaluate(now);
     if (full && result.health !== 'unknown' && !this.denied.size && !this.critical.size) return result;
 
     // Validate each message on its own. An invalid overlap can hide a valid
@@ -60,6 +60,22 @@ class ProfileMonitor extends LimitMonitor {
     return full ? this.withEvidence(result, now, measured) : result;
   }
 
+  // A sparse event can omit the duration that selects the weekday policy.
+  // Fill that field only for a compatible period. An explicit reply wins.
+  inheritDurations(updates) {
+    let changed = false;
+    for (const [id, pool] of updates) {
+      for (const [name, current] of Object.entries(pool.windows ?? {})) {
+        const old = this.initial.get(id)?.windows?.[name];
+        if (old?.windowDurationMins == null || old.invalid || current.invalid || current.windowDurationMins != null) continue;
+        if (current.resetsAt != null && old.resetsAt != null && current.resetsAt !== old.resetsAt) continue;
+        current.windowDurationMins = old.windowDurationMins;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   withEvidence(result, now, measured) {
     if (this.denied.size) {
       result.blocked = true;
@@ -73,7 +89,7 @@ class ProfileMonitor extends LimitMonitor {
       if (w.resetsAt != null && w.resetsAt * 1000 <= now) continue;
       if (now < w.at || now - w.at > this.config.staleSeconds * 1000) continue;
       if (index < 0) result.windows.push(w);
-      else if (result.windows[index].remaining > w.remaining) result.windows[index] = w;
+      else if (result.windows[index].severity !== 'handoff' || result.windows[index].remaining > w.remaining) result.windows[index] = w;
       result.canStart = false;
     }
     return result;
