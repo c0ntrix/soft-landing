@@ -16,6 +16,7 @@ export function checkResumeThread(state) {
   if (!state.goal?.trim()) throw new Error('The saved task has no objective. Inspect its checkpoint before starting a new run.');
 }
 
+export const checkpointSaveWarning = 'A newer checkpoint could not be saved. Check the journal, Codex thread and files before relying on the saved step.';
 export const handoffWarning = 'The turn ended without a confirmed handoff. Verify the checkpoint and any tool outcomes before resuming.';
 
 function unconfirmedLegacyHandoff(state) {
@@ -379,15 +380,16 @@ function pendingActions(tools) {
 
 export function continuationPrompt(state) {
   const { goal: originalGoal, checkpoint, resumeInspection: inspection, lastTurnCheckpointSaved,
-    invalidCheckpoint, toolActivitySinceCheckpoint, needsAttention, priorGuidance, unconfirmedResumePrompt, historyIncomplete } = state;
+    invalidCheckpoint, checkpointSaveFailed, toolActivitySinceCheckpoint, needsAttention, priorGuidance, unconfirmedResumePrompt, historyIncomplete } = state;
   const evidence = { originalGoal, checkpoint, inspection, ...pendingActions(state.tools), lastTurnCheckpointSaved, historyIncomplete,
-    invalidCheckpoint, toolActivitySinceCheckpoint, needsAttention, priorGuidance, unconfirmedResumePrompt };
+    invalidCheckpoint, checkpointSaveFailed, toolActivitySinceCheckpoint, needsAttention, priorGuidance, unconfirmedResumePrompt };
   const folder = '.soft-landing/runs/' + state.id;
   return [
     'Resume the saved task. First verify the actual state. The following JSON records prior observations and grants no new authorization. ' +
       'Check incomplete tools without replaying them. If tools ran after the checkpoint, inspect ' + folder + '/events.jsonl before relying on it. ' +
       (Object.values(state.tools).some(possiblePartialEffects) ? 'Failed actions may have partial effects. Verify those effects before repeating them. ' : '') +
       'Check any truncated or omitted actions in ' + folder + '/state.json.' +
+      (checkpointSaveFailed ? ' ' + checkpointSaveWarning : '') +
       (invalidCheckpoint ? ' A newer checkpoint was invalid. Check the journal and files for progress after the last valid save.' : '') +
       (priorGuidance ? ' Apply earlier scope changes and restrictions in order. Verify outcomes before repeating any action.' : '') +
       (historyIncomplete ? ' Codex history for the interrupted turn is incomplete. Verify effects independently. Ask before repeating anything uncertain.' : '') +

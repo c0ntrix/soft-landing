@@ -11,6 +11,7 @@ import { Controller } from '../src/controller.js';
 import { validateConfig } from '../src/config.js';
 import { sharePreview } from '../src/portable.js';
 import { RunStore } from '../src/store.js';
+import { taskPreview } from '../src/terminal.js';
 
 // Each later reset timestamp signals a new quota period to the monitor.
 const defaultReset = Math.floor(Date.now() / 1000) + 10000;
@@ -677,6 +678,50 @@ test('status reports missing turn checkpoints and keeps the last valid checkpoin
   assert.equal(updated.nextStep, 'updated next step');
 });
 
+test('a failed handoff save keeps an earlier same-turn checkpoint visibly stale until a new save', async t => {
+  for (const failure of ['journal', 'checkpoint', 'state']) {
+    const { cwd, store, status } = statusWorkspace(t);
+    const rpc = new FakeRpc();
+    const c = reopen(t, { cwd, store, config: validateConfig() }, rpc);
+    await c.prepare({ goal: 'Review the draft.' });
+    const running = c.run(); await settle();
+    const first = checkpointMessage('draft', 'Request approval.');
+    itemEvent(rpc, 'item/completed', first);
+    await c.pause();
+    const previous = store.load().checkpointFile;
+    const method = { journal: 'event', checkpoint: 'checkpoint', state: 'save' }[failure];
+    const original = store[method];
+    store[method] = () => {
+      store[method] = original;
+      throw new Error('Storage unavailable');
+    };
+    itemEvent(rpc, 'item/completed', checkpointMessage('final', 'Approval already received. Do not retry.'));
+    assert.equal((await running).status, 'needs-attention');
+    await c.close();
+    assert.equal(store.load().checkpointFile, previous);
+    assert.match(status('--run', store.id).checkpointWarning, /newer checkpoint could not be saved/i);
+    assert.match(taskPreview(store.load()), /Saved step +Request approval/);
+    assert.match(sharePreview(cwd, store.id).review.managed.warning, /newer checkpoint could not be saved/i);
+
+    // Codex may also have lost the latest message. Full history alone
+    // cannot make the earlier checkpoint current in that case.
+    const next = new FakeRpc();
+    next.turnId = 'retry';
+    const resumed = reopen(t, c, next);
+    const turn = { id: 'turn', status: 'interrupted', itemsView: 'full', items: [first] };
+    holdRequest(next, 'thread/resume').reply({ thread: { id: 'thread', status: { type: 'idle' }, turns: [turn] } });
+    await resumed.prepare({ resume: true });
+    const retry = resumed.run(); await settle();
+    const input = next.calls.find(call => call.method === 'turn/start').params.input[0].text;
+    assert.match(input, /newer checkpoint could not be saved/i);
+    assert.equal(JSON.parse(input.split('\n')[1]).checkpointSaveFailed, true);
+    saveCheckpoint(next, 'verified');
+    complete(next);
+    await retry;
+    assert.equal(status('--run', store.id).checkpointWarning, undefined);
+  }
+});
+
 test('a later invalid handoff keeps the previous save but marks it stale through resume', async t => {
   const { cwd, store, status } = statusWorkspace(t);
   const begin = async id => {
@@ -1031,6 +1076,51 @@ for (const disconnect of [false, true]) {
     assert.equal(next.calls.some(call => call.method === 'thread/start'), false);
   });
 }
+
+test('a transient state write failure cannot erase a denial and new guidance during a failed quota read', async t => {
+  for (const disconnect of [false, true]) {
+    const { cwd, store } = statusWorkspace(t);
+    const rpc = new FakeRpc();
+    const c = reopen(t, { cwd, store, config: validateConfig() }, rpc);
+    store.save({ ...c.state, status: 'paused', threadId: 'thread', pendingResumePrompt: 'Record a ticket.' });
+    const read = holdRequest(rpc, 'account/rateLimits/read');
+    const preparing = c.prepare({ resume: true, resumePrompt: 'Do not record any ticket. Read only.' });
+    await read.started;
+    const save = store.save;
+    store.save = () => {
+      store.save = save;
+      throw Object.assign(new Error('State unavailable'), { code: 'EIO' });
+    };
+    rpc.emit('notification', { method: 'account/rateLimits/updated', params: { ordinaryUsageAllowed: false } });
+    read.reject(new Error('offline'));
+    if (disconnect) rpc.emit('disconnect', new Error('offline'));
+    await assert.rejects(preparing, /offline/);
+    await c.close();
+    assert.equal(store.load().monitor.ordinaryUsageBlocked, true);
+    assert.equal(store.load().pendingResumePrompt, 'Record a ticket.\n\nDo not record any ticket. Read only.');
+    const next = new FakeRpc();
+    await assert.rejects(reopen(t, c, next).prepare({ resume: true }), /No safe start/);
+    assert.equal(next.calls.some(call => call.method.startsWith('thread/')), false);
+  }
+});
+
+test('a persistent state write failure during disconnect warns without retrying server calls', async t => {
+  const { c, rpc, store } = create();
+  t.after(() => c.close());
+  const notices = [];
+  c.on('notice', text => notices.push(text));
+  await c.prepare({ goal: 'Review the draft.' });
+  const running = c.run(); await settle();
+  const calls = rpc.calls.length;
+  let writes = 0;
+  store.save = () => { writes++; throw new Error('Storage unavailable'); };
+  rpc.emit('disconnect', new Error('offline'));
+  assert.equal((await running).status, 'needs-attention');
+  assert.equal(writes, 2);
+  assert.match(notices.join(' '), /latest state was not saved.*Storage unavailable/);
+  assert.equal(rpc.calls.length, calls);
+  assert.equal(rpc.closed, true);
+});
 
 for (const stage of ['initial', 'scoped', 'poll', 'failed turn']) {
   test(stage + ' denial survives a stop in the same server batch and a manual retry', async t => {

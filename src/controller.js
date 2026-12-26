@@ -62,6 +62,15 @@ export class Controller extends EventEmitter {
     this.state.monitor = this.monitor.saved();
     this.store.save(this.state);
   }
+  persistAfterFailure() {
+    // A disconnect or rejected quota read can coincide with a transient
+    // write failure. Retry only the local state replacement, never the RPC.
+    try { this.persist(); return; } catch { /* Retry once. */ }
+    try { this.persist(); }
+    catch (error) {
+      this.emit('notice', 'The latest state was not saved. Verify instructions, quota and action outcomes before resuming. ' + error.message);
+    }
+  }
   fail(error, { saveAfterFinish = false, notify = true } = {}) {
     // Completion stops the turn, but pending replies still need to
     // reach disk. A later acknowledgment must never clear a recording error.
@@ -74,7 +83,7 @@ export class Controller extends EventEmitter {
     if (!this.finished || !this.state.error) this.state.error = error.message;
     if (this.recording) {
       try { this.store.event('failure', { message: error.message }); } catch { /* Still attempt to save state. */ }
-      try { this.persist(); } catch { /* A disk failure must still stop execution. */ }
+      this.persistAfterFailure();
     }
     if (notify) this.emit('notice', error.message);
     this.finish();
@@ -91,7 +100,7 @@ export class Controller extends EventEmitter {
       let data;
       try { data = await this.rpc.request('account/rateLimits/read', params); }
       catch (error) {
-        if (!this.finished && this.initialUpdates) this.persist();
+        if (!this.finished && this.initialUpdates) this.persistAfterFailure();
         throw error;
       }
       if (!this.finished || data?.ordinaryUsageAllowed === false) this.recordQuotaRead(data, profile);
@@ -406,8 +415,13 @@ export class Controller extends EventEmitter {
       }
       // Publish checkpoint and freshness together, keeping prior evidence
       // if the write fails.
-      const next = { ...this.state, lastTurnCheckpointSaved: true, toolActivitySinceCheckpoint: false, invalidCheckpoint };
-      this.store.checkpoint({ ...checkpoint, source: 'agent' }, next);
+      const next = { ...this.state, lastTurnCheckpointSaved: true, toolActivitySinceCheckpoint: false,
+        invalidCheckpoint, checkpointSaveFailed: false };
+      try { this.store.checkpoint({ ...checkpoint, source: 'agent' }, next); }
+      catch (error) {
+        this.state.checkpointSaveFailed = true;
+        throw error;
+      }
       Object.assign(this.state, next);
       this.emit('checkpoint', this.state.checkpointFile);
     }
@@ -493,7 +507,14 @@ export class Controller extends EventEmitter {
       const tool = observeTool(this.state, record);
       if (tool) this.streamedTools.add(item.id);
       if (method === 'item/completed') {
-        this.store.event(method, record);
+        try { this.store.event(method, record); }
+        catch (error) {
+          // A failed append can stop us before a later handoff is saved.
+          if (item.type === 'agentMessage' && parseAgentMessage(item.text).blocks.length) {
+            this.state.checkpointSaveFailed = true;
+          }
+          throw error;
+        }
         if (tool) tool.status = toolOutcome(item);
         if (this.interruptSent && tool?.type === 'commandExecution' && tool.status === 'failed') {
           tool.interruptRequested = true;
