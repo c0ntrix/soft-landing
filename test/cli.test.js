@@ -77,6 +77,26 @@ test('a saved task changed after review must be reviewed again under the lock', 
   assert.deepEqual(store.load(), before);
 });
 
+test('JSON lists prioritize recent work and count unresolved events without dumping the tool history', t => {
+  const { cwd, run } = project(t);
+  const tools = { build: { status: 'completed', command: 'private build' },
+    review: { status: 'outcome-unknown', command: 'private review' } };
+  const warnings = [{ status: 'accepted' }, { status: 'delivery-outcome-unknown' }];
+  new RunStore(cwd, 'older').save({ createdAt: '2026-02-01', updatedAt: '2026-04-01', tools, warnings });
+  new RunStore(cwd, 'legacy').save({ createdAt: '2026-01-01', checkpoint: { at: '2026-03-01' } });
+  new RunStore(cwd, 'created').save({ createdAt: '2026-02-28' });
+  new RunStore(cwd, 'undated').save({ createdAt: 'unknown' });
+  const list = run('status', '--json');
+  assert.doesNotMatch(list, /private|delivery-outcome-unknown/);
+  const parsed = JSON.parse(list);
+  assert.deepEqual(parsed.map(r => r.id), ['older', 'legacy', 'created', 'undated']);
+  assert.equal(parsed[0].unknownActions, 1);
+  assert.equal(parsed[0].unknownDeliveries, 1);
+  const full = JSON.parse(run('status', '--run', 'older', '--json'));
+  assert.deepEqual(full.tools, tools);
+  assert.deepEqual(full.warnings, warnings);
+});
+
 test('CLI version and help use the package version without starting Codex', t => {
   const { run } = project(t);
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));

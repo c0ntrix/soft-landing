@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { main } from './cli.js';
-import { listRuns } from './runs.js';
-import { localTime, plain, statusLabel, taskPreview } from './terminal.js';
+import { lastActivity, listRuns } from './runs.js';
+import { localTime, plain, shortGoal, statusLabel, taskPreview } from './terminal.js';
 import { findCodex, version } from './environment.js';
 import { codexEnv } from './profile.js';
 import { RunStore } from './store.js';
@@ -122,20 +122,38 @@ async function showExample() {
   await ask('\nPress Enter to return to the menu: ');
 }
 
+async function chooseTask(runs) {
+  const pageSize = Math.max(3, Math.min(8, Math.floor(((stdout.rows || 24) - 6) / 2)));
+  let first = 0;
+  while (true) {
+    const end = Math.min(first + pageSize, runs.length);
+    const range = runs.length > pageSize ? `   ·   ${first + 1}–${end} of ${runs.length}` : '';
+    console.log('\nSaved tasks   ·   Most recent first' + range + '\n');
+    for (let i = first; i < end; i++) {
+      const run = runs[i];
+      const prefix = `${i + 1}  ${statusLabel(run.status)} | `;
+      const width = Math.max(12, (stdout.columns || 80) - prefix.length - 1);
+      console.log(prefix + shortGoal(run, width));
+      const date = localTime(lastActivity(run));
+      const id = runs.length > 1 ? plain(run.id).slice(-8) : '';
+      if (date || id) console.log('   ' + [date, id].filter(Boolean).join('   ·   '));
+    }
+    const next = end < runs.length ? 'n = next, ' : '';
+    const previous = first ? 'p = previous, ' : '';
+    const answer = (await ask(`Task number (${next}${previous}0 = back): `))?.toLowerCase();
+    if (!answer || answer === '0') return;
+    if (next && answer === 'n') { first += pageSize; continue; }
+    if (previous && answer === 'p') { first -= pageSize; continue; }
+    if (/^[1-9]\d*$/.test(answer) && runs[Number(answer) - 1]) return runs[Number(answer) - 1];
+    console.error('Choose a number from the list.');
+  }
+}
+
 async function savedTasks(cwd) {
   const runs = listRuns(cwd);
   if (!runs.length) return console.log('No tasks in this project yet. Choose 3 to start one.');
-  console.log('\nSaved tasks   ·   Most recent first\n');
-  runs.forEach((run, i) => {
-    const goal = plain(run.goal || run.error || run.id).replace(/\s+/g, ' ').trim();
-    const date = localTime(run.createdAt);
-    console.log(`${i + 1}  ${statusLabel(run.status)} | ${goal.slice(0, 100)}${goal.length > 100 ? '…' : ''}`);
-    if (date) console.log('   ' + date);
-  });
-  const selected = Number(await ask('Task number (0 = back): '));
-  if (selected === 0) return;
-  const run = runs[selected - 1];
-  if (!Number.isInteger(selected) || !run) throw new Error('That number is not in the list.');
+  const run = await chooseTask(runs);
+  if (!run) return;
   console.log();
   showCheckpoint(cwd, run);
   console.log('\nVerify changes and unconfirmed actions before continuing.');

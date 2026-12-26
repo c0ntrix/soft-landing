@@ -24,7 +24,8 @@ guidance** in the menu or `status --run RUN_ID --summary` before resuming.
 before requesting the same action again.
 
 Desktop menu option 4, **View or resume a saved task**, shows the checkpoint
-summary and file preview offline. Press Enter to go back or type `q` at the
+summary and file preview offline. Tasks with recent activity come first.
+Use `n` and `p` to page through longer lists. Press Enter to go back or type `q` at the
 resume prompt for one live quota check using the task's saved settings.
 This is the same as `limits --run RUN_ID` in the project. It leaves the run
 untouched and returns to the same resume prompt. This check uses Codex's default provider
@@ -32,6 +33,12 @@ because the saved thread is offline. Resume checks again before starting a turn.
 
 Option 2 and plain `limits` use defaults. To check a specific configuration
 file, use `limits --config FILE` separately from `--run`.
+
+For scripts, `status --json` returns an array, including `[]` for an empty
+project. It counts unconfirmed actions and warning deliveries. Use
+`status --run RUN_ID --json` for one object with the tool and warning records.
+Plain `status` prints a short list in a terminal and preserves the original
+per-task JSON output when redirected.
 
 Use `status --run RUN_ID --summary` after a pause to read the saved run status,
 checkpoint progress, recorded tests, and unresolved actions. The summary runs

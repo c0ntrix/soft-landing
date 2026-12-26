@@ -2,13 +2,19 @@ import { existsSync, readdirSync } from 'node:fs';
 import { RunStore, runsRoot, compareCheckpointFiles } from './store.js';
 import { formatFiveHourPolicy } from './limits.js';
 
+export function lastActivity(run) {
+  // Older saves have a creation date and may have a more recent checkpoint.
+  return [run.updatedAt, run.checkpoint?.at, run.createdAt]
+    .find(value => typeof value === 'string' && Number.isFinite(Date.parse(value)));
+}
+
 export function listRuns(cwd) {
   const root = runsRoot(cwd);
   if (!existsSync(root)) return [];
   return readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory() && !e.isSymbolicLink()).map(entry => {
     try { return new RunStore(cwd, entry.name).load(); }
     catch (error) { return { id: entry.name, status: 'unreadable', error: error.message }; }
-  }).sort((a, b) => (b.createdAt || b.id).localeCompare(a.createdAt || a.id));
+  }).sort((a, b) => (Date.parse(lastActivity(b)) || 0) - (Date.parse(lastActivity(a)) || 0) || a.id.localeCompare(b.id));
 }
 
 const missing = 'Not recorded';

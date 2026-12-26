@@ -42,7 +42,11 @@ export class Controller extends EventEmitter {
       } catch (e) { this.fail(e); }
     });
   }
-  persist() { this.state.monitor = this.monitor.saved(); this.store.save(this.state); }
+  persist() {
+    this.state.updatedAt = new Date().toISOString();
+    this.state.monitor = this.monitor.saved();
+    this.store.save(this.state);
+  }
   fail(error) {
     if (this.finished) return;
     // A disconnect during read-only setup has no uncertain thread creation.

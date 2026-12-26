@@ -151,6 +151,30 @@ test('Desktop menu displays the checkpoint summary and file preview before askin
   assert.doesNotMatch(beforeResume, /"id": "paused-draft"/);
 });
 
+test('Desktop menu pages through similar tasks by activity and reviews the selected number offline', async t => {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'soft landing pages ')));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  for (let i = 1; i <= 10; i++) {
+    new RunStore(cwd, 'task-' + String(i).padStart(3, '0')).save({
+      cwd, goal: 'Review the draft', status: 'paused', createdAt: '2026-01-01',
+      updatedAt: new Date(2026, 0, 1, 0, 0, i).toISOString(),
+      checkpoint: { nextStep: 'Check receipt ' + i },
+    });
+  }
+  const first = 'Task number (n = next, 0 = back): ';
+  const last = 'Task number (p = previous, 0 = back): ';
+  const { stdout, stderr } = await offlineMenu(cwd, cwd, [
+    ['Choose: ', '4'], ['Project folder (paste its full path): ', cwd],
+    [first, 'n'], [last, 'P'], [first, 'N'], [last, '9'], [resumePrompt, ''],
+  ]);
+  assert.equal(stderr, '');
+  const firstPage = stdout.split(first)[0];
+  assert.match(firstPage, /1–8 of 10[\s\S]*1  Paused \| Review the draft\n.*task-010/);
+  assert.doesNotMatch(firstPage, /task-002/);
+  assert.match(stdout, /9–10 of 10[\s\S]*9  Paused \| Review the draft\n.*task-002/);
+  assert.match(stdout, /Check receipt 2\n/);
+});
+
 test('Desktop menu explains when no checkpoint was saved', async t => {
   const { stdout, stderr } = await selectRun(t, cwd => {
     const store = new RunStore(cwd, 'no-checkpoint');

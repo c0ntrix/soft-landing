@@ -33,6 +33,12 @@ export function localTime(when) {
   });
 }
 
+export function shortGoal(run, width) {
+  const text = plain(run.goal || run.error || run.id).replace(/\s+/g, ' ').trim();
+  const chars = Array.from(text.slice(0, width * 2 + 1));
+  return chars.length <= width ? text : chars.slice(0, width - 1).join('') + '…';
+}
+
 export function taskPreview(cwd, state) {
   const { checkpoint } = state;
   const { actions, unknownDeliveries, checkpointStatus, notes, policy } = reviewDetails(state);

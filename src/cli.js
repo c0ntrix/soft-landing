@@ -11,8 +11,8 @@ import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy, validateSavedMonitor } from './limits.js';
 import { RunStore, acquireLock, unlock } from './store.js';
 import { doctor, readQuotaOnce } from './doctor.js';
-import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns } from './runs.js';
-import { agentText, liveQuota, plain, quotaNotice, taskResult } from './terminal.js';
+import { checkpointWarning, formatRunFiles, formatRunSummary, lastActivity, listRuns } from './runs.js';
+import { agentText, liveQuota, localTime, plain, quotaNotice, shortGoal, statusLabel, taskResult } from './terminal.js';
 
 const help = `Soft Landing ${version}
 Usage:
@@ -84,12 +84,25 @@ function showStatus(cwd, values) {
   const state = values.run && new RunStore(cwd, values.run).load();
   if (values.files) return console.log(plain(formatRunFiles(cwd, state)));
   if (values.summary) return console.log(plain(formatRunSummary(state)));
-  const records = (state ? [state] : listRuns(cwd)).map(run => ({
+  const runs = state ? [state] : listRuns(cwd);
+  if (!state && !values.json && process.stdout.isTTY && runs.length) {
+    for (const run of runs) {
+      console.log([plain(run.id), localTime(lastActivity(run)), statusLabel(run.status), shortGoal(run, 80)].filter(Boolean).join('  '));
+    }
+    return console.log('Review a task with status --run ID --summary.');
+  }
+  // Keep the original redirected status format for scripts. The JSON list
+  // skips tool history. Ask for one ID to get the full observations.
+  const records = runs.map(run => ({
     id: run.id, status: run.status, threadId: run.threadId, goal: run.goal,
+    updatedAt: run.updatedAt,
     pendingResumePrompt: run.pendingResumePrompt, unconfirmedResumePrompt: run.unconfirmedResumePrompt,
     checkpoint: run.checkpointFile, nextStep: run.checkpoint?.nextStep,
-    checkpointWarning: checkpointWarning(run), tools: run.tools,
-    warnings: run.warnings, error: run.error, needsAttention: run.needsAttention,
+    checkpointWarning: checkpointWarning(run), error: run.error, needsAttention: run.needsAttention,
+    ...(values.json && !state ? {
+      unknownActions: run.tools && Object.values(run.tools).filter(tool => tool.status === 'outcome-unknown').length,
+      unknownDeliveries: run.warnings?.filter(w => w.status === 'delivery-outcome-unknown').length,
+    } : { tools: run.tools, warnings: run.warnings }),
   }));
   if (values.json) return console.log(JSON.stringify(state ? records[0] : records));
   if (!records.length) console.log('No Soft Landing tasks in this project yet.');
