@@ -1,3 +1,17 @@
+// A budget hold can happen before the very first thread or during a
+// later resume. Never treat a damaged existing task as a new one.
+export function checkResumeThread(state) {
+  if (typeof state.threadId === 'string' && state.threadId.trim()) return;
+  const waiting = state.status === 'created' || state.status === 'waiting-for-budget';
+  const hasHistory = state.turnId || state.lastTurnId || state.startPending || state.historyIncomplete ||
+    state.model || state.lastTurnCheckpointSaved != null || state.warnings?.length || Object.keys(state.tools || {}).length ||
+    (state.checkpoint && state.checkpoint.source !== 'controller-initial');
+  if (!waiting || state.threadId != null || hasHistory) {
+    throw new Error('Thread creation outcome is unknown or the saved thread ID is missing. Inspect Codex history before starting a new run.');
+  }
+  if (!state.goal?.trim()) throw new Error('The saved task has no objective. Inspect its checkpoint before starting a new run.');
+}
+
 // Preserve restrictions from each blocked attempt in the order they were given.
 // Retrying the same command should not duplicate the last instruction.
 export function withGuidance(previous, text) {

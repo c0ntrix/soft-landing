@@ -15,7 +15,7 @@ import { RunStore } from '../src/store.js';
 const defaultReset = Math.floor(Date.now() / 1000) + 10000;
 const quota = (used, resetsAt = defaultReset) => ({ rateLimits: { limitId: 'codex', primary: { usedPercent: used, windowDurationMins: 300, resetsAt } } });
 class FakeRpc extends EventEmitter {
-  calls = []; auth = 'chatgpt'; used = 0;
+  calls = []; auth = 'chatgpt'; used = 0; turnId = 'turn';
   async initialize() { return { userAgent: 'fake' }; }
   async request(method, params) {
     this.calls.push({ method, params });
@@ -24,7 +24,7 @@ class FakeRpc extends EventEmitter {
     if (method === 'thread/start') return { thread: { id: 'thread' }, model: 'fake' };
     if (method === 'thread/resume') return { thread: { id: 'thread', status: { type: this.resumeStatus || 'idle' }, turns: [] } };
     if (method === 'turn/steer') { if (this.steerError) throw this.steerError; return { turnId: params.expectedTurnId }; }
-    if (method === 'turn/start') { this.emit('notification', { method: 'turn/started', params: { threadId: 'thread', turn: { id: 'turn' } } }); return { turn: { id: 'turn' } }; }
+    if (method === 'turn/start') { this.emit('notification', { method: 'turn/started', params: { threadId: 'thread', turn: { id: this.turnId } } }); return { turn: { id: this.turnId } }; }
     return {};
   }
   reject() {} close() { this.closed = true; }
@@ -47,13 +47,13 @@ function holdRequest(rpc, method) {
   return { started: started.promise, reply: response.resolve, reject: response.reject };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
-function complete(rpc, id = 'turn', status = 'completed') {
+function complete(rpc, id = rpc.turnId, status = 'completed') {
   rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: { id, status } } });
 }
 function itemEvent(rpc, method, item, turnId = 'turn') {
   rpc.emit('notification', { method, params: { threadId: 'thread', turnId, item } });
 }
-function saveCheckpoint(rpc, goal, turnId = 'turn') {
+function saveCheckpoint(rpc, goal, turnId = rpc.turnId) {
   const checkpoint = { goal, completed: [], files: [], tests: [], open: [], uncertain: [], nextStep: 'verify' };
   itemEvent(rpc, 'item/completed', { type: 'agentMessage', id: goal,
     text: `<soft-landing-checkpoint>${JSON.stringify(checkpoint)}</soft-landing-checkpoint>` }, turnId);
@@ -263,15 +263,17 @@ function statusWorkspace(t) {
 
 function statusAfterTurns(t) {
   const { cwd, store, status } = statusWorkspace(t);
+  let turnNumber = 0;
   const completeTurn = async (resume, text) => {
     const rpc = new FakeRpc();
+    rpc.turnId = 'turn-' + ++turnNumber;
     const c = new Controller({ cwd, config: validateConfig(), rpc, store });
     try {
       await c.prepare({ goal: 'test', resume });
       const running = c.run();
       await new Promise(resolve => setImmediate(resolve));
-      rpc.emit('notification', { method: 'item/completed', params: { threadId: 'thread', turnId: 'turn', item: { type: 'agentMessage', id: 'msg', text } } });
-      rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } });
+      itemEvent(rpc, 'item/completed', { type: 'agentMessage', id: 'msg', text }, rpc.turnId);
+      complete(rpc);
       await running;
     } finally { await c.close(); }
     return status('--run', store.id);
@@ -378,6 +380,7 @@ test('declining resume preflight preserves recovery facts for the next continuat
   await c.close();
   for (const blocked of [true, false]) {
     const next = new FakeRpc();
+    next.turnId = 'retry';
     const resumed = new Controller({ cwd: process.cwd(), config: c.config, rpc: next, store });
     t.after(() => resumed.close());
     await resumed.prepare({ resume: true });
@@ -411,6 +414,43 @@ test('a run blocked before thread creation can be resumed after quota recovery',
   const { c, rpc, store } = create(); rpc.used = 99; await assert.rejects(c.prepare({ goal: 'test' })); await c.close();
   const nextRpc = new FakeRpc(), resumed = new Controller({ cwd: process.cwd(), config: validateConfig(), rpc: nextRpc, store });
   await resumed.prepare({ resume: true }); assert.equal(resumed.state.threadId, 'thread'); assert.equal(resumed.state.goal, 'test'); await resumed.close();
+});
+
+test('a budget hold cannot turn a damaged continuation into a new thread', async t => {
+  for (const history of [{ threadId: '  ' }, { lastTurnId: 'previous' }, { startPending: true },
+    { checkpoint: { source: 'agent' } }, { lastTurnCheckpointSaved: false }, { tools: { check: { status: 'completed' } } }]) {
+    const { c, rpc, store } = create();
+    t.after(() => c.close());
+    store.save({ ...c.state, status: 'waiting-for-budget', goal: 'Save the draft.', ...history });
+    const before = structuredClone(store.state);
+    await assert.rejects(c.prepare({ resume: true }), /saved thread ID is missing/);
+    assert.deepEqual(rpc.calls, []);
+    assert.deepEqual(store.state, before);
+  }
+});
+
+test('a start reply that reuses a saved or historical turn cannot leave a continuation hanging', async t => {
+  for (const id of ['previous', 'manual', ' ']) {
+    const { c, rpc, store } = create();
+    t.after(() => c.close());
+    store.save({ ...c.state, status: 'paused', threadId: 'thread', lastTurnId: 'previous' });
+    const history = holdRequest(rpc, 'thread/resume');
+    const preparing = c.prepare({ resume: true });
+    await history.started;
+    history.reply({ thread: { id: 'thread', status: { type: 'idle' }, turns: [{ id: 'manual' }] } });
+    await preparing;
+    const start = holdRequest(rpc, 'turn/start');
+    const running = c.run();
+    await start.started;
+    complete(rpc, id);
+    start.reply({ turn: { id } });
+    await settle();
+    assert.equal(store.state.status, 'needs-attention');
+    assert.match((await running).error, /unexpected turn ID/);
+    assert.equal(store.state.lastTurnId, 'previous');
+    assert.equal(store.state.startPending, true);
+    assert.equal(rpc.closed, true);
+  }
 });
 
 test('resume rearms a critical handoff in the same quota window without repeating warnings', async t => {
@@ -1184,10 +1224,13 @@ test('changing from pause to finish warns once unless the same window was alread
     rpc.used = 85;
     await assert.rejects(c.prepare({ goal: 'test' }), /No safe start/);
     await c.close();
-    if (alreadyWarned) store.state.warnings.push({
-      warnings: [{ key: 'codex/primary', severity: 'warning', remaining: 18, resetsAt: defaultReset }],
-      status: 'accepted', turnId: 'earlier',
-    });
+    if (alreadyWarned) {
+      store.state.threadId = 'thread';
+      store.state.warnings.push({
+        warnings: [{ key: 'codex/primary', severity: 'warning', remaining: 18, resetsAt: defaultReset }],
+        status: 'accepted', turnId: 'earlier',
+      });
+    }
     const next = new FakeRpc();
     next.used = 85;
     const resumed = new Controller({ cwd: process.cwd(), config: validateConfig(), rpc: next, store });

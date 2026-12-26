@@ -184,7 +184,7 @@ test('a live quota check and resume both honor exhaustion reported during the re
     update: { rateLimits: { primary: { ...quota.rateLimits.primary, usedPercent: 100 } } },
   });
   const store = new RunStore(cwd, 'saved');
-  store.save({ cwd, id: store.id, status: 'waiting-for-budget', config: { warningRemaining: 30, handoffRemaining: 15 } });
+  store.save({ cwd, id: store.id, status: 'waiting-for-budget', goal: 'Inspect the draft.', config: { warningRemaining: 30, handoffRemaining: 15 } });
   assert.match(run(monday, 'resume', '--run', store.id).stderr, /No safe start/);
   const live = run(monday, 'limits', '--run', store.id);
   assert.equal(live.status, 2, live.stdout);

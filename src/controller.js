@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { AppServer } from './rpc.js';
 import { journalItem } from './journal.js';
 import { LimitMonitor } from './limits.js';
-import { continuationPrompt, observeTool, recoverActions, withGuidance } from './recovery.js';
+import { checkResumeThread, continuationPrompt, observeTool, recoverActions, withGuidance } from './recovery.js';
 import { assertSameHome, checkedOwner, mismatchedSetting, sameWorkspace } from './profile.js';
 import { RunStore, snapshot, parseCheckpoints } from './store.js';
 
@@ -169,7 +169,7 @@ export class Controller extends EventEmitter {
       if (!sameWorkspace(this.state.cwd, this.cwd)) throw new Error('Run belongs to a different workspace');
       // Future checkpoints must use the selected folder even if an old link moves.
       this.state.cwd = this.cwd;
-      if (!this.state.threadId && !['created', 'waiting-for-budget'].includes(this.state.status)) throw new Error('Thread creation outcome is unknown. Inspect Codex history before starting a new run.');
+      checkResumeThread(this.state);
       // Older versions only recorded the status before sending turn/start.
       if (this.state.status === 'starting' && !this.state.turnId) this.state.startPending = true;
       this.state.config = storedConfig(this.config);
@@ -216,7 +216,9 @@ export class Controller extends EventEmitter {
       try {
         session = await this.rpc.request('thread/start', { ...options, ephemeral: false });
         if (this.finished) throw this.cancelled || new Error(this.state.error || 'Controller stopped');
-        if (!session?.thread?.id) throw new Error('Codex did not return a thread ID. Inspect Codex history before starting a new run.');
+        if (typeof session?.thread?.id !== 'string' || !session.thread.id.trim()) {
+          throw new Error('Codex did not return a thread ID. Inspect Codex history before starting a new run.');
+        }
         this.state.threadId = session.thread.id; this.state.model = session.model;
       } catch (error) {
         // Explicit JSON-RPC rejections can be corrected on manual resume.
@@ -352,7 +354,9 @@ export class Controller extends EventEmitter {
     this.emit('notice', 'Codex history contains actions missing from the local log. Their outcomes need verification.');
   }
   activateTurn(id) {
-    if (typeof id !== 'string' || !id) throw new Error('Codex returned an unexpected turn ID. Inspect the saved thread before resuming.');
+    if (typeof id !== 'string' || !id.trim() || id === this.state.lastTurnId || this.previousTurns?.has(id)) {
+      throw new Error('Codex returned an unexpected turn ID. Inspect the saved thread before resuming.');
+    }
     this.previousTurns = null;
     this.state.turnId = id;
     this.state.status = 'running';
