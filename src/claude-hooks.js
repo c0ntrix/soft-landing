@@ -11,6 +11,7 @@ const labels = { five_hour: '5h', seven_day: '7d', spend_limit: 'spend' };
 const quotaFile = name => /^quota-[a-f0-9-]{36}\.json$/.test(name);
 // The longest supported spend period is a month. Reject millisecond timestamps.
 const maxWindowMs = 32 * 24 * 60 * 60 * 1000;
+const maxEventBytes = 4 * 1024 * 1024;
 const unavailable = 'Soft Landing | quota unavailable | no automatic pause';
 const saveTool = 'mcp__soft-landing__save_checkpoint';
 
@@ -150,7 +151,7 @@ export function claudeEvent(dir, mode, input, now, hookProject) {
   const { detail, pause, warning, cached, episode, stale } = quota;
   if (status) {
     if (!detail) return stale ? 'Soft Landing | quota unavailable (stale) | no automatic pause' : unavailable;
-    const label = pause ? 'pause at next batch' : warning ? 'warning' : 'quota';
+    const label = pause ? 'pause threshold reached' : warning ? 'warning' : 'quota';
     return `Soft Landing | ${label} | ${cached ? 'last reported ' : ''}${detail}${stale ? ' | other reading stale' : ''}`;
   }
   if (pause) {
@@ -167,12 +168,20 @@ async function main(dir, mode) {
   // PostToolBatch can include large, sensitive tool results. Never echo
   // malformed input, parser diagnostics or any part of the original request.
   try {
-    const chunks = [];
-    let size = 0;
+    let chunks = [], size = 0;
     for await (const chunk of process.stdin) {
+      // Drain oversized events so the writer doesn't get a broken pipe.
+      // A prefix cannot establish the session, project or foreground agent.
+      if (!chunks) continue;
       size += chunk.length;
-      if (size > 4 * 1024 * 1024) throw new Error('Event too large');
-      chunks.push(chunk);
+      if (size > maxEventBytes) chunks = null;
+      else chunks.push(chunk);
+    }
+    if (!chunks) {
+      const systemMessage = 'Soft Landing could not check quota for this event (over 4 MiB). ' +
+        'No pause requested. Check quota before continuing.';
+      console.log(mode === 'status' ? 'Soft Landing | quota update skipped (over 4 MiB)' : JSON.stringify({ systemMessage }));
+      return;
     }
     const input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
     const output = claudeEvent(dir, mode, input, undefined, process.env.CLAUDE_PROJECT_DIR);

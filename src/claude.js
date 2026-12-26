@@ -51,6 +51,7 @@ export async function launchClaude(cwd, { warningRemaining, handoffRemaining }, 
     console.log('Quota preview for this session. Look for Soft Landing in the status line after the first response.');
     console.log('Warn at ' + warningRemaining + '% left. Request a pause at ' + handoffRemaining + '% on a tool batch or prompt.');
     console.log('No check before launch. Without a recent reading, automatic pauses are off.');
+    if (!menu) console.log('A hook event over 4 MiB skips the pause check, even at low quota.');
     console.log('Keep the session ID to reopen Claude. Menu 4 shows portable checkpoint IDs.');
     console.log('Claude can read portable checkpoints in this project.');
     process.on('SIGINT', interrupt);

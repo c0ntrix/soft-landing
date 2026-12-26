@@ -44,6 +44,7 @@ test('Claude launches once with temporary hooks and a scoped MCP server, leaving
   const { cwd, run, read } = terminal(t);
   const result = run(['--thresholds', '30/15']);
   assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /over 4 MiB skips the pause check/);
   const { args, dir, settings, policy, mcp, modes, cwd: actual } = read();
   const id = policy.sessionId;
   assert.match(id, /^[\da-f-]{36}$/);

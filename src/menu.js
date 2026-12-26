@@ -246,6 +246,7 @@ async function openClaude() {
   console.log(`\nProject: ${cwd}\n${quotaPreview(settings.config)}`);
   console.log('Claude uses your account and can read portable checkpoints here.');
   console.log('Soft Landing replaces the status line for this session. No automatic pause without recent quota data.');
+  console.log('A hook event over 4 MiB skips the pause check, even at low quota.');
   if (!await confirm('Open Claude Code? (y/N): ')) return;
   await launchClaude(cwd, settings.config, { resume: session || undefined, menu: true });
 }

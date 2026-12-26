@@ -790,6 +790,7 @@ test('Claude preview shows the selected policy and requires explicit confirmatio
   assert.equal(stderr, '');
   assert.match(stdout, /warn at 30%, pause at 15%/);
   assert.match(stdout, /replaces the status line/);
+  assert.match(stdout, /over 4 MiB skips the pause check.*[\s\S]*Open Claude Code/);
   assert.doesNotMatch(stdout, /JSON file path/);
   assert.deepEqual(readdirSync(root), ['guard.cjs']);
 });

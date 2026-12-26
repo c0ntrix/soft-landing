@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs, { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { text } from 'node:stream/consumers';
+import { finished } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { claudeEvent } from '../src/claude-hooks.js';
 
@@ -310,5 +313,46 @@ test('CLI receives bounded JSON on stdin and keeps prompts, transcripts and cred
     if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
     assert.ok(!readFileSync(file, 'utf8').includes(secret));
   }
+  assert.deepEqual(readdirSync(session.cwd), []);
+});
+
+test('concurrent callbacks pause only verified events up to 4 MiB after a critical reading', async t => {
+  const { dir, session } = fixture(t);
+  const secret = 'private-payload-例';
+  const reset = Math.floor(Date.now() / 1000) + 3600;
+  async function run(mode, input) {
+    const env = { ...process.env, CLAUDE_PROJECT_DIR: session.cwd };
+    const child = spawn(process.execPath, [script, dir, mode], { env, cwd: session.cwd, timeout: 5000 });
+    child.stdin.end(input);
+    const [[code], stdout, stderr] = await Promise.all([
+      once(child, 'close'), text(child.stdout), text(child.stderr), finished(child.stdin),
+    ]);
+    assert.equal(code, 0);
+    assert.equal(stderr, '');
+    assert.ok(!stdout.includes(secret));
+    return mode === 'hook' ? JSON.parse(stdout) : stdout;
+  }
+
+  const status = JSON.stringify({ ...session, rate_limits: { five_hour: meter(95, reset) } });
+  const line = await run('status', status);
+  const batch = JSON.stringify({ ...session, hook_event_name: 'PostToolBatch', tool_calls: [{ tool_response: secret }] });
+  const limit = batch + ' '.repeat(4 * 1024 * 1024 - Buffer.byteLength(batch));
+  const prompt = JSON.stringify({ ...session, hook_event_name: 'UserPromptSubmit', prompt: secret });
+  const large = JSON.stringify({ ...session, hook_event_name: 'PostToolBatch',
+    tool_calls: [{ tool_response: secret + 'x'.repeat(12 * 1024 * 1024) + secret }], agent_id: 'other' });
+  const [normal, exact, over, huge, block, skipped] = await Promise.all([
+    run('hook', batch), run('hook', limit), run('hook', limit + ' '), run('hook', large), run('hook', prompt),
+    run('status', status + ' '.repeat(4 * 1024 * 1024)),
+  ]);
+  assert.match(line, /pause threshold reached.*5h 5% left/);
+  assert.equal(normal.continue, false);
+  assert.deepEqual(exact, normal);
+  assert.equal(block.decision, 'block');
+  assert.deepEqual(Object.keys(over), ['systemMessage']);
+  assert.match(over.systemMessage, /4 MiB.*No pause requested/);
+  assert.deepEqual(huge, over);
+  assert.match(skipped, /quota update skipped.*4 MiB/);
+  assert.deepEqual(await run('hook', batch), normal);
+  for (const name of readdirSync(dir)) assert.ok(!readFileSync(join(dir, name), 'utf8').includes(secret));
   assert.deepEqual(readdirSync(session.cwd), []);
 });

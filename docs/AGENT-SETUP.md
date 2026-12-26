@@ -46,6 +46,12 @@ after a tool batch has already finished. Readings expire after three
 minutes or at their reset. Without a usable reading or working hooks,
 Claude can continue. Background requests may still consume quota.
 
+**Large tool results can skip a pause.** Each hook or status update is
+limited to 4 MiB. A larger event can't be checked against the session
+and project. An oversized hook warns you and lets Claude continue, even
+after a critical reading. An oversized status update is skipped. If you
+see either warning, stop and check your quota before continuing.
+
 ## Connect a project
 
 1. [Open Soft Landing](../INSTALLATION.md#2-open-the-menu) or run
