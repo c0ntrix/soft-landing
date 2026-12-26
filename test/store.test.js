@@ -5,7 +5,7 @@ import childProcess, { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RunStore, acquireLock, unlock, atomicJson, snapshot, compareCheckpointFiles } from '../src/store.js';
+import { RunStore, acquireLock, unlock, atomicJson, snapshot, compareCheckpointFiles, savePortable } from '../src/store.js';
 import { listRuns } from '../src/runs.js';
 
 export const cp = { goal: 'test', completed: ['one'], files: ['file.txt'], tests: ['verified'], open: ['two'], uncertain: [], nextStep: 'two' };
@@ -51,7 +51,7 @@ function gitFixture(t, cwd) {
   return git;
 }
 
-test('only lock acquisition seeds private ignore rules and never edits existing rules', t => {
+test('managed task locking seeds private ignore rules and never edits existing rules', t => {
   const cwd = workspace(t);
   const git = gitFixture(t, cwd);
   if (!git) return;
@@ -75,6 +75,23 @@ test('only lock acquisition seeds private ignore rules and never edits existing 
   acquireLock(cwd).release();
   assert.equal(readFileSync(privateRules, 'utf8'), 'custom rules\n');
   assert.equal(readFileSync(projectRules, 'utf8'), 'other.tmp\n');
+});
+
+test('portable records stay out of routine Git adds even with custom parent rules', t => {
+  const cwd = workspace(t);
+  const git = gitFixture(t, cwd);
+  if (!git) return;
+  const root = join(cwd, '.soft-landing');
+  mkdirSync(root);
+  const rules = join(root, '.gitignore');
+  writeFileSync(rules, '*.log\n');
+  const { id } = savePortable(cwd, cp);
+  assert.equal(readFileSync(rules, 'utf8'), '*.log\n');
+  assert.equal(readFileSync(join(root, 'runs', id, '.gitignore'), 'utf8'), '*\n');
+  const add = git('add', '--dry-run', '.');
+  assert.equal(add.status, 0, add.stderr);
+  assert.match(add.stdout, /\.soft-landing\/\.gitignore/);
+  assert.doesNotMatch(add.stdout, /portable-|state\.json/);
 });
 
 test('large git snapshots end after a complete path and flag truncation for resume', t => {

@@ -148,6 +148,7 @@ export function formatRunSummary(state) {
     `Status: ${state.status || missing}`,
     ...notes,
     `Goal: ${state.goal || checkpoint?.goal || missing}`,
+    state.goal && checkpoint?.goal && checkpoint.goal !== state.goal && `Checkpoint goal: ${checkpoint.goal}`,
     state.priorGuidance && `Earlier guidance: ${state.priorGuidance}`,
     state.unconfirmedResumePrompt && `Unconfirmed guidance: ${state.unconfirmedResumePrompt}`,
     state.pendingResumePrompt && `Pending guidance: ${state.pendingResumePrompt}`,

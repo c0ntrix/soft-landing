@@ -48,9 +48,9 @@ test('stdio negotiates a legacy revision and serves only tools after initializat
   assert.equal(replies[6].error.code, -32601);
   assert.deepEqual(calls, [{ name: 'checkpoint', args: {} }]);
 
-  for (const offered of ['2025-06-18', '2025-03-26', '2024-11-05', 'unknown']) {
+  for (const offered of ['2025-06-18', '2024-11-05', '2025-03-26', 'unknown']) {
     const { replies: [response] } = await exchange([initialize(offered)]);
-    assert.equal(response.result.protocolVersion, offered === 'unknown' ? '2025-11-25' : offered);
+    assert.equal(response.result.protocolVersion, ['unknown', '2025-03-26'].includes(offered) ? '2025-11-25' : offered);
   }
 });
 
@@ -71,12 +71,28 @@ test('stateless clients can call directly and must supply request metadata every
     assert.equal(result.ttlMs, 0);
   }
   assert.equal(discovery.result.supportedVersions[0], '2026-07-28');
+  assert.ok(!discovery.result.supportedVersions.includes('2025-03-26'));
   assert.deepEqual(discovery.result.capabilities, { tools: {} });
   assert.deepEqual(list.result.tools, tools);
   assert.equal(absent.error.code, -32602);
   assert.equal(partial.error.code, -32602);
   assert.equal(unsupported.error.code, -32022);
   assert.deepEqual(unsupported.error.data, { requested: 'unknown', supported: discovery.result.supportedVersions });
+});
+
+test('a burst of checkpoint calls is bounded per server and can retry after one second', async t => {
+  let reading = 0;
+  t.mock.method(performance, 'now', () => ++reading <= 10 ? 0 : reading === 11 ? 999 : 1000);
+  const invoke = id => request(id, 'tools/call', { name: 'checkpoint', _meta: metadata });
+  const { calls, replies } = await exchange([
+    ...Array.from({ length: 11 }, (_, i) => invoke(i)), request(11, 'tools/list', { _meta: metadata }), invoke(12),
+  ]);
+  assert.equal(calls.length, 11);
+  assert.ok(replies.slice(0, 10).every(reply => !reply.result.isError));
+  assert.equal(replies[10].result.isError, true);
+  assert.match(replies[10].result.content[0].text, /Wait one second/);
+  assert.deepEqual(replies[11].result.tools, tools);
+  assert.equal(replies[12].result.isError, false);
 });
 
 test('notifications, invalid envelopes and unknown tools cannot invoke a tool', async () => {

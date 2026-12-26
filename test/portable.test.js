@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkpointTools } from '../src/portable.js';
+import { checkpointTools, sharePreview } from '../src/portable.js';
+import { taskPreview } from '../src/terminal.js';
 import { acquireLock, RunStore } from '../src/store.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
@@ -73,6 +74,58 @@ test('two clients exchange a checkpoint without launching a model or returning f
   assert.deepEqual(store.load(), saved);
 });
 
+test('portable text limits and goal previews count whole Unicode code points', t => {
+  const { call } = project(t);
+  const goal = 'x'.repeat(199) + '🪂'.repeat(4096 - 199);
+  const { id } = call('save_checkpoint', { ...notes, goal });
+  assert.equal(call('list_checkpoints').checkpoints[0].goal, 'x'.repeat(199) + '🪂');
+  assert.equal(call('review_checkpoint', { id }).checkpoint.goal, goal);
+  assert.throws(() => call('save_checkpoint', { ...notes, goal: goal + 'x' }), /4096/);
+  assert.throws(() => call('save_checkpoint', { ...notes, open: ['unpaired \ud800'] }), /open/);
+});
+
+test('an interrupted portable save exposes either a complete record or none and never blocks another save', t => {
+  const { cwd, call, run } = project(t);
+  for (const published of [false, true]) {
+    const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+      import fs from 'node:fs';
+      import { basename } from 'node:path';
+      import { syncBuiltinESMExports } from 'node:module';
+      import { checkpointTools } from ${JSON.stringify(new URL('../src/portable.js', import.meta.url).href)};
+      const rename = fs.renameSync;
+      fs.renameSync = (from, to) => {
+        if (!basename(to).startsWith('portable-')) return rename(from, to);
+        if (${published}) rename(from, to);
+        process.exit(17);
+      };
+      syncBuiltinESMExports();
+      checkpointTools(process.cwd()).call('save_checkpoint', ${JSON.stringify(notes)});
+    `], { cwd, encoding: 'utf8', windowsHide: true, timeout: 10000 });
+    assert.equal(child.status, 17, child.stderr);
+    assert.equal(existsSync(join(cwd, '.soft-landing/controller.lock')), false);
+    const visible = call('list_checkpoints').checkpoints;
+    assert.equal(visible.length, Number(published));
+    assert.equal(JSON.parse(run(['status', '--json']).stdout).length, visible.length);
+    if (published) {
+      const { id } = visible[0];
+      assert.deepEqual(call('review_checkpoint', { id }).checkpoint, notes);
+      assert.deepEqual(readdirSync(new RunStore(cwd, id).dir).sort(), ['.gitignore', 'state.json']);
+    }
+  }
+  call('save_checkpoint', notes);
+  assert.equal(call('list_checkpoints').checkpoints.length, 2);
+});
+
+test('older portable records with a separate checkpoint file remain readable', t => {
+  const { cwd, call } = project(t);
+  const store = new RunStore(cwd, 'portable-older');
+  const state = { cwd, kind: 'portable', status: 'saved', goal: notes.goal };
+  store.checkpoint({ ...notes, source: 'portable' }, state, { includeGit: false });
+  assert.equal(call('list_checkpoints').checkpoints[0].id, store.id);
+  assert.deepEqual(call('review_checkpoint', { id: store.id }).checkpoint, notes);
+  assert.ok(existsSync(join(store.dir, state.checkpointFile)));
+});
+
 test('portable file comparisons stay inside the project and preserve missing evidence', t => {
   const { cwd, temp, call } = project(t);
   const external = join(temp, 'external');
@@ -106,33 +159,69 @@ test('portable writes reject extra authority, invalid paths and oversized notes 
 });
 
 test('managed tasks stay private except for the explicitly shared agent checkpoint', t => {
-  const { cwd, call } = project(t);
+  const { cwd, call, run } = project(t);
   const store = new RunStore(cwd, 'managed');
   const state = {
     cwd, status: 'paused', goal: 'Private original', threadId: 'private-id', pendingResumePrompt: 'Private pending',
     tools: { upload: { status: 'outcome-unknown', command: 'Private command' } },
   };
   store.checkpoint({ ...notes, source: 'controller-initial', goal: state.goal }, state);
-  assert.throws(() => checkpointTools(cwd, store.id), /agent checkpoint/);
-  assert.throws(() => checkpointTools(cwd, 'unknown'), /No saved state/);
+  assert.throws(() => sharePreview(cwd, store.id), /agent checkpoint/);
+  assert.throws(() => sharePreview(cwd, 'unknown'), /No saved state/);
   store.checkpoint({ ...notes, files: ['./draft.md', '../Private', 'C:\\Private'], source: 'agent' }, state);
   assert.deepEqual(call('list_checkpoints').checkpoints, []);
   assert.throws(() => call('review_checkpoint', { id: store.id }));
-  const server = checkpointTools(cwd, store.id);
+  assert.throws(() => checkpointTools(cwd, store.id), /share-preview/);
+  assert.equal(run(['mcp', '--cwd', cwd, '--run', store.id]).status, 1);
+  const status = ['status', '--run', store.id];
+  assert.ok(run([...status, '--summary']).stdout.includes('Checkpoint goal: ' + notes.goal));
+  assert.equal(JSON.parse(run([...status, '--json']).stdout).checkpointGoal, notes.goal);
+  assert.ok(taskPreview(store.load(), []).includes(notes.goal));
+  const preview = run([...status, '--share-preview']);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.doesNotMatch(preview.stdout, /private|sha256|actualState|state\.json/i);
+  const args = JSON.parse(preview.stdout.trim().split('\n').at(-1));
+  assert.equal(args[0], '--share');
+  const server = checkpointTools(cwd, args[1]);
+  const expected = sharePreview(cwd, store.id).review;
+  assert.ok(preview.stdout.includes(JSON.stringify(expected, null, 2)));
+  assert.equal(run(['mcp', '--cwd', cwd, ...args]).status, 0);
   store.checkpoint({ ...notes, goal: 'Private future', source: 'agent' }, state);
+  assert.match(run(['mcp', '--cwd', cwd, ...args]).stderr, /checkpoint changed/);
   const list = server.call('list_checkpoints', {});
   const review = server.call('review_checkpoint', { id: store.id });
   assert.doesNotMatch(list + review, /private|sha256|actualState|state\.json/i);
   assert.equal(JSON.parse(list).checkpoints[0].goal, notes.goal);
   const result = JSON.parse(review);
+  assert.equal(review, JSON.stringify(expected));
   assert.equal(result.managed.unconfirmedActions, 1);
   assert.equal(result.managed.omittedFiles, 2);
   assert.deepEqual(result.files, [{ file: './draft.md', status: 'unchanged' }]);
   delete state.checkpoint.files;
   store.save(state);
-  const earlier = JSON.parse(checkpointTools(cwd, store.id).call('review_checkpoint', { id: store.id }));
+  const earlier = sharePreview(cwd, store.id).review;
   assert.equal(earlier.managed.missingFileList, true);
   assert.deepEqual(earlier.files, []);
+});
+
+test('sharing pins the saved record while still comparing the current files', t => {
+  const { cwd, run } = project(t);
+  const store = new RunStore(cwd, 'managed');
+  const state = { cwd, status: 'paused', goal: 'Original request' };
+  const file = process.platform === 'win32' ? '.\\draft.md' : './draft.md';
+  store.checkpoint({ ...notes, goal: 'Redraft \u202e\x1b[2J', files: [file], source: 'agent' }, state);
+  const preview = run(['status', '--run', store.id, '--share-preview']);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.doesNotMatch(preview.stdout, /[\u202e\x1b]/);
+  assert.match(preview.stdout, /\\u202e\\u001b/);
+  const { args, review } = sharePreview(cwd, store.id);
+  assert.deepEqual(review.files.map(({ file, status }) => [file, status]), [['./draft.md', 'unchanged']]);
+  writeFileSync(join(cwd, 'draft.md'), 'Author edit');
+  const server = checkpointTools(cwd, args[1]);
+  assert.equal(JSON.parse(server.call('review_checkpoint', { id: store.id })).files[0].status, 'changed');
+  state.toolActivitySinceCheckpoint = true;
+  store.save(state);
+  assert.throws(() => checkpointTools(cwd, args[1]), /checkpoint changed/);
 });
 
 test('a damaged portable task cannot become a Codex task or leak local diagnostics', t => {
@@ -140,6 +229,12 @@ test('a damaged portable task cannot become a Codex task or leak local diagnosti
   const { id } = call('save_checkpoint', notes);
   const store = new RunStore(cwd, id);
   const state = store.load();
+  store.save({ ...state, cwd: join(cwd, 'unrelated') });
+  const moved = call('list_checkpoints');
+  assert.deepEqual(moved.checkpoints, []);
+  assert.match(moved.warning, /another project path/);
+  assert.doesNotMatch(JSON.stringify(moved), /unrelated/);
+  assert.throws(() => call('review_checkpoint', { id }), /Choose an ID/);
   const config = join(cwd, 'config.json');
   writeFileSync(config, '{}');
   store.save({ ...state, kind: undefined });

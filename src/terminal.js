@@ -67,6 +67,7 @@ export function taskPreview(state, files) {
     lines.push(prefix + plain(text).replaceAll('\n', '\n' + ' '.repeat(width)));
   };
   row(statusLabel(state.status), state.goal || checkpoint?.goal || state.id, ['bold', 'cyan']);
+  if (state.goal && checkpoint?.goal !== state.goal) row('Saved goal', checkpoint?.goal);
   row('Earlier guidance', state.priorGuidance);
   row('Unconfirmed guidance', state.unconfirmedResumePrompt, 'yellow');
   row('Pending guidance', state.pendingResumePrompt);

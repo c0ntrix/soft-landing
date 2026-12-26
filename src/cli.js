@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
 import { Controller } from './controller.js';
 import { serveMcp } from './mcp.js';
-import { checkpointTools } from './portable.js';
+import { checkpointTools, sharePreview } from './portable.js';
 import { version } from './environment.js';
 import { projectFolder, readInputFile } from './inputs.js';
 import { assertSameHome, sameWorkspace } from './profile.js';
@@ -30,30 +30,31 @@ Usage:
   status [--run ID] [--json]
   status --run ID --summary
   status --run ID --files
-  mcp --cwd DIRECTORY [--run ID]
+  status --run ID --share-preview
+  mcp --cwd DIRECTORY [--share REFERENCE]
   resume --run ID [--prompt "GUIDANCE" | --prompt-file FILE] [--config FILE]
   unlock
 
 By default, warn at ${defaults.warningRemaining}% remaining and request a pause at ${defaults.handoffRemaining}%.
 Use --thresholds 30/15 to warn at 30% and request a pause at 15%.
 Use --cwd DIRECTORY to select a project. The current folder is the default except for mcp.
-The MCP server shares portable checkpoints. Add --run ID to share one managed task.
+The MCP server shares portable checkpoints. Use --share-preview to review one managed checkpoint offline.
 Status works offline. Use --version to check your installation.
 Start and resume need Codex signed in with ChatGPT.
-Press Ctrl+C once to request a checkpoint and pause, twice to interrupt.
+For managed Codex tasks, press Ctrl+C once to request a checkpoint and pause, twice to interrupt.
 Only tasks started through Soft Landing are managed. Resume is manual.`;
 
 const string = { type: 'string' };
 const flag = { type: 'boolean' };
 const options = {
-  cwd: string, config: string, thresholds: string, run: string, prompt: string, 'prompt-file': string,
-  summary: flag, files: flag, json: flag,
+  cwd: string, config: string, thresholds: string, run: string, resume: string, prompt: string, 'prompt-file': string,
+  summary: flag, files: flag, 'share-preview': flag, share: string, json: flag,
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
 };
 const taskOptions = ['config', 'prompt', 'prompt-file'];
 const commands = {
-  doctor: ['json'], status: ['run', 'summary', 'files', 'json'], limits: ['config', 'thresholds', 'run'],
-  start: [...taskOptions, 'thresholds'], resume: [...taskOptions, 'run'], unlock: [], mcp: ['run'],
+  doctor: ['json'], status: ['run', 'summary', 'files', 'share-preview', 'json'], limits: ['config', 'thresholds', 'run'],
+  start: [...taskOptions, 'thresholds'], resume: [...taskOptions, 'run'], unlock: [], mcp: ['share'],
 };
 
 function parseCommand(args) {
@@ -62,6 +63,9 @@ function parseCommand(args) {
   if (values.version || values.help || !args.length) return { info: values.version ? version : help };
   if (positionals.length !== 1 || !Object.hasOwn(commands, command)) throw new Error(help);
   if (values.summary && values.files) throw new Error('Use either --summary or --files');
+  if (values['share-preview'] && (!values.run || values.summary || values.files || values.json)) {
+    throw new Error('Use status --run ID --share-preview on its own.');
+  }
   const view = values.summary ? '--summary' : values.files ? '--files' : null;
   if (view && command !== 'status') throw new Error(`${view} is only available with status --run ID`);
   if (view && !values.run) throw new Error(`status ${view} requires --run ID`);
@@ -102,6 +106,14 @@ export function displayLimits(result) {
 }
 
 function showStatus(cwd, values) {
+  if (values['share-preview']) {
+    const { review, args } = sharePreview(cwd, values.run);
+    console.log('Offline preview. The client can send these notes and live file checks to its model provider.');
+    console.log(JSON.stringify(review, null, 2).replace(/[\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,
+      c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
+    console.log('To share this checkpoint, append these two strings to the MCP server arguments and restart the client.');
+    return console.log(JSON.stringify(args));
+  }
   const state = values.run && new RunStore(cwd, values.run).load();
   if (values.files) return console.log(plain(formatRunFiles(cwd, state)));
   if (values.summary) return console.log(plain(formatRunSummary(state)));
@@ -116,6 +128,7 @@ function showStatus(cwd, values) {
   // skips tool history. Ask for one ID to get the full observations.
   const records = runs.map(run => ({
     id: run.id, status: run.status, threadId: run.threadId, goal: run.goal,
+    checkpointGoal: run.checkpoint?.goal !== run.goal ? run.checkpoint?.goal : undefined,
     updatedAt: run.kind === 'portable' ? run.checkpoint?.at : run.updatedAt, kind: run.kind,
     pendingResumePrompt: run.pendingResumePrompt, unconfirmedResumePrompt: run.unconfirmedResumePrompt,
     checkpoint: run.checkpointFile, nextStep: run.checkpoint?.nextStep,
@@ -245,7 +258,7 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
     return result;
   }
   const cwd = projectFolder(values.cwd || process.cwd());
-  if (command === 'mcp') return serveMcp(checkpointTools(cwd, values.run));
+  if (command === 'mcp') return serveMcp(checkpointTools(cwd, values.share));
   if (command === 'status') return showStatus(cwd, values);
   if (command === 'unlock') {
     unlock(cwd);

@@ -1,7 +1,8 @@
 import { pipeline } from 'node:stream/promises';
 import { version } from './environment.js';
 
-const legacy = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+// The March 2025 revision requires JSON-RPC batches, which we do not accept.
+const legacy = ['2025-11-25', '2025-06-18', '2024-11-05'];
 const current = '2026-07-28';
 const supported = [current, ...legacy];
 const serverInfo = { name: 'soft-landing', version };
@@ -36,6 +37,7 @@ async function* frames(input) {
 // checkpoint operations in order and let the pipes apply backpressure.
 export async function serveMcp({ tools, call, input = process.stdin, output = process.stdout }) {
   const decoder = new TextDecoder('utf-8', { fatal: true });
+  const recentCalls = [];
   let phase = 'new';
 
   async function handle(line) {
@@ -89,6 +91,13 @@ export async function serveMcp({ tools, call, input = process.stdin, output = pr
     const { name, arguments: args = {} } = params;
     if (typeof name !== 'string' || !object(args) || params.task !== undefined) return error(id, -32602, 'Invalid tool parameters');
     if (!tools.some(tool => tool.name === name)) return error(id, -32602, 'Unknown tool');
+    // Bound disk work per stdio server while keeping discovery and pings available.
+    const now = performance.now();
+    while (recentCalls.length && recentCalls[0] <= now - 1000) recentCalls.shift();
+    if (recentCalls.length >= 10) {
+      return result({ content: [{ type: 'text', text: 'Too many checkpoint calls. Wait one second before trying again.' }], isError: true });
+    }
+    recentCalls.push(now);
     try {
       return result({ content: [{ type: 'text', text: await call(name, args) }], isError: false });
     } catch (failure) {

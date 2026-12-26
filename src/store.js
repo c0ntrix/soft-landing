@@ -1,6 +1,6 @@
 import {
   mkdirSync, writeFileSync, readFileSync, renameSync, linkSync, copyFileSync, openSync, closeSync,
-  fsyncSync, appendFileSync, fstatSync, readSync, unlinkSync, statSync, lstatSync, realpathSync, constants,
+  fsyncSync, appendFileSync, fstatSync, readSync, unlinkSync, rmSync, statSync, lstatSync, realpathSync, constants,
 } from 'node:fs';
 import { resolve, relative, isAbsolute, join, dirname, sep } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -75,6 +75,24 @@ function readLock(file) {
   }
   return lock;
 }
+
+// First saves from separate MCP clients can race to seed the same rule.
+// Preserve existing rules, including a one-byte '*' from a partial copy.
+function ensurePrivateRules(root) {
+  const rules = join(root, '.gitignore');
+  const seed = '*\n';
+  let info = lstatSync(rules, { throwIfNoEntry: false });
+  if (!info) {
+    try { return atomicWrite(rules, seed, true); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+    info = lstatSync(rules);
+  }
+  if (!info.isFile() || info.size === 0 ||
+      (info.size <= seed.length && readFileSync(rules, { flag: readFlags }).includes(0))) {
+    throw new Error('Check .soft-landing/.gitignore. It may be incomplete. Use a regular file with * on its own line to exclude new run records from routine Git adds.');
+  }
+}
+
 export function acquireLock(cwd) {
   const root = storageRoot(cwd);
   const file = join(root, 'controller.lock');
@@ -88,18 +106,8 @@ export function acquireLock(cwd) {
     catch (error) { if (error.code === 'ENOENT') return false; throw error; }
   };
   const release = () => { if (owned()) unlinkSync(file); };
-  // An interrupted exclusive copy may leave an empty or zero-filled file.
-  // The one-byte prefix '*' is already valid. Never overwrite existing rules.
-  try {
-    const rules = join(root, '.gitignore');
-    const seed = '*\n';
-    const info = lstatSync(rules, { throwIfNoEntry: false });
-    if (!info) atomicWrite(rules, seed, true);
-    else if (!info.isFile() || info.size === 0 ||
-             (info.size <= seed.length && readFileSync(rules, { flag: readFlags }).includes(0))) {
-      throw new Error('Check .soft-landing/.gitignore. It may be incomplete. Use a regular file with * on its own line to exclude new run records from routine Git adds.');
-    }
-  } catch (error) { release(); throw error; }
+  try { ensurePrivateRules(root); }
+  catch (error) { release(); throw error; }
   return {
     update(childPid) {
       if (!owned()) throw new Error('Workspace lock ownership changed.');
@@ -229,6 +237,37 @@ export function snapshot(cwd, files = [], { includeGit = true } = {}) {
   result.files = Object.fromEntries(files.slice(0, maxCheckpointFiles).map(file =>
     [file, fileFingerprint(cwd, checkpointPath(cwd, file))]));
   return result;
+}
+
+// A portable save owns a new directory and never updates a managed run.
+// Keep it out of the run list until one rename publishes the complete record.
+// A terminated MCP process therefore cannot strand a controller lock.
+export function savePortable(cwd, notes) {
+  const checkIdle = () => {
+    const root = storageRoot(cwd);
+    if (lstatSync(join(root, 'controller.lock'), { throwIfNoEntry: false })) throw new Error('Workspace locked.');
+    return root;
+  };
+  ensurePrivateRules(checkIdle());
+  const id = portablePrefix + randomUUID();
+  const checkpoint = {
+    ...notes, source: 'portable', at: new Date().toISOString(), actualState: snapshot(cwd, notes.files, { includeGit: false }),
+  };
+  const state = { id, cwd, kind: 'portable', status: 'saved', goal: notes.goal, checkpoint };
+  mkdirSync(runsRoot(cwd), { recursive: true, mode: 0o700 });
+  const pending = join(checkIdle(), '.' + id + '.tmp');
+  mkdirSync(pending, { mode: 0o700 });
+  try {
+    // Custom parent rules may allow JSON files. Protect even an interrupted save.
+    atomicWrite(join(pending, '.gitignore'), '*\n');
+    atomicJson(join(pending, 'state.json'), state);
+    checkIdle();
+    replaceFile(pending, join(runsRoot(cwd), id));
+  } catch (error) {
+    rmSync(pending, { recursive: true, force: true });
+    throw error;
+  }
+  return state;
 }
 
 function checkJournal(info) {

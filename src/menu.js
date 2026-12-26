@@ -267,11 +267,14 @@ async function showMcpConfig() {
   console.log(`\nCopy into ${file} in this project. Merge with any existing settings.`);
   console.log('Keep local paths out of Git. No files or settings were changed.\n');
   console.log(JSON.stringify(config, null, 2));
-  console.log('\nReopen the agent here and ask it to run list_checkpoints.');
+  console.log('\nKeep this copy of Soft Landing in place. If you move or install it, generate new settings.');
+  console.log('This connects the agent to all portable checkpoints in the selected project.');
+  console.log('The agent may send notes and file checks to its model provider.');
+  console.log('Check the connection with ' + (claude ? 'claude' : 'opencode') + ' mcp list.');
+  console.log('To open one checkpoint, choose 4 here, then ask your agent to run review_checkpoint with its ID.');
   console.log('Checkpoints only. No quota monitoring or automatic pause.');
   await ask('\nPress Enter to return to the menu: ');
 }
-
 
 const options = [
   '1  Check setup (Codex)', '2  Show live quota (defaults)', '',

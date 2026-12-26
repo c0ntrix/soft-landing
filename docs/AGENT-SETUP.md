@@ -15,17 +15,24 @@ predates portable checkpoints.
 2. Copy the printed JSON into the matching file **in that project**. If
    the file already exists, merge just the new server entry. Keep local
    paths out of shared commits. The menu never edits your settings.
-3. Reopen your agent in the project. Ask it to call `list_checkpoints`.
-   An empty list means you're connected.
+3. Check the connection in that folder with `claude mcp list` or
+   `opencode mcp list`. Approve the local server if prompted.
 
 | Agent | Project file | What to check |
 | --- | --- | --- |
 | [Claude Code](https://code.claude.com/docs/en/mcp) | `.mcp.json` | Check the command and folder. Select **Use this MCP server** if you trust them. |
 | [OpenCode](https://opencode.ai/docs/mcp-servers/) | `opencode.json` | Look for `soft_landing` under `mcp.servers`. OpenCode can group the tools in Code Mode. |
 
-Repeat for the second agent, pointing it at the **same project**. If you
-move the app or the project, generate the settings again. Remove the server
-entry to disconnect.
+Repeat for the second agent, pointing it at the **same project**. The
+absolute path always points to that folder, even if you copy the settings
+to another checkout. All portable checkpoints there are visible to the
+client. It may send tool results to the model provider.
+
+Generate new settings after installing or moving the app. Moving a project
+also changes its identity. Saved checkpoints from the old path stay
+available for offline review in menu **4**. To use one in the new location,
+check the notes and files, then ask for a fresh save there. Remove the
+server entry and restart the agent to disconnect.
 
 ## Try a handoff
 
@@ -36,15 +43,17 @@ Call save_checkpoint. Include the goal, files you changed, tests you ran,
 open work and anything you couldn't confirm. Leave a specific next step.
 ```
 
-Edit one of the listed files yourself. Open the other agent in the same folder.
+Note the returned ID. You can also find it in menu **4**. Edit one of the
+listed files yourself. Open the other agent in the same folder and replace
+`ID` below with the saved ID.
 
 ```text
-Call list_checkpoints and review_checkpoint for the release notes.
+Call review_checkpoint with ID.
 Tell me what changed and what needs checking. Don't edit anything yet.
 ```
 
-Replace “release notes” with your task. Check the result before continuing.
-If a request might already have gone through, look for its receipt first.
+Check the result before continuing. If a request might already have gone
+through, look for its receipt first.
 
 The desktop menu's **4** also lets you review a portable checkpoint offline.
 To see the full list from a checkout, use `node src/cli.js status --json --cwd DIR`.
@@ -71,20 +80,27 @@ node /path/to/soft-landing/src/cli.js mcp --cwd /path/to/project
   not be made. Files larger than 5 MiB and links outside the project are
   skipped. Changes to unlisted files won't appear.
 
-## Share one managed Codex task
+## Share one managed Codex checkpoint
 
-The server only exposes portable checkpoints by default. To share a
-specific Codex checkpoint, review it first with
-`status --cwd DIR --run ID --summary` and `status --cwd DIR --run ID --files`.
-Then append `--run` and the task ID to the server's arguments.
+Codex tasks are private by default. Pick a task with an agent checkpoint.
+Run this offline in the Soft Landing checkout.
 
-This shares the agent checkpoint available when the server starts, including
-its text and filenames. Check for private details before connecting.
-The server leaves out the raw command log, account details and queued
-instructions. It reports the number of unconfirmed actions and omitted
-paths. Check restrictions and any later activity in the original task.
-Each server restart reads the selected task again. Remove the two arguments
-and restart to withdraw access.
+```sh
+node src/cli.js status --cwd DIR --run ID --share-preview
+```
+
+Read the preview. It shows the notes, filenames, file checks and warnings
+another agent can receive. Look for secrets in the notes. The original
+prompt, command log, file contents and queued instructions stay out of the
+response. Check restrictions and later activity in the original task.
+
+To share, append the last line's **two strings** (`"--share"` and the
+reference) to `args` for Claude Code or `command` for OpenCode. Restart
+the client and ask it to call `review_checkpoint` with the original task ID.
+The reference pins the saved notes and warnings. File checks reflect the
+current project. If the checkpoint changes, the next server start requires
+a new preview. Remove the two strings and restart to withdraw access.
+The client may retain information it already received.
 
 ## Limits
 
