@@ -84,7 +84,8 @@ to `resume`. Review the guidance in the summary or menu.
 
 Menu option **4** offers the same offline review, most recent activity first.
 Use `n` and `p` to change pages. After selecting a task, `q` checks live
-quota, `y` resumes and Enter goes back.
+quota, `y` resumes and Enter goes back. If a checked file changes while
+the preview is open, the menu shows the updated list and asks again.
 
 ## Scripts
 

@@ -1,6 +1,5 @@
 import { stripVTControlCharacters, styleText } from 'node:util';
 import { checkpointWarning, reviewDetails, windowLabel } from './runs.js';
-import { inspectCheckpointFiles } from './store.js';
 import { formatFiveHourPolicy, percentage } from './limits.js';
 
 const labels = {
@@ -56,7 +55,7 @@ export function shortGoal(run, width) {
   return text;
 }
 
-export function taskPreview(cwd, state) {
+export function taskPreview(state, files) {
   const { checkpoint } = state;
   const { actions, unknownDeliveries, checkpointStatus, notes, policy } = reviewDetails(state);
   const lines = [];
@@ -81,7 +80,6 @@ export function taskPreview(cwd, state) {
     ['Open', checkpoint?.open], ['Uncertain', checkpoint?.uncertain]]) {
     if (Array.isArray(values)) for (const value of values) row(label, value);
   }
-  const files = inspectCheckpointFiles(cwd, checkpoint);
   if (files?.length) lines.push('');
   else row('Files', files ? 'No files listed.' : 'File list not recorded.');
   for (const { file, status, reason } of files ?? []) {

@@ -16,7 +16,7 @@ test('only trusted menu labels get color and plain terminals keep the same text'
         tools: { r: { status: 'outcome-unknown', command: 'request\\x1b[2J review' } },
         checkpoint: { nextStep: 'Check the review.' },
       };
-      console.log(taskPreview(process.cwd(), state));
+      console.log(taskPreview(state));
     `], { encoding: 'utf8', windowsHide: true, timeout: 10000,
       env: { SystemRoot: process.env.SystemRoot || '', TERM: 'xterm-256color', ...settings } });
     assert.equal(result.status, 0, result.stderr);

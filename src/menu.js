@@ -5,12 +5,12 @@ import { hash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { main } from './cli.js';
+import { main, PreviewChanged } from './cli.js';
 import { lastActivity, listRuns } from './runs.js';
 import { highlight, localTime, plain, shortGoal, statusLabel, taskPreview } from './terminal.js';
 import { findCodex, version } from './environment.js';
 import { codexEnv } from './profile.js';
-import { RunStore } from './store.js';
+import { RunStore, inspectCheckpointFiles } from './store.js';
 
 const unsafeInput = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/;
 const readlineEdits = new Set(['a', 'b', 'd', 'e', 'f', 'k', 'l', 'n', 'p', 'u', 'w', 'y']);
@@ -105,9 +105,10 @@ async function project() {
   return cwd;
 }
 
-function showCheckpoint(cwd, run) {
+function showCheckpoint(cwd, run, files = inspectCheckpointFiles(cwd, run.checkpoint)) {
   if (run.status === 'unreadable') throw new Error(run.error);
-  console.log(taskPreview(cwd, run));
+  console.log(taskPreview(run, files));
+  return files;
 }
 
 async function showExample() {
@@ -183,14 +184,22 @@ async function savedTasks(cwd) {
   const run = await chooseTask(runs);
   if (!run) return;
   console.log();
-  showCheckpoint(cwd, run);
+  const reviewedFiles = showCheckpoint(cwd, run);
   console.log('\nVerify changes and unconfirmed actions before continuing.');
   const options = ['--cwd', cwd, '--run', run.id];
-  const context = { menu: true, reviewed: run };
+  const context = { menu: true, reviewed: run, reviewedFiles };
   while (true) {
     console.log();
     const action = (await ask('Resume this task now? (y/N, q = check live quota only): '))?.toLowerCase();
-    if (action === 'y') return main(['resume', ...options], context);
+    if (action === 'y') {
+      try { return await main(['resume', ...options], context); }
+      catch (error) {
+        if (!(error instanceof PreviewChanged)) throw error;
+        console.log('\n' + error.message + '\n');
+        context.reviewedFiles = showCheckpoint(cwd, run, error.files);
+        continue;
+      }
+    }
     if (action !== 'q') return;
     try { await main(['limits', ...options], context); }
     catch (error) { console.error(plain('Could not check live quota. ' + error.message)); }

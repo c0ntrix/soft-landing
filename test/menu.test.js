@@ -64,12 +64,13 @@ async function driveMenu({ cwd, env, guard, steps }) {
   let stdout = '', stderr = '', offset = 0;
   child.stdout.setEncoding('utf8').on('data', chunk => {
     stdout += chunk;
-    const [prompt, answer] = steps[0] || [];
+    const [prompt, answer, beforeAnswer] = steps[0] || [];
     if (!prompt) return;
     const position = stdout.indexOf(prompt, offset);
     if (position === -1) return;
     offset = position + prompt.length;
     steps.shift();
+    beforeAnswer?.();
     if (answer === null) child.stdin.end();
     else child.stdin.write(Buffer.isBuffer(answer) ? answer : answer + '\n');
   });
@@ -467,4 +468,41 @@ test('checking quota can discover a new window without invalidating the reviewed
   const requests = readFileSync(log, 'utf8');
   assert.equal(requests.split('turn/start').length - 1, 1);
   assert.match(requests, /account\/rateLimits\/read[\s\S]+thread\/resume\naccount\/rateLimits\/read\nturn\/start/);
+});
+
+test('the menu requests confirmation again for each edit since the preview, even if both show Changed', async t => {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'soft landing edited draft ')));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const store = new RunStore(cwd, 'saved');
+  const draft = join(cwd, 'draft.md');
+  writeFileSync(draft, 'Draft A');
+  store.checkpoint({ files: ['draft.md'] }, {
+    cwd, status: 'paused', goal: 'Review the draft', threadId: 'package-thread', config: { mode: 'finish' },
+  });
+  const fixture = new URL('./fixtures/task-server.js', import.meta.url);
+  writeFileSync(join(cwd, 'app-server'), 'import(' + JSON.stringify(fixture.href) + ');\n');
+  const log = join(cwd, 'requests.log');
+  const { stdout, stderr } = await driveMenu({
+    cwd, env: { CODEX_BIN: process.execPath, TEST_QUOTA_LOG: log, SystemRoot: process.env.SystemRoot || '' },
+    steps: [
+      ['Choose: ', '4'],
+      ['Project folder (paste its full path): ', cwd],
+      ['Task number (0 = back): ', '1'],
+      [resumePrompt, 'q', () => writeFileSync(draft, 'Draft B')],
+      [resumePrompt, 'y'],
+      [resumePrompt, 'y', () => writeFileSync(draft, 'Draft C')],
+      [resumePrompt, 'y'],
+    ],
+  });
+  assert.equal(stderr, '');
+  const [initial, live, second, third, confirmed] = stdout.split(resumePrompt);
+  assert.match(initial, /Unchanged +draft\.md/);
+  assert.match(live, /Default provider check passed/);
+  for (const preview of [second, third]) {
+    assert.match(preview, /Files changed since the preview[\s\S]*Changed +draft\.md/);
+    assert.doesNotMatch(preview, /Checking quota before starting|[a-f0-9]{64}/);
+  }
+  assert.match(confirmed, /Checking quota before starting[\s\S]*Turn completed/);
+  assert.equal(readFileSync(log, 'utf8').split('turn/start').length - 1, 1);
+  assert.equal(readFileSync(draft, 'utf8'), 'Draft C');
 });

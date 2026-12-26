@@ -177,7 +177,8 @@ export function inspectCheckpointFiles(cwd, checkpoint) {
     if (typeof current === 'string') {
       return unchecked(current === 'missing' ? 'unresolved path' : current);
     }
-    return { file, status: current.sha256 === previous.sha256 ? 'unchanged' : 'changed' };
+    // Two different edits both appear as changed. Keep the exact observation for menu confirmation.
+    return { file, status: current.sha256 === previous.sha256 ? 'unchanged' : 'changed', sha256: current.sha256 };
   });
 }
 

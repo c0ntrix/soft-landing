@@ -9,7 +9,7 @@ import { version } from './environment.js';
 import { assertSameHome, sameWorkspace } from './profile.js';
 import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy, percentage, validateSavedMonitor } from './limits.js';
-import { RunStore, acquireLock, unlock } from './store.js';
+import { RunStore, acquireLock, inspectCheckpointFiles, unlock } from './store.js';
 import { doctor, readQuotaOnce } from './doctor.js';
 import { checkpointWarning, formatRunFiles, formatRunSummary, lastActivity, listRuns } from './runs.js';
 import { agentText, liveQuota, localTime, plain, quotaNotice, shortGoal, statusLabel, taskResult } from './terminal.js';
@@ -153,7 +153,14 @@ function readPrompt(values, resume) {
   return prompt;
 }
 
-async function runTask({ cwd, config, store, saved, prompt, menu }) {
+export class PreviewChanged extends Error {
+  constructor(files) {
+    super('Files changed since the preview. Review the updated list before resuming.');
+    this.files = files;
+  }
+}
+
+async function runTask({ cwd, config, store, saved, prompt, menu, reviewedFiles }) {
   const resume = Boolean(saved);
   let lock;
   let controller;
@@ -170,6 +177,10 @@ async function runTask({ cwd, config, store, saved, prompt, menu }) {
     // The preview and configuration may predate another controller's last write.
     if (resume && !isDeepStrictEqual(store.load(), saved)) {
       throw new Error('This task changed. Review the saved task again before resuming.');
+    }
+    if (resume && reviewedFiles?.length) {
+      const current = inspectCheckpointFiles(cwd, saved.checkpoint);
+      if (!isDeepStrictEqual(current, reviewedFiles)) throw new PreviewChanged(current);
     }
     controller = new Controller({ cwd, config, store });
     lock.update(controller.rpc.child.pid);
@@ -207,7 +218,7 @@ async function runTask({ cwd, config, store, saved, prompt, menu }) {
   }
 }
 
-export async function main(args = process.argv.slice(2), { reviewed, menu = false } = {}) {
+export async function main(args = process.argv.slice(2), { reviewed, reviewedFiles, menu = false } = {}) {
   const { command, values, info } = parseCommand(args);
   if (info) return console.log(info);
   if (command === 'doctor') {
@@ -229,7 +240,7 @@ export async function main(args = process.argv.slice(2), { reviewed, menu = fals
   const config = saved ? savedSettings(cwd, saved, values.config) : loadConfig(values.config);
   if (command === 'limits') return checkLimits(config, saved, menu);
   const prompt = readPrompt(values, command === 'resume');
-  return runTask({ cwd, config, store: store || new RunStore(cwd), saved, prompt, menu });
+  return runTask({ cwd, config, store: store || new RunStore(cwd), saved, prompt, menu, reviewedFiles });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(resolve(process.argv[1]))).href) {

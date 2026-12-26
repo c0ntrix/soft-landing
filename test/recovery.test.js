@@ -36,7 +36,7 @@ test('a long list of unconfirmed commands stays inspectable without crowding out
   assert.match(prompt, /User continuation: Keep both files/);
   assert.match(prompt, /\.soft-landing\/runs\/notes\/state.json/);
   assert.ok(Buffer.byteLength(prompt) < 18_000);
-  for (const text of [formatRunSummary(state), taskPreview(process.cwd(), state)]) {
+  for (const text of [formatRunSummary(state), taskPreview(state)]) {
     assert.match(text, /8 of 64 unconfirmed actions/);
     assert.match(text, /\.soft-landing\/runs\/notes\/state.json/);
     assert.match(text, /action-0/);
@@ -54,7 +54,7 @@ test('file and remote tool identities survive recovery without embedding the pat
   ] }]);
   assert.equal(Object.getPrototypeOf(state.tools), Object.prototype);
   assert.equal(state.historyIncomplete, undefined);
-  for (const text of [formatRunSummary(state), taskPreview(process.cwd(), state), continuationPrompt(state)]) {
+  for (const text of [formatRunSummary(state), taskPreview(state), continuationPrompt(state)]) {
     assert.match(text, /Edit chapter-two.txt/);
     assert.match(text, /local \/ record/);
     assert.doesNotMatch(text, /private/);
