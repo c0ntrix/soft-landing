@@ -250,6 +250,24 @@ test('CLI limits displays the effective weekday policy, including fallback and u
   ).flat());
 });
 
+test('limits explains a fresh hold and displays the same decimal percentage as a saved task', t => {
+  const { run, setQuota, config } = fixture(t);
+  writeFileSync(config, JSON.stringify({ handoffRemaining: 10.2 }));
+  setQuota({ rateLimits: { limitId: '\x1b[31mweekly\x1b[0m', primary: { ...quota.rateLimits.primary, usedPercent: 89.8 } } });
+  const live = run(monday, 'limits', '--config', config);
+  assert.equal(live.status, 2);
+  assert.match(live.stdout, /weekly\/primary: 10\.2% remaining/);
+  assert.match(live.stdout, /Pause threshold reached/);
+  assert.doesNotMatch(live.stdout, /\x1b/);
+  assert.equal(run(monday, 'start', '--config', config, '--prompt', 'Synthetic task').status, 1);
+  const [{ id }] = JSON.parse(run(monday, 'status', '--json').stdout);
+  assert.match(run(monday, 'status', '--run', id, '--summary').stdout, /Weekly window: 10\.2% remaining/);
+  setQuota({ rateLimitsByLimitId: { '\x1b[31munavailable': null } });
+  const missing = run(monday, 'limits');
+  assert.equal(missing.status, 2);
+  assert.doesNotMatch(missing.stdout, /\x1b/);
+});
+
 test('a five-hour update cannot hide weekly exhaustion during the final CLI quota read', t => {
   const { primary, secondary } = quota.rateLimits;
   const { run, requests } = fixture(t, {

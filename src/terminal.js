@@ -1,7 +1,7 @@
 import { stripVTControlCharacters } from 'node:util';
 import { checkpointWarning, reviewDetails, windowLabel } from './runs.js';
 import { inspectCheckpointFiles } from './store.js';
-import { formatFiveHourPolicy } from './limits.js';
+import { formatFiveHourPolicy, percentage } from './limits.js';
 
 const labels = {
   created: 'Ready to start', ready: 'Ready to start', 'creating-thread': 'Check thread creation',
@@ -86,10 +86,6 @@ export function taskPreview(cwd, state) {
   for (const delivery of unknownDeliveries) row('Unconfirmed', 'Warning delivery for ' + delivery);
   row(checkpointStatus ? 'Saved step' : 'Next', checkpoint?.nextStep);
   return plain(lines.join('\n').trimEnd());
-}
-
-function percentage(value) {
-  return Number(value.toFixed(8)) + '%';
 }
 
 export function liveQuota(result) {

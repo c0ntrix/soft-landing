@@ -216,6 +216,11 @@ export class LimitMonitor {
   saved() { return { sent: this.sent, expected: this.expected, ordinaryUsageBlocked: this.ordinaryUsageBlocked }; }
 }
 
+// Round subtraction noise in the UI only. Decisions use the original reading.
+export function percentage(value) {
+  return Number(value.toFixed(8)) + '%';
+}
+
 export function formatFiveHourPolicy(policy) {
   if (!policy) return null;
   const { weekday, timeZone, fallback, warningRemaining, handoffRemaining } = policy;

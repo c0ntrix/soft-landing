@@ -8,7 +8,7 @@ import { Controller } from './controller.js';
 import { version } from './environment.js';
 import { assertSameHome, sameWorkspace } from './profile.js';
 import { AppServer } from './rpc.js';
-import { LimitMonitor, formatFiveHourPolicy, validateSavedMonitor } from './limits.js';
+import { LimitMonitor, formatFiveHourPolicy, percentage, validateSavedMonitor } from './limits.js';
 import { RunStore, acquireLock, unlock } from './store.js';
 import { doctor, readQuotaOnce } from './doctor.js';
 import { checkpointWarning, formatRunFiles, formatRunSummary, lastActivity, listRuns } from './runs.js';
@@ -71,8 +71,14 @@ function parseCommand(args) {
 
 export function displayLimits(result) {
   console.log(`Limit data: ${result.health}`);
-  for (const w of result.windows) console.log(`${w.key}: ${w.remaining}% remaining | ${w.windowDurationMins ?? '?'} min | reset ${Number.isFinite(w.resetsAt) ? new Date(w.resetsAt * 1000).toLocaleString() : 'unknown'}`);
-  for (const issue of result.issues) console.log(issue);
+  for (const w of result.windows) {
+    const reset = Number.isFinite(w.resetsAt) ? new Date(w.resetsAt * 1000).toLocaleString() : 'unknown';
+    const minutes = Number.isFinite(w.windowDurationMins) ? w.windowDurationMins : '?';
+    const name = plain(w.key).replace(/\s+/g, ' ');
+    console.log(`${name}: ${percentage(w.remaining)} remaining | ${minutes} min | reset ${reset}`);
+  }
+  for (const issue of result.issues) console.log(plain(issue).replace(/\s+/g, ' '));
+  if (result.health === 'fresh' && !result.canStart) console.log('Pause threshold reached. New turns are on hold.');
   const policy = formatFiveHourPolicy(result.fiveHourPolicy);
   if (policy) {
     const reading = result.windows.some(w => w.profiled);

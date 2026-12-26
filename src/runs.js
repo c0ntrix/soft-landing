@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { RunStore, runsRoot, compareCheckpointFiles } from './store.js';
-import { formatFiveHourPolicy } from './limits.js';
+import { formatFiveHourPolicy, percentage } from './limits.js';
 
 export function lastActivity(run) {
   // Older saves have a creation date and may have a more recent checkpoint.
@@ -57,7 +57,7 @@ function savedQuotaSummary(limits) {
   else {
     const readings = limits.windows
       .filter(w => w?.windowDurationMins === 300 && typeof w.key === 'string' && Number.isFinite(w.remaining))
-      .map(w => `${w.key}: ${w.remaining}%`);
+      .map(w => `${w.key}: ${percentage(w.remaining)}`);
     lines.push(`5h remaining: ${readings.join(', ') || 'No usable reading in saved evaluation'}`);
   }
   return lines;
@@ -83,7 +83,7 @@ function quotaBlockSummary({ limits, monitor, pendingWarnings = [] }) {
         p.remaining === w.remaining && p.resetsAt === (w.resetsAt ?? null));
     if (w.severity !== 'handoff' && !legacy) continue;
     const reason = w.remaining === 0 ? 'exhausted' : 'handoff threshold reached';
-    reasons.push(`${windowLabel(w)}: ${w.remaining}% remaining (${reason}).`);
+    reasons.push(`${windowLabel(w)}: ${percentage(w.remaining)} remaining (${reason}).`);
   }
   if (limits?.health === 'unknown' || !reasons.length) {
     // Saved issues include pool IDs. Display only known window names and reasons.
