@@ -124,6 +124,11 @@ test('a changed, missing or unchecked file takes priority over the saved plan ev
       assert.match(text, /Saved step +Append the changelog entry\./);
       assert.match(text, /Next +Check the listed files before following the saved step\.$/);
     }
-    assert.match(preview('unchanged'), /Next +Append the changelog entry\.$/);
+    if (task.kind === 'portable') {
+      for (const text of [preview('unchanged'), taskPreview({ ...task, checkpoint }, [])]) {
+        assert.match(text, /Saved step +Append the changelog entry\./);
+        assert.match(text, /Next +Verify the last action\.$/);
+      }
+    } else assert.match(preview('unchanged'), /Next +Append the changelog entry\.$/);
   }
 });

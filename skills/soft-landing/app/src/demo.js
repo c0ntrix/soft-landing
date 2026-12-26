@@ -5,6 +5,7 @@ import { defaults } from './config.js';
 import { LimitMonitor } from './limits.js';
 import { assess } from './plugin-quota.js';
 import { checkpointTools } from './portable.js';
+import { inspectCheckpointFiles, RunStore } from './store.js';
 import { taskPreview } from './terminal.js';
 
 // Feed synthetic readings to the plugin's decision logic without contacting
@@ -28,7 +29,8 @@ export function offlineExample() {
     const warning = check(monitor, defaults.warningRemaining, 'warning');
     const save = checkpointTools(cwd).call('save_checkpoint', {
       goal: 'Draft release notes.', completed: ['Saved draft and outline.'],
-      nextStep: 'Request a review.', files: ['draft.md', 'outline.md', 'receipt.json'],
+      uncertain: ['Review request'], nextStep: 'Request a review.',
+      files: ['draft.md', 'outline.md', 'receipt.json'],
     });
     const { id } = JSON.parse(save);
 
@@ -37,17 +39,16 @@ export function offlineExample() {
     const pause = check(monitor, defaults.handoffRemaining, 'pause');
     writeFileSync(draft, 'Release notes v2.4');
     unlinkSync(outline);
-    const { checkpoint, files } = JSON.parse(checkpointTools(cwd).call('review_checkpoint', { id }));
-    const preview = taskPreview({
-      id, status: 'paused', goal: checkpoint.goal, lastTurnCheckpointSaved: true, checkpoint,
-      tools: { review: { type: 'commandExecution', status: 'outcome-unknown', command: 'Review request' } },
-    }, files);
+    // Use the same portable record and file checks the offline picker sees.
+    const run = new RunStore(cwd, id).load();
+    const preview = taskPreview(run, inspectCheckpointFiles(cwd, run.checkpoint));
+    const version = readFileSync(draft, 'utf8').split(' ').at(-1);
     const queued = JSON.parse(readFileSync(receipt, 'utf8'));
     return {
       warning, pause, preview,
       result: [
         `Simulated receipt #${queued.number} · Review ${queued.status}.`,
-        `It covers ${queued.version}. The draft is now v2.4.`,
+        `It covers ${queued.version}. The draft is now ${version}.`,
         `Check #${queued.number} before requesting again.`,
       ].join('\n'),
     };

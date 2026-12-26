@@ -9,6 +9,7 @@ You never saw a reply.
 After the reset, you say **“Continue.”** Here’s what the agent sees.
 
 ```text
+Uncertain   Review request
 Saved step  Request a review.
 
 Files now
@@ -16,7 +17,6 @@ Changed     draft.md
 Missing     outline.md
 Created     receipt.json
 
-Unconfirmed Review request
 Next        Verify before retrying.
 ```
 

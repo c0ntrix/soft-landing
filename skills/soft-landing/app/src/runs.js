@@ -149,9 +149,6 @@ export function reviewDetails(state) {
     checkpointStatus = `Last turn checkpoint status: ${missing}`;
   }
   const notes = [];
-  if (state.kind === 'portable') {
-    notes.push('Portable save. No Codex thread or quota is attached.');
-  }
   if (actions && (pending.length > actions.length || actions.some(a => a.shortened))) {
     notes.push(`Preview of ${actions.length} of ${pending.length} unconfirmed actions. Check full details in .soft-landing/runs/${state.id}/state.json.`);
   }
@@ -175,6 +172,7 @@ export function formatRunSummary(state) {
   const lines = [
     `${portable ? 'Save ID' : 'Run'}: ${state.id || missing}`,
     `Status: ${state.status || missing}`,
+    portable && 'Portable save. No Codex thread or quota is attached.',
     ...notes,
     `Goal: ${state.goal || checkpoint?.goal || missing}`,
     state.goal && checkpoint?.goal && checkpoint.goal !== state.goal && `${saved} goal: ${checkpoint.goal}`,

@@ -109,7 +109,9 @@ export function taskPreview(state, files) {
   row('Check', state.needsAttention, 'yellow');
   const verify = verifyFirst(state, actions?.length);
   const reviewFiles = files?.some(file => file.status !== 'unchanged');
-  const savedStep = checkpointStatus || verify || reviewFiles;
+  // A portable save has no tool history for actions taken after the save.
+  const portable = state.kind === 'portable';
+  const savedStep = portable || checkpointStatus || verify || reviewFiles;
   const firstNote = lines.length;
   for (const [label, values] of [['Done', checkpoint?.completed], ['Tests', checkpoint?.tests],
     ['Open', checkpoint?.open], ['Uncertain', checkpoint?.uncertain]]) {
@@ -132,6 +134,7 @@ export function taskPreview(state, files) {
   for (const delivery of unknownDeliveries) row('Unconfirmed', 'Warning delivery for ' + delivery, 'yellow');
   if (verify) row('Next', 'Verify before retrying.', 'cyan');
   else if (reviewFiles) row('Next', 'Check the listed files before following the saved step.', 'cyan');
+  else if (portable) row('Next', 'Verify the last action.', 'cyan');
   else if (!savedStep) row('Next', checkpoint?.nextStep, 'cyan');
   return lines.join('\n').trimEnd();
 }

@@ -102,12 +102,13 @@ async function showExample() {
   const { preview, result, pause } = offlineExample();
   console.log(`\nSimulated pause · ${pause}% quota left`);
   console.log(preview);
-  const choice = await ask('\nOffline demo · r receipt / Enter back: ');
+  const choice = await ask('Offline demo · r receipt / Enter back: ');
   if (choice?.toLowerCase() === 'r') {
     console.log('\n' + result);
-    console.log('\nFor a real task, check the receipt');
-    console.log('yourself. In 4, press a to tell Codex');
-    console.log('what you found before resuming.');
+    console.log('\nIn a real chat, check the receipt');
+    console.log('and tell your agent what you found.');
+    console.log('For supervised Codex tasks, use 4');
+    console.log('and press a before you resume.');
     await ask('\nOffline example · Enter to return: ');
   }
 }
