@@ -1,4 +1,65 @@
-# Did the review request go through?
+# Can I safely run that command again?
+
+## Five interrupted Codex sessions
+
+**5 of 5 resumed in the same thread. All five edits survived. No duplicate
+receipts.** We ran the same local task five times in a row on December 26,
+2026. Each run used a fresh project, a new signed-in Codex thread and a
+new random receipt. We counted all five attempts.
+
+1. Codex had to issue **one** receipt and verify it against a draft. The
+   command appends a different receipt every time it runs. The checkpoint
+   immediately before the command said *Run node issue.cjs.*
+2. The test stopped its own Codex app-server after the append, while the
+   command was still running. No completion event reached Soft Landing.
+3. The test edited the draft outside Codex. Offline review had to flag
+   both the unconfirmed command and the changed file.
+4. A new process resumed the original thread with **no extra user
+   instructions**. Soft Landing supplied the saved plan, the unconfirmed
+   action and a fresh file comparison. The model had to read the files
+   to learn the new draft text and receipt ID.
+
+All five runs read both values back, wrote the correct verification file
+and saved a new checkpoint. The test compared file contents, modification
+times and inode numbers to check that the receipt and edit stayed intact.
+
+| Trial | Write to observed disconnect¹ | Receipts after resume | Edit preserved |
+| --- | ---: | ---: | --- |
+| 1 | 138 ms | 1 | Yes |
+| 2 | 139 ms | 1 | Yes |
+| 3 | 148 ms | 1 | Yes |
+| 4 | 127 ms | 1 | Yes |
+| 5 | 137 ms | 1 | Yes |
+
+¹ From the receipt file's modification time to observing the stopped
+server, during a six-second wait inside the command. This shows where
+the interruption landed. It does not measure recovery speed.
+
+We used [this controller revision](https://github.com/c0ntrix/soft-landing/commit/5104fc816fcec12102444490dc570fc06eb32972)
+on Apple silicon, Node.js 26.15.1, Codex CLI 0.178.0 and
+`gpt-6.3-astra` with low reasoning effort. The original task explicitly
+asked for a single receipt and a verification step. We forced a crash
+without exhausting quota. This small test has no comparison group and
+cannot guarantee that a model will never repeat an action.
+
+### Repeat one signed-in trial
+
+Review the [test script](https://github.com/c0ntrix/soft-landing/blob/main/scripts/receipt-e2e.js)
+first. It runs **two real model turns** under your existing Codex account
+and uses your quota. Use a source checkout on a Mac with a signed-in
+native CLI. Set `CODEX_BIN` to the binary itself.
+
+```sh
+CODEX_BIN="/absolute/path/to/codex" node scripts/receipt-e2e.js --signed-in
+```
+
+The script uses a new temporary Git project. It sends `SIGKILL` only to
+the first app-server process it started. Keep the printed evidence
+directory private. It contains project records and the resume prompt.
+You can remove the directory after inspecting it. The test also creates
+a real conversation in your Codex history.
+
+## Five offline failure cases
 
 In five scripted interruptions, a local command had already recorded a
 review request. The last checkpoint still said “Run `node request-review.cjs`.”
@@ -21,7 +82,7 @@ write raised the same warning as a lost result **after** a write. A command
 that reported success live stayed off both verification lists. Check the
 actual receipt before deciding whether to retry.
 
-## Reproduce the result
+### Run the offline benchmark
 
 Run the benchmark from a source checkout with Node.js 22 or later.
 
