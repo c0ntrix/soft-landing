@@ -108,3 +108,20 @@ test('another Codex home cannot read quota for or resume a saved task', t => {
     }
   }
 });
+
+test('damaged saved policy data cannot silently disable future warnings or quota blocks', async t => {
+  const { cwd } = project(t);
+  const store = new RunStore(cwd, 'policy');
+  for (const monitor of [
+    { expected: { 'codex/secondary': false } }, { ordinaryUsageBlocked: 'false' },
+    { sent: { 'codex/primary': 'warning' } }, { sent: { 'codex/primary': { severity: 'warned' } } },
+  ]) {
+    store.save({ cwd, config: { mode: 'finish' }, monitor, status: 'paused', goal: 'Review' });
+    const before = store.load();
+    for (const cmd of ['limits', 'resume']) {
+      await assert.rejects(main([cmd, '--cwd', cwd, '--run', store.id]), /Invalid saved quota windows/);
+      assert.equal(existsSync(join(cwd, '.soft-landing', 'controller.lock')), false);
+      assert.deepEqual(store.load(), before);
+    }
+  }
+});

@@ -8,7 +8,7 @@ import { Controller } from './controller.js';
 import { version } from './environment.js';
 import { assertSameHome } from './profile.js';
 import { AppServer } from './rpc.js';
-import { LimitMonitor, formatFiveHourPolicy } from './limits.js';
+import { LimitMonitor, formatFiveHourPolicy, validateSavedMonitor } from './limits.js';
 import { RunStore, acquireLock, unlock } from './store.js';
 import { doctor, readQuotaOnce } from './doctor.js';
 import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns } from './runs.js';
@@ -101,15 +101,7 @@ function savedSettings(cwd, state, configFile) {
   if (!configFile && (!saved || typeof saved !== 'object' || Array.isArray(saved) || !Object.keys(saved).length)) {
     throw new Error('No usable quota settings saved for this task. Inspect the run and supply a configuration file to resume.');
   }
-  const { monitor } = state;
-  if (monitor !== undefined) {
-    const record = data => data && typeof data === 'object' && !Array.isArray(data);
-    if (!record(monitor) || (monitor.expected !== undefined && !record(monitor.expected)) ||
-        (monitor.sent !== undefined && !record(monitor.sent)) ||
-        (monitor.ordinaryUsageBlocked !== undefined && typeof monitor.ordinaryUsageBlocked !== 'boolean')) {
-      throw new Error('Invalid saved quota windows. Inspect the run before resuming.');
-    }
-  }
+  validateSavedMonitor(state.monitor);
   return configFile ? loadConfig(configFile) : validateConfig(saved);
 }
 

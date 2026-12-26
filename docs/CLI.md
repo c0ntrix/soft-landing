@@ -21,7 +21,7 @@ Desktop menu option 4, **View or resume a saved task**, shows the checkpoint
 summary and file preview offline. Press Enter to go back or type `q` at the
 resume prompt for one live quota check using the task's saved settings.
 This is the same as `limits --run RUN_ID` in the project. It leaves the run
-untouched and returns to the menu. This check uses Codex's default provider
+untouched and returns to the same resume prompt. This check uses Codex's default provider
 because the saved thread is offline. Resume checks again before starting a turn.
 
 Option 2 and plain `limits` use defaults. To check a specific configuration

@@ -17,6 +17,10 @@ function storedConfig(config) {
   return weekdayThresholds ? config : base;
 }
 
+function rejected(error) {
+  return !error.uncertain && Number.isInteger(error.code);
+}
+
 export class Controller extends EventEmitter {
   constructor({ cwd, config, rpc = new AppServer(), store, now = () => Date.now() }) {
     super();
@@ -110,7 +114,11 @@ export class Controller extends EventEmitter {
         this.monitor.discardQueuedWarning(w);
         return [];
       }
-      if (!window.profiled && w.severity === 'handoff' && window.severity === 'warning') return [];
+      // A blocked preflight queued a handoff without ever steering a turn.
+      // If the task is now allowed, deliver the warning unless it was tried.
+      if (w.severity === 'handoff' && window.severity === 'warning' &&
+          this.state.warnings.some(record => Array.isArray(record.warnings) && record.warnings.some(previous =>
+            previous?.key === w.key && previous.resetsAt === (window.resetsAt ?? null)))) return [];
       return [{ ...w, severity: window.severity, remaining: window.remaining, resetsAt: window.resetsAt ?? null }];
     });
     if (result.actions.length) {
@@ -160,6 +168,8 @@ export class Controller extends EventEmitter {
       this.state = this.store.load();
       if (this.state.cwd !== this.cwd) throw new Error('Run belongs to a different workspace');
       if (!this.state.threadId && !['created', 'waiting-for-budget'].includes(this.state.status)) throw new Error('Thread creation outcome is unknown. Inspect Codex history before starting a new run.');
+      // Older versions only recorded the status before sending turn/start.
+      if (this.state.status === 'starting' && !this.state.turnId) this.state.startPending = true;
       this.state.config = storedConfig(this.config);
       // A manual pause belongs to the old turn, never to its continuation.
       this.state.pendingWarnings = (this.state.pendingWarnings || []).filter(w => w.key !== 'user');
@@ -205,7 +215,7 @@ export class Controller extends EventEmitter {
       } catch (error) {
         // Explicit JSON-RPC rejections can be corrected on manual resume.
         // Timeouts or transport loss still require inspection first.
-        if (!this.finished && !error.uncertain && Number.isInteger(error.code)) {
+        if (!this.finished && rejected(error)) {
           this.state.status = 'created'; this.state.error = error.message; this.persist();
         }
         throw error;
@@ -267,7 +277,7 @@ export class Controller extends EventEmitter {
     } catch (error) {
       // A definite rejection did not create a turn. Keep the last actual
       // turn's evidence available for manual retry.
-      if (!this.finished && !error.uncertain && Number.isInteger(error.code) && !this.state.turnId) {
+      if (!this.finished && rejected(error) && !this.state.turnId) {
         delete this.state.startPending;
         this.state.lastTurnCheckpointSaved = lastTurnCheckpointSaved;
       }

@@ -382,14 +382,15 @@ test('resume rearms a critical handoff in the same quota window without repeatin
   assert.equal(resumed.state.status, 'running');
   assert.equal(resumed.state.limits.windows[0].remaining, 15);
   await reportQuota(85);
-  assert.equal(steerCalls().length, 0, 'same-window warnings remain suppressed at 15%');
+  assert.equal(steerCalls().length, 1, 'a blocked start never warned the agent');
+  assert.match(steerCalls()[0].params.input[0].text, /^SOFT LANDING WARNING:/);
 
   await reportQuota(90);
-  assert.equal(steerCalls().length, 1, 'first critical reading after resume requests one handoff');
-  assert.equal(steerCalls()[0].params.expectedTurnId, resumed.state.turnId);
-  assert.match(steerCalls()[0].params.input[0].text, /^SOFT LANDING HANDOFF:/);
+  assert.equal(steerCalls().length, 2, 'first critical reading after resume requests one handoff');
+  assert.equal(steerCalls()[1].params.expectedTurnId, resumed.state.turnId);
+  assert.match(steerCalls()[1].params.input[0].text, /^SOFT LANDING HANDOFF:/);
   await reportQuota(90);
-  assert.equal(steerCalls().length, 1, 'repeated critical reading does not request another handoff');
+  assert.equal(steerCalls().length, 2, 'repeated critical reading does not request another handoff');
   nextRpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } });
   assert.equal((await running).status, 'paused');
 });
@@ -980,4 +981,52 @@ test('a continuation checks missing history actions without importing unrelated 
   await running;
   assert.equal(store.state.startPending, undefined);
   assert.doesNotMatch(JSON.stringify({ events, tools: store.state.tools }), /private/);
+});
+
+test('changing from pause to finish warns once unless the same window was already steered', async t => {
+  for (const alreadyWarned of [true, false]) {
+    const { c, rpc, store } = create({ mode: 'pause' });
+    rpc.used = 85;
+    await assert.rejects(c.prepare({ goal: 'test' }), /No safe start/);
+    await c.close();
+    if (alreadyWarned) store.state.warnings.push({
+      warnings: [{ key: 'codex/primary', severity: 'warning', remaining: 18, resetsAt: defaultReset }],
+      status: 'accepted', turnId: 'earlier',
+    });
+    const next = new FakeRpc();
+    next.used = 85;
+    const resumed = new Controller({ cwd: process.cwd(), config: validateConfig(), rpc: next, store });
+    t.after(() => resumed.close());
+    await resumed.prepare({ resume: true });
+    const running = resumed.run();
+    await settle();
+    resumed.acceptLimits(quota(85));
+    await resumed.queue;
+    const warnings = next.calls.filter(call => call.method === 'turn/steer');
+    assert.equal(warnings.length, alreadyWarned ? 0 : 1);
+    if (!alreadyWarned) assert.match(warnings[0].params.input[0].text, /^SOFT LANDING WARNING: .*"remaining":15/);
+    complete(next);
+    await running;
+  }
+});
+
+test('legacy starts retain their pending status through a blocked resume before history recovery', async t => {
+  const { c, rpc, store } = create();
+  store.save({ ...c.state, status: 'starting', threadId: 'thread', turnId: null });
+  rpc.used = 99;
+  await assert.rejects(c.prepare({ resume: true }), /No safe start/);
+  assert.equal(store.state.startPending, true);
+  await c.close();
+  const next = new FakeRpc();
+  const resumed = new Controller({ cwd: process.cwd(), config: validateConfig(), rpc: next, store });
+  t.after(() => resumed.close());
+  const history = holdRequest(next, 'thread/resume');
+  const preparing = resumed.prepare({ resume: true });
+  await history.started;
+  history.reply({ thread: { id: 'thread', status: { type: 'idle' }, turns: [
+    { id: 'previous', status: 'completed', items: [{ type: 'commandExecution', id: 'late', status: 'completed', command: 'record receipt' }] },
+  ] } });
+  await preparing;
+  assert.equal(store.state.tools.late.status, 'outcome-unknown');
+  assert.equal(store.state.tools.late.recoveredFromTurn, 'previous');
 });

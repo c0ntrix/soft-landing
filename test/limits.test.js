@@ -348,3 +348,14 @@ test('an explicit account denial during a read needs a subsequent full confirmat
   assert.equal(restored.ingest(payload(), now + 4, true).canStart, false);
   assert.equal(m.ingest(allowed, now + 5, true, new Map()).canStart, true);
 });
+
+test('resuming a monitor keeps the preview immutable, including nested warning history', () => {
+  const saved = { expected: { 'codex/primary': true }, sent: { 'codex/primary': { severity: 'handoff', reset } } };
+  const before = structuredClone(saved);
+  const monitor = new LimitMonitor(validateConfig(), saved);
+  const result = monitor.ingest(payload(85, 10), now, true);
+  monitor.rearmHandoffs(result.windows);
+  assert.equal(monitor.saved().sent['codex/primary'].severity, 'warning');
+  assert.equal(monitor.saved().expected['codex/secondary'], true);
+  assert.deepEqual(saved, before);
+});

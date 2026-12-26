@@ -2,6 +2,18 @@ import { weekdayFormatter } from './config.js';
 
 const windowNames = ['primary', 'secondary', 'individual'];
 
+export function validateSavedMonitor(saved = {}) {
+  const record = value => value && typeof value === 'object' && !Array.isArray(value);
+  const dictionary = (value, valid) => value === undefined || (record(value) &&
+    Object.entries(value).every(([key, entry]) => /^.+\/(primary|secondary|individual)$/.test(key) && valid(entry)));
+  if (!record(saved) || !dictionary(saved.expected, entry => entry === true) ||
+      !dictionary(saved.sent, entry => record(entry) && ['warning', 'handoff'].includes(entry.severity)
+        && (entry.reset == null || Number.isFinite(entry.reset))) ||
+      (saved.ordinaryUsageBlocked !== undefined && typeof saved.ordinaryUsageBlocked !== 'boolean')) {
+    throw new Error('Invalid saved quota windows. Inspect the run before resuming.');
+  }
+}
+
 // A full read normally starts clean. Its only prior observations are events
 // received during that request. Never refresh their age with an older reply.
 function mergeWindow(previous, incoming, now, full, reported) {
@@ -35,8 +47,9 @@ export class LimitMonitor {
   constructor(config, saved = {}) {
     this.config = config;
     this.buckets = new Map();
-    this.sent = saved.sent || {};
-    this.expected = saved.expected || {};
+    // A read-only live check must never change the reviewed task in memory.
+    this.sent = structuredClone(saved.sent || {});
+    this.expected = { ...saved.expected };
     this.ordinaryUsageBlocked = saved.ordinaryUsageBlocked === true;
     this.deniedReads = new WeakSet();
     this.health = null;

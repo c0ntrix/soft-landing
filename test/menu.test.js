@@ -333,3 +333,34 @@ for (const [label, choice, notice] of [
     assert.deepEqual(runs, []);
   });
 }
+
+test('checking quota can discover a new window without invalidating the reviewed task', async t => {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'soft landing new window ')));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const store = new RunStore(cwd, 'saved');
+  store.save({
+    cwd, status: 'paused', goal: 'Review the draft', threadId: 'package-thread',
+    config: { mode: 'finish' }, monitor: { expected: {}, sent: {} },
+  });
+  const fixture = new URL('./fixtures/task-server.js', import.meta.url);
+  writeFileSync(join(cwd, 'app-server'), 'import(' + JSON.stringify(fixture.href) + ');\n');
+  const log = join(cwd, 'requests.log');
+  const { stdout, stderr } = await driveMenu({
+    cwd, env: { CODEX_BIN: process.execPath, TEST_QUOTA_LOG: log, SystemRoot: process.env.SystemRoot || '' },
+    steps: [
+      ['Choose: ', '4'],
+      ['Project folder (paste its full path): ', cwd],
+      ['Task number (0 = back): ', '1'],
+      [resumePrompt, 'q'],
+      [resumePrompt, 'y'],
+    ],
+  });
+  assert.equal(stderr, '');
+  assert.match(stdout, /5-hour window.*75% remaining/);
+  assert.match(stdout, /Default provider check passed[\s\S]+Turn completed/);
+  assert.doesNotMatch(stdout, /soft-landing-checkpoint|--run |checkpoint-\d+.*\.json/);
+  assert.equal(store.load().status, 'turn-completed');
+  const requests = readFileSync(log, 'utf8');
+  assert.equal(requests.split('turn/start').length - 1, 1);
+  assert.match(requests, /account\/rateLimits\/read[\s\S]+thread\/resume\naccount\/rateLimits\/read\nturn\/start/);
+});
