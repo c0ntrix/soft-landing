@@ -104,7 +104,7 @@ class ProfileMonitor extends LimitMonitor {
 }
 
 export async function checkProfile(config, rpc = new AppServer({
-  args: ['--disable', 'plugins', '--disable', 'hooks', '--disable', 'apps'], timeoutMs: 4500,
+  serverArgs: ['--disable', 'plugins', '--disable', 'hooks', '--disable', 'apps'], timeoutMs: 4500,
 })) {
   // Bound the whole check, including initialization, below the hook timeout.
   const timeout = setTimeout(() => rpc.fail(new Error('Quota check timed out')), 5000);

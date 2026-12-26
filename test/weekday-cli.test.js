@@ -45,6 +45,9 @@ function fixture(t, finalRead) {
       if (method === 'initialize') reply({ userAgent: 'codex_soft_landing/0.180.0 (fixture)', codexHome: process.env.CODEX_HOME });
       else if (method === 'account/read') reply({ account: { type: 'chatgpt' } });
       else if (method === 'account/rateLimits/read') {
+        if (params?.excludeResetCreditDetails) {
+          appendFileSync('preview.log', JSON.stringify(process.argv.slice(2)) + '\\n');
+        }
         appendFileSync('scopes.log', (params?.threadId || 'default') + '\\n');
         if (finalRead?.scoped && params?.threadId === 'synthetic') send({ id, ...finalRead.scoped });
         else if (finalRead?.update && ++reads === (finalRead.read || 2)) {
@@ -84,6 +87,9 @@ test('limits --plugin uses the same profile file and environment override as the
   assert.equal(run(monday, 'limits').status, 0);
   const paused = check();
   assert.equal(paused.status, 2, paused.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, 'preview.log'), 'utf8')), [
+    '--listen', 'stdio://', '--disable', 'plugins', '--disable', 'hooks', '--disable', 'apps',
+  ]);
   assert.match(paused.stdout, /5h thresholds.*35%.*25%/);
   env.SOFT_LANDING_THRESHOLDS = '40/30';
   assert.equal(check().status, 2);

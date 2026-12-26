@@ -4,7 +4,7 @@ import { findCodex, spawnAgent, version } from './environment.js';
 import { assertSameHome, codexEnv } from './profile.js';
 
 export class AppServer extends EventEmitter {
-  constructor({ executable = findCodex(), args = [], timeoutMs = 30000 } = {}) {
+  constructor({ executable = findCodex(), args = [], serverArgs = [], timeoutMs = 30000 } = {}) {
     super();
     this.timeoutMs = timeoutMs;
     this.nextId = 1;
@@ -17,7 +17,7 @@ export class AppServer extends EventEmitter {
     this.expectedHome = env.CODEX_HOME;
     // On POSIX a terminal Ctrl+C targets the whole foreground process group.
     // Keep the child alive to receive the controller's orderly pause request.
-    this.child = spawnAgent(executable, [...args, 'app-server', '--listen', 'stdio://'], {
+    this.child = spawnAgent(executable, [...args, 'app-server', '--listen', 'stdio://', ...serverArgs], {
       windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'], env,
     });
     this.lines = createInterface({ input: this.child.stdout });

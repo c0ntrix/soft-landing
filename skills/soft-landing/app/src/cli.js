@@ -268,7 +268,7 @@ function savedSettings(cwd, state, configFile) {
 async function checkPluginLimits({ config, onMentionOnly }) {
   console.log(`Codex plugin thresholds | warn at ${config.warningRemaining}% | pause at ${config.handoffRemaining}%`);
   if (onMentionOnly) console.log('Only on request. Start a prompt with "Use Soft Landing." to enable checks in that chat.');
-  const result = await checkProfile(config, new AppServer());
+  const result = await checkProfile(config);
   displayLimits(result, { plugin: true });
   // This is a policy preview. Hook trust and chat activation belong to Codex.
   const { level } = assess(result);
