@@ -17,8 +17,10 @@ const message = {
 };
 const resetsAt = Math.floor(Date.now() / 1000) + 3600;
 const quota = usedPercent => ({ rateLimits: { limitId: 'codex', primary: { usedPercent, windowDurationMins: 300, resetsAt } } });
-const send = data => process.stdout.write(JSON.stringify(data) + '\n');
+const send = (...messages) => process.stdout.write(messages.map(data => JSON.stringify(data)).join('\n') + '\n');
 const notify = (method, params) => send({ method, params: { threadId, turnId: 'one', ...params } });
+const denial = { method: 'account/rateLimits/updated', params: { ordinaryUsageAllowed: false } };
+const completed = { method: 'turn/completed', params: { threadId, turn: { id: 'one', status: 'completed' } } };
 const receipt = () => appendFileSync('receipt.txt', 'recorded\n');
 let resumed = false;
 let steerId;
@@ -42,12 +44,14 @@ input.on('line', line => {
   const reply = result => send({ id, result });
   if (method === 'initialize') reply({ userAgent: 'abrupt-test' });
   else if (method === 'account/read') reply({ account: { type: 'chatgpt' } });
-  else if (method === 'account/rateLimits/read') reply(quota(0));
-  else if (method === 'thread/start') reply({ thread: { id: threadId } });
+  else if (method === 'account/rateLimits/read') {
+    if (process.env.HOLD_READ) return send(denial);
+    reply({ ...quota(0), ordinaryUsageAllowed: process.env.RECOVERED ? true : null });
+  } else if (method === 'thread/start') reply({ thread: { id: threadId } });
   else if (method === 'thread/resume') {
     resumed = true;
     assert.equal(params.threadId, threadId);
-    const previous = scenario === 'reject'
+    const previous = ['reject', 'complete', 'late-denial'].includes(scenario)
       ? { id: 'one', status: 'completed', items: [message] }
       : { id: 'one', status: 'interrupted', items: [message, action] };
     reply({ thread: { id: threadId, status: { type: 'idle' }, turns: [previous] } });
@@ -57,8 +61,9 @@ input.on('line', line => {
       process.exit(0);
     }
     if (process.env.REJECT_START) {
-      send({ id, error: { code: -32000, message: 'Continuation rejected' } });
-      return;
+      const rejected = { id, error: { code: -32000, message: 'Continuation rejected' } };
+      if (process.env.REJECT_START === 'billing') return send(rejected, { method: 'account/updated', params: { authMode: 'apikey' } });
+      return send(rejected);
     }
     writeFileSync('resume-input.txt', params.input[0].text);
     const turnId = randomUUID();
@@ -68,7 +73,8 @@ input.on('line', line => {
     writeFileSync('draft.md', 'original\n', { flag: 'wx' });
     reply({ turn: { id: 'one' } });
     notify('item/completed', { item: message });
-    if (scenario === 'shutdown') notify('turn/completed', { turn: { id: 'one', status: 'completed' } });
+    if (scenario === 'shutdown' || scenario === 'complete') send(completed);
+    if (scenario === 'late-denial') notify('account/rateLimits/updated', quota(85));
     if (scenario === 'reject') notify('account/rateLimits/updated', quota(95));
     if (scenario === 'interrupt') {
       receipt();
@@ -76,10 +82,12 @@ input.on('line', line => {
     }
   } else if (method === 'turn/steer') {
     assert.equal(params.expectedTurnId, 'one');
+    // The warning proves the controller has processed turn/start before this batch.
+    if (scenario === 'late-denial') return send(completed, denial, { id, result: { turnId: 'one' } });
     assert.match(params.input[0].text, /SOFT LANDING HANDOFF/);
     if (scenario === 'reject') {
       send({ id, error: { code: -32000, message: 'Pause rejected' } });
-      notify('turn/completed', { turn: { id: 'one', status: 'completed' } });
+      send(completed);
     } else {
       steerId = id;
       writeFileSync('steering', '', { flag: 'wx' });

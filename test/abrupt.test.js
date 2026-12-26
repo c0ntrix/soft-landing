@@ -26,9 +26,10 @@ async function start(t, scenario) {
   const file = name => join(cwd, name);
   const read = name => readFileSync(file(name), 'utf8');
   writeFileSync(file('app-server'), 'import(' + JSON.stringify(fixture.href) + ');\n');
-  const env = { CODEX_BIN: process.execPath, TEST_SCENARIO: scenario };
+  const env = { CODEX_BIN: process.execPath, TEST_SCENARIO: scenario, HOME: cwd, USERPROFILE: cwd, CODEX_HOME: cwd };
+  const options = { cwd, env, windowsHide: true, timeout: 10000, killSignal: 'SIGKILL' };
   const args = (command, ...extra) => [cli, command, '--cwd', cwd, ...extra];
-  const child = spawn(process.execPath, args('start', '--prompt', 'Review the draft'), { cwd, env, windowsHide: true });
+  const child = spawn(process.execPath, args('start', '--prompt', 'Review the draft'), options);
   const closed = once(child, 'close');
   t.after(async () => {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
@@ -42,9 +43,7 @@ async function start(t, scenario) {
   assert.ok(id, output);
   const state = () => JSON.parse(read('.soft-landing/runs/' + id + '/state.json'));
   function run(command, ...extra) {
-    const result = spawnSync(process.execPath, args(command, ...extra), {
-      cwd, env, windowsHide: true, encoding: 'utf8', timeout: 10000,
-    });
+    const result = spawnSync(process.execPath, args(command, ...extra), { ...options, encoding: 'utf8' });
     assert.ifError(result.error);
     return result;
   }
@@ -56,6 +55,75 @@ async function start(t, scenario) {
   }
   return { child, closed, id, file, read, state, run, resume, env };
 }
+
+function checkRecovery({ id, run, resume, env, file, state }) {
+  const denied = state();
+  const retry = run('resume', '--run', id);
+  assert.equal(existsSync(file('resume-input.txt')), false, 'null permission must not start a turn');
+  assert.equal(retry.status, 1, retry.stderr);
+  assert.match(retry.stderr, /No safe start/);
+  assert.equal(denied.monitor.ordinaryUsageBlocked, true);
+  assert.equal(state().monitor.ordinaryUsageBlocked, true);
+  assert.equal(state().pendingResumePrompt, denied.pendingResumePrompt);
+  env.RECOVERED = '1';
+  resume();
+  assert.equal(state().monitor.ordinaryUsageBlocked, false);
+}
+
+test('a denial after completion in the same server write blocks resume until a full read confirms recovery', async t => {
+  const task = await start(t, 'late-denial');
+  assert.deepEqual(await task.closed, [0, null]);
+  assert.equal(task.state().status, 'turn-completed');
+  checkRecovery(task);
+});
+
+test('Ctrl+C during the first resume quota read preserves both the denial and pending guidance', posix, async t => {
+  const task = await start(t, 'complete');
+  assert.deepEqual(await task.closed, [0, null]);
+  const { env, file, id, run, state, read } = task;
+  // Observe the CLI's actual pipe after its RPC listener. A marker from the
+  // server alone could race the controller reading the denial.
+  writeFileSync(file('interrupt.mjs'), `
+    import { subscribe } from 'node:diagnostics_channel';
+    import { createInterface } from 'node:readline';
+    subscribe('child_process', ({ process: child }) => child.once('spawn', () => {
+      if (!child.spawnargs.includes('app-server')) return;
+      createInterface({ input: child.stdout }).on('line', line => {
+        if (JSON.parse(line).params?.ordinaryUsageAllowed === false) process.kill(process.pid, 'SIGINT');
+      });
+    }));
+  `);
+  env.NODE_OPTIONS = '--import=./interrupt.mjs';
+  env.HOLD_READ = '1';
+  const guidance = 'Keep the original title.';
+  const stopped = run('resume', '--run', id, '--prompt', guidance);
+  assert.equal(stopped.status, 1, stopped.stderr);
+  assert.match(stopped.stderr, /Stopped before turn start/);
+  assert.equal(state().pendingResumePrompt, guidance);
+  assert.equal(state().unconfirmedResumePrompt, undefined);
+  delete env.NODE_OPTIONS;
+  delete env.HOLD_READ;
+  checkRecovery(task);
+  assert.match(read('resume-input.txt'), /User continuation: Keep the original title\./);
+});
+
+test('a billing change in the same write as an explicit start rejection leaves guidance pending', async t => {
+  const { closed, env, id, run, state, resume, read } = await start(t, 'complete');
+  assert.deepEqual(await closed, [0, null]);
+  env.REJECT_START = 'billing';
+  const guidance = 'Check the title.';
+  const rejected = run('resume', '--run', id, '--prompt', guidance);
+  assert.equal(rejected.status, 2, rejected.stderr);
+  // A pipe can split the write after the rejection. Either cause should
+  // leave the definitely undelivered instruction ready for a manual retry.
+  assert.match(rejected.stderr, /ChatGPT billing|Continuation rejected/);
+  assert.equal(state().pendingResumePrompt, guidance);
+  assert.equal(state().unconfirmedResumePrompt, undefined);
+  assert.equal(state().lastTurnCheckpointSaved, true);
+  delete env.REJECT_START;
+  resume();
+  assert.match(read('resume-input.txt'), /User continuation: Check the title\./);
+});
 
 test('a rejected continuation leaves the previous handoff and checkpoint facts available for retry', async t => {
   const { closed, state, run, read, resume, id, env } = await start(t, 'reject');

@@ -31,9 +31,15 @@ class FakeRpc extends EventEmitter {
 }
 function create(config = {}) {
   const rpc = new FakeRpc(), events = [];
-  const store = { id: 'run', save(s) { this.state = structuredClone(s); }, event(type, data) { events.push({ type, data }); }, checkpoint(cp, state) { state.checkpoint = cp; this.save(state); }, load() { return this.state; } };
+  const store = { id: 'run', save(s) { this.state = structuredClone(s); }, event(type, data) { events.push({ type, data }); }, checkpoint(cp, state) { state.checkpoint = cp; this.save(state); }, load() { return structuredClone(this.state); } };
   const c = new Controller({ cwd: process.cwd(), config: validateConfig(config), rpc, store });
   return { c, rpc, store, events };
+}
+function reopen(t, original, rpc) {
+  const { cwd, config, store } = original;
+  const controller = new Controller({ cwd, config, rpc, store });
+  t.after(() => controller.close());
+  return controller;
 }
 function holdRequest(rpc, method) {
   const request = rpc.request.bind(rpc);
@@ -164,8 +170,7 @@ test('a failed pause write leaves an earlier uncertain delivery suppressed on re
   store.event = event;
   const next = new FakeRpc(); next.turnId = 'retry';
   next.used = 85;
-  const resumed = new Controller({ cwd: c.cwd, config: c.config, rpc: next, store });
-  t.after(() => resumed.close());
+  const resumed = reopen(t, c, next);
   await resumed.prepare({ resume: true });
   const continuation = resumed.run(); await settle();
   assert.equal(next.calls.some(call => call.method === 'turn/steer'), false);
@@ -501,8 +506,7 @@ test('a failed quota read preserves guidance and a long uncertain command stays 
   assert.equal(store.state.pendingResumePrompt, 'Keep both files.');
   await c.close();
   const next = new FakeRpc();
-  const resumed = new Controller({ cwd: process.cwd(), config: c.config, rpc: next, store });
-  t.after(() => resumed.close());
+  const resumed = reopen(t, c, next);
   await resumed.prepare({ resume: true });
   const running = resumed.run();
   await settle();
@@ -530,8 +534,7 @@ test('declining resume preflight preserves recovery facts for the next continuat
   for (const blocked of [true, false]) {
     const next = new FakeRpc();
     next.turnId = 'retry';
-    const resumed = new Controller({ cwd: process.cwd(), config: c.config, rpc: next, store });
-    t.after(() => resumed.close());
+    const resumed = reopen(t, c, next);
     await resumed.prepare({ resume: true });
     if (blocked) {
       next.used = 95;
@@ -563,6 +566,24 @@ test('a run blocked before thread creation can be resumed after quota recovery',
   const { c, rpc, store } = create(); rpc.used = 99; await assert.rejects(c.prepare({ goal: 'test' })); await c.close();
   const nextRpc = new FakeRpc(), resumed = new Controller({ cwd: process.cwd(), config: validateConfig(), rpc: nextRpc, store });
   await resumed.prepare({ resume: true }); assert.equal(resumed.state.threadId, 'thread'); assert.equal(resumed.state.goal, 'test'); await resumed.close();
+});
+
+test('a disconnect after an explicit turn rejection leaves the instruction pending', async t => {
+  const { c, rpc, store } = create();
+  t.after(() => c.close());
+  store.save({ ...c.state, status: 'paused', threadId: 'thread', lastTurnId: 'old', lastTurnCheckpointSaved: true });
+  await c.prepare({ resume: true, resumePrompt: 'Keep my edits.' });
+  const start = holdRequest(rpc, 'turn/start');
+  const running = c.run();
+  await start.started;
+  start.reject(Object.assign(new Error('refused'), { code: -32602 }));
+  rpc.emit('disconnect', new Error('lost connection'));
+  await running;
+  assert.equal(store.state.error, 'lost connection');
+  assert.equal(store.state.pendingResumePrompt, 'Keep my edits.');
+  assert.equal(store.state.unconfirmedResumePrompt, undefined);
+  assert.equal(store.state.startPending, undefined);
+  assert.equal(store.state.lastTurnCheckpointSaved, true);
 });
 
 test('a budget hold cannot turn a damaged continuation into a new thread', async t => {
@@ -721,7 +742,7 @@ test('ordinary usage denial during active polling requests one handoff despite h
 });
 
 for (const disconnect of [false, true]) {
-  test('an overlapping denial survives a quota ' + (disconnect ? 'disconnect' : 'error') + ' and a new process', async t => {
+  test('an overlapping denial survives a quota ' + (disconnect ? 'disconnect' : 'error') + ' and a new controller', async t => {
     const { c, rpc, store } = create();
     t.after(() => c.close());
     const read = holdRequest(rpc, 'account/rateLimits/read');
@@ -736,8 +757,7 @@ for (const disconnect of [false, true]) {
     assert.equal(rpc.calls.some(call => call.method === 'thread/start'), false);
     await c.close();
     const next = new FakeRpc();
-    const resumed = new Controller({ cwd: c.cwd, config: c.config, rpc: next, store });
-    t.after(() => resumed.close());
+    const resumed = reopen(t, c, next);
     await assert.rejects(resumed.prepare({ resume: true }), /No safe start/);
     assert.equal(next.calls.some(call => call.method === 'thread/start'), false);
   });
@@ -770,8 +790,7 @@ for (const stage of ['initial', 'scoped', 'poll', 'failed turn']) {
     assert.equal(store.state.monitor.ordinaryUsageBlocked, true);
     await c.close();
     const next = new FakeRpc();
-    const resumed = new Controller({ cwd: c.cwd, config: c.config, rpc: next, store });
-    t.after(() => resumed.close());
+    const resumed = reopen(t, c, next);
     await assert.rejects(resumed.prepare({ resume: true }), /No safe start/);
     assert.equal(next.calls.some(call => call.method.startsWith('thread/')), false);
   });
@@ -791,7 +810,7 @@ test('a billing change cannot hide a denial buffered behind it during the first 
   assert.equal(rpc.calls.some(call => call.method.startsWith('thread/')), false);
 });
 
-test('a failed denial save after completion is surfaced before releasing the task', async t => {
+test('a late denial event takes precedence over an overlapping poll until the controller closes', async t => {
   const { c, rpc, store } = create();
   t.after(() => c.close());
   await c.prepare({ goal: 'test' });
@@ -800,15 +819,42 @@ test('a failed denial save after completion is surfaced before releasing the tas
   const poll = c.poll();
   await read.started;
   complete(rpc);
-  const save = store.save;
-  store.save = () => { store.save = save; throw new Error('denial save failed'); };
-  read.reply({ ...quota(1), ordinaryUsageAllowed: false });
-  const state = await running;
-  assert.equal(state.status, 'needs-attention');
-  assert.equal(store.state.error, 'denial save failed');
-  assert.equal(store.state.monitor.ordinaryUsageBlocked, true);
+  rpc.emit('notification', { method: 'account/rateLimits/updated', params: { ordinaryUsageAllowed: false } });
+  read.reply({ ...quota(1), ordinaryUsageAllowed: true });
+  assert.equal((await running).status, 'turn-completed');
   await poll;
+  assert.equal(store.state.monitor.ordinaryUsageBlocked, true);
+  assert.equal(rpc.calls.some(call => call.method === 'turn/steer'), false);
+  await c.close();
+  const saved = t.mock.method(store, 'save');
+  c.monitor.ordinaryUsageBlocked = false;
+  rpc.emit('notification', { method: 'account/rateLimits/updated', params: { ordinaryUsageAllowed: false } });
+  assert.equal(saved.mock.callCount(), 0);
 });
+
+for (const failed of [false, true]) {
+  test('denial save failure after a ' + (failed ? 'failed' : 'completed') + ' turn is surfaced before release', async t => {
+    const { c, rpc, store } = create();
+    t.after(() => c.close());
+    await c.prepare({ goal: 'test' });
+    const running = c.run(); await settle();
+    const read = holdRequest(rpc, 'account/rateLimits/read');
+    const poll = c.poll();
+    await read.started;
+    if (failed) rpc.emit('notification', { method: 'turn/completed', params: {
+      threadId: 'thread', turn: { id: 'turn', status: 'failed', error: { message: 'task failed' } },
+    } });
+    else complete(rpc);
+    const save = store.save;
+    store.save = () => { store.save = save; throw new Error('denial save failed'); };
+    read.reply({ ...quota(1), ordinaryUsageAllowed: false });
+    const state = await running;
+    assert.equal(state.status, 'needs-attention');
+    assert.equal(store.state.error, failed ? 'task failed' : 'denial save failed');
+    assert.equal(store.state.monitor.ordinaryUsageBlocked, true);
+    await poll;
+  });
+}
 
 test('a failed workspace check cannot bind a newly reported login to someone else’s task', async t => {
   const { c, rpc, store } = create();
@@ -820,8 +866,7 @@ test('a failed workspace check cannot bind a newly reported login to someone els
   assert.ok(original);
   for (const userId of ['other', 'owner']) {
     const next = new FakeRpc();
-    const resumed = new Controller({ cwd: c.cwd, config: c.config, rpc: next, store });
-    t.after(() => resumed.close());
+    const resumed = reopen(t, c, next);
     holdRequest(next, 'account/read').reply({ account: { type: 'chatgpt' }, userId });
     if (userId === 'other') {
       next.outage = true;
@@ -854,8 +899,7 @@ test('a first login stays bound when quota is unavailable before thread creation
   await c.close();
   const next = new FakeRpc();
   const other = holdRequest(next, 'account/read');
-  const resumed = new Controller({ cwd: c.cwd, config: c.config, rpc: next, store });
-  t.after(() => resumed.close());
+  const resumed = reopen(t, c, next);
   other.reply({ account: { type: 'chatgpt' }, userId: 'different-user' });
   await assert.rejects(resumed.prepare({ resume: true }), /original ChatGPT account/);
   assert.deepEqual(next.calls.map(call => call.method), ['account/read']);
@@ -899,8 +943,7 @@ test('only loaded threads use provider-specific reads, including after resume an
   await c.close();
   const next = new FakeRpc();
   next.initialize = rpc.initialize;
-  const resumed = new Controller({ cwd: process.cwd(), config: c.config, rpc: next, store });
-  t.after(() => resumed.close());
+  const resumed = reopen(t, c, next);
   await resumed.prepare({ resume: true });
   const running = resumed.run({ resumePrompt: '' });
   await new Promise(resolve => setImmediate(resolve));
@@ -953,8 +996,7 @@ test('pause during thread creation preserves its ID and starts no turn, includin
   // An old run can also have saved an undelivered Ctrl+C while starting.
   store.state.pendingWarnings.push({ key: 'user', severity: 'handoff' });
   const next = new FakeRpc();
-  const resumed = new Controller({ cwd: process.cwd(), config: c.config, rpc: next, store });
-  t.after(() => resumed.close());
+  const resumed = reopen(t, c, next);
   await resumed.prepare({ resume: true });
   assert.equal(next.calls.some(x => ['thread/start', 'turn/start'].includes(x.method)), false);
   const running = resumed.run();
@@ -999,8 +1041,7 @@ test('read-only connection failure permits manual retry and does not overwrite a
   early.emit('disconnect', new Error('failed to spawn'));
   assert.deepEqual(store.state, saved);
   const next = new FakeRpc();
-  const resumed = new Controller({ cwd: process.cwd(), config: c.config, rpc: next, store });
-  t.after(() => resumed.close());
+  const resumed = reopen(t, c, next);
   await resumed.prepare({ resume: true });
   assert.equal(resumed.state.threadId, 'thread');
   assert.equal(next.calls.some(x => x.method === 'turn/start'), false);
@@ -1269,8 +1310,7 @@ test('manual retry is available only for an explicitly rejected thread creation'
     await assert.rejects(preparing, /rejected/);
     await c.close();
     const next = new FakeRpc();
-    const resumed = new Controller({ cwd: process.cwd(), config: c.config, rpc: next, store });
-    t.after(() => resumed.close());
+    const resumed = reopen(t, c, next);
     if (uncertain) await assert.rejects(resumed.prepare({ resume: true }), /creation outcome is unknown/);
     else await resumed.prepare({ resume: true });
     assert.equal(next.calls.some(x => x.method === 'thread/start'), !uncertain);
@@ -1380,8 +1420,7 @@ test('wrong project blocks start and resume until the effective directory matche
 
   const resume = async (cwd, captured) => {
     const next = new FakeRpc();
-    const resumed = new Controller({ cwd: process.cwd(), config: c.config, rpc: next, store });
-    t.after(() => resumed.close());
+    const resumed = reopen(t, c, next);
     const request = holdRequest(next, 'thread/resume');
     const ready = resumed.prepare({ resume: true });
     assert.equal((await request.started).threadId, 'thread');
@@ -1534,8 +1573,7 @@ test('a budget hold cannot hide an interrupted turn missing from the next histor
   assert.equal(store.state.lastTurnId, 'lost');
   await c.close();
   const next = new FakeRpc();
-  const resumed = new Controller({ cwd: process.cwd(), config: c.config, rpc: next, store });
-  t.after(() => resumed.close());
+  const resumed = reopen(t, c, next);
   const notices = [];
   resumed.on('notice', text => notices.push(text));
   await resumed.prepare({ resume: true });

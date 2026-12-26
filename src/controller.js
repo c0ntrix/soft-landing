@@ -35,7 +35,7 @@ export class Controller extends EventEmitter {
     this.state = { version: 1, id: this.store.id, cwd, createdAt: new Date().toISOString(), status: 'created', threadId: null, turnId: null, goal: '', checkpoint: null, toolActivitySinceCheckpoint: false, tools: {}, warnings: [], pendingWarnings: [], config: storedConfig(config) };
     this.monitor = new LimitMonitor(config);
     this.queue = Promise.resolve();
-    rpc.on('notification', msg => { try { this.onNotification(msg); } catch (e) { this.fail(e); } });
+    rpc.on('notification', msg => { try { this.onNotification(msg); } catch (e) { this.fail(e, { saveAfterFinish: true }); } });
     rpc.on('disconnect', error => { if (!this.closing) this.fail(error); });
     rpc.on('request', msg => {
       if (!this.recording || this.finished) return;
@@ -55,15 +55,16 @@ export class Controller extends EventEmitter {
     this.state.monitor = this.monitor.saved();
     this.store.save(this.state);
   }
-  fail(error, { recording = false } = {}) {
+  fail(error, { saveAfterFinish = false } = {}) {
     // Completion stops the turn, but pending replies still need to
     // reach disk. A later acknowledgment must never clear a recording error.
-    if (this.finished && (!recording || this.state.error)) return;
+    if (this.finished && !saveAfterFinish) return;
     this.unconfirmedHandoff = false;
     // A disconnect during read-only setup has no uncertain thread creation.
     // Never replace a saved task before it has been loaded successfully.
     if (this.state.threadId || this.state.status === 'creating-thread') this.state.status = 'needs-attention';
-    this.state.error = error.message;
+    // Keep the first cause but still retry saving any newly received facts.
+    if (!this.finished || !this.state.error) this.state.error = error.message;
     if (this.recording) {
       try { this.store.event('failure', { message: error.message }); } catch { /* Still attempt to save state. */ }
       try { this.persist(); } catch { /* A disk failure must still stop execution. */ }
@@ -104,7 +105,7 @@ export class Controller extends EventEmitter {
     } catch (error) {
       // A mismatch on first connection leaves the reviewed task alone.
       // Later mismatches and recording errors must stop a running turn.
-      if (!this.initialUpdates) this.fail(error, { recording: true });
+      if (!this.initialUpdates) this.fail(error, { saveAfterFinish: true });
       throw error;
     }
   }
@@ -328,10 +329,9 @@ export class Controller extends EventEmitter {
     } catch (error) {
       // A definite rejection did not create a turn. Keep the last actual
       // turn's evidence available for manual retry.
-      if (!this.finished && rejected(error) && !this.state.turnId) {
-        Object.assign(this.state, previous);
-      }
-      this.fail(error);
+      const refused = rejected(error) && !this.state.turnId;
+      if (refused) Object.assign(this.state, previous);
+      this.fail(error, { saveAfterFinish: refused });
     }
     await completion;
     await this.queue;
@@ -388,7 +388,17 @@ export class Controller extends EventEmitter {
     else this.scheduleWarnings();
   }
   onNotification({ method, params: p }, at, updates) {
-    if (this.finished || !this.recording) return;
+    if (!this.recording || this.closing) return;
+    if (this.finished) {
+      // The final batch may contain a denial after turn/completed. Retain
+      // it for the next start without steering a turn that already ended.
+      if (!this.initialUpdates && method === 'account/rateLimits/updated' &&
+          p?.ordinaryUsageAllowed === false && !this.monitor.ordinaryUsageBlocked) {
+        this.monitor.ordinaryUsageBlocked = true;
+        this.persist();
+      }
+      return;
+    }
     // Keep early denials, but never mix another profile's data into this run.
     if (this.initialUpdates) {
       if (method === 'account/rateLimits/updated' || method === 'account/updated') {
@@ -478,7 +488,7 @@ export class Controller extends EventEmitter {
     const delivery = Promise.resolve().then(() => {
       this.deliveryScheduled = false;
       return this.deliverWarnings();
-    }).catch(e => this.fail(e, { recording: true }));
+    }).catch(e => this.fail(e, { saveAfterFinish: true }));
     this.queue = Promise.all([this.queue, delivery]).then(() => {});
   }
   async deliverWarnings() {
@@ -533,6 +543,9 @@ export class Controller extends EventEmitter {
     if (this.finished || this.interruptSent) return;
     if (!this.turnRequested && !this.state.turnId) {
       this.cancelled = new Error('Stopped before turn start. Resume manually later.');
+      // Ctrl+C can close the transport during the initial quota read. Save
+      // pending guidance and denials once login has been checked.
+      if (this.initialUpdates && this.readUpdates) this.persist();
       // Capture a pending thread ID before closing so resume can reuse it.
       if (!this.creatingThread) await this.close();
       return;

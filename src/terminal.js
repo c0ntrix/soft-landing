@@ -15,9 +15,9 @@ export function statusLabel(status) {
 
 // Only decorate our own labels. Redirected output must stay plain, even
 // when color is forced for another program in the same shell.
-export function highlight(label, style = 'bold', stream = process.stdout) {
-  if (!stream.isTTY || process.env.NO_COLOR !== undefined || process.env.TERM === 'dumb' ||
-      process.env.FORCE_COLOR === '0' || !stream.hasColors?.(8)) return label;
+export function highlight(label, style = 'bold') {
+  if (!process.stdout.isTTY || process.env.NO_COLOR !== undefined || process.env.TERM === 'dumb' ||
+      process.env.FORCE_COLOR === '0' || !process.stdout.hasColors?.(8)) return label;
   return styleText(style, label, { validateStream: false });
 }
 

@@ -12,15 +12,14 @@ export function checkResumeThread(state) {
   if (!state.goal?.trim()) throw new Error('The saved task has no objective. Inspect its checkpoint before starting a new run.');
 }
 
-function append(previous, text) {
-  return previous ? previous + '\n\n' + text : text;
-}
+const separator = '\n\n';
+const append = (previous, text) => previous ? previous + separator + text : text;
 
 // A retry matches the last complete instruction, never just its final paragraph.
 export function queueGuidance(state, text) {
   const previous = state.pendingResumePrompt;
   if (!text || text === previous?.slice(state.pendingGuidanceStart)) return;
-  state.pendingGuidanceStart = previous ? previous.length + 2 : 0;
+  state.pendingGuidanceStart = previous ? previous.length + separator.length : 0;
   state.pendingResumePrompt = append(previous, text);
 }
 
