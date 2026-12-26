@@ -3,6 +3,7 @@ import { inspectCheckpointFiles, portablePrefix, RunStore, savePortable } from '
 import { checkpointWarning, listRuns, mayBeActive } from './runs.js';
 import { sameWorkspace } from './profile.js';
 import { needsVerification } from './recovery.js';
+import { bindProject } from './inputs.js';
 
 // Only notes deliberately saved for other clients are visible by default.
 // A launcher can also share a single managed task. The model cannot select
@@ -145,18 +146,23 @@ function review(cwd, { id, checkpoint, managed }) {
 
 // Bind a client configuration to the exact notes, saved fingerprints and
 // warnings reviewed offline. Only the comparison with live files may vary.
-const reference = shared => shared.id + '@' + hash('sha256', JSON.stringify(shared));
+const reference = (project, shared) => shared.id + '@' + hash('sha256', JSON.stringify([project.id, shared]));
 
-export function sharePreview(cwd, id) {
-  const shared = sharedCheckpoint(cwd, id);
-  return { review: review(cwd, shared), args: ['--share', reference(shared)] };
+export function sharePreview(folder, id) {
+  const project = bindProject(folder);
+  const shared = sharedCheckpoint(project.cwd, id);
+  const result = review(project.cwd, shared);
+  if (!project.unchanged()) throw new Error('The project folder changed. Review it again before sharing.');
+  return { review: result, args: ['--share', reference(project, shared)] };
 }
 
-function approvedCheckpoint(cwd, ref) {
+function approvedCheckpoint(project, ref) {
   const id = /^([a-zA-Z0-9-]+)@[a-f0-9]{64}$/.exec(ref)?.[1];
   if (!id) throw new Error('Use the --share arguments from status --run ID --share-preview.');
-  const shared = sharedCheckpoint(cwd, id);
-  if (reference(shared) !== ref) throw new Error('The saved checkpoint changed. Review it again with status --run ID --share-preview.');
+  const shared = sharedCheckpoint(project.cwd, id);
+  if (reference(project, shared) !== ref) {
+    throw new Error('The project or saved checkpoint changed. Preview it again in menu 4 with s or status --run ID --share-preview. Use menu 7 for portable checkpoints only.');
+  }
   return shared;
 }
 
@@ -164,8 +170,10 @@ function preview({ id, checkpoint, kind }) {
   return { id, at: checkpoint.at, goal: [...checkpoint.goal].slice(0, 200).join(''), kind };
 }
 
-export function checkpointTools(cwd, sharedRef) {
-  const shared = sharedRef && approvedCheckpoint(cwd, sharedRef);
+export function checkpointTools(folder, sharedRef) {
+  const project = bindProject(folder);
+  const { cwd } = project;
+  const shared = sharedRef && approvedCheckpoint(project, sharedRef);
   const portable = id => id.startsWith(portablePrefix);
   function execute(name, args) {
     const tool = tools.find(t => t.name === name);
@@ -192,14 +200,22 @@ export function checkpointTools(cwd, sharedRef) {
     }
     throw new InputError('Choose an ID from list_checkpoints.');
   }
+  function checkProject() {
+    if (!project.unchanged()) throw new InputError('Project folder unavailable or changed. Check the folder and reconnect.');
+  }
   function call(name, args) {
-    try { return JSON.stringify(execute(name, args)); }
+    checkProject();
+    let result;
+    try { result = JSON.stringify(execute(name, args)); }
     catch (error) {
+      checkProject();
       // The client may send this message to a remote model. Keep local
       // filenames, saved data and OS diagnostics on the user's machine.
       if (error instanceof InputError) throw error;
       throw new Error('Cannot access that checkpoint. Check the project and any active task locally with status.');
     }
+    checkProject();
+    return result;
   }
   return { tools, call };
 }

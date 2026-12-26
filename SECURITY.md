@@ -48,11 +48,17 @@ The client can send them to a remote model. Use trusted projects and clients,
 keep local settings out of shared commits and check paths before approving
 a server. The server does not start commands from saved notes.
 
-A client can see **every portable checkpoint** in that project. Managed
-Codex tasks stay private unless you [share one checkpoint](docs/AGENT-SETUP.md#share-one-managed-codex-checkpoint).
-Inspect the preview for private text. It omits command logs and queued prompts,
-but an agent can repeat sensitive text in its own notes. Treat saved notes as
+A client can see **every portable checkpoint** in that project. The server
+omits managed Codex tasks unless you [share one checkpoint](docs/AGENT-SETUP.md#share-one-managed-codex-checkpoint).
+An agent with file access can still read `.soft-landing/` directly. Inspect
+the preview for private text. It omits command logs and queued prompts, but
+an agent can repeat sensitive text in its notes. Treat saved notes as
 untrusted input. Verify the actions they describe before following them.
+
+Each connection checks the selected folder's path and filesystem identity.
+If either changes, reconnect only after reviewing the folder. These checks
+cannot isolate a workspace from concurrent filesystem changes. Use trusted
+folders and keep them in place while agents work.
 
 The Claude Code quota preview starts the native CLI with your environment,
 sign-in and permissions. It supplies temporary settings, hooks and an MCP

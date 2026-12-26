@@ -62,10 +62,15 @@ Claude can continue. Background requests may still consume quota.
 | [Claude Code](https://code.claude.com/docs/en/mcp) | `.mcp.json` | Run `claude mcp list` here. Check that the entry says **Connected**. |
 | [OpenCode](https://opencode.ai/docs/mcp-servers/) | `opencode.json` | Look for `soft_landing` under `mcp.servers`. Test with a saved ID. In OpenCode 2.6.7, `mcp list --standalone` can miss a working project server. |
 
-Repeat for the second agent, pointing it at the **same project**. The
-absolute path always points to that folder, even if you copy the settings
-to another checkout. All portable checkpoints there are visible to the
-client. It may send tool results to the model provider.
+Repeat for the second agent, pointing it at the **same project**.
+Check the full path after `--cwd`. Copying the settings to another checkout
+still connects to the original path. All portable checkpoints there are
+visible to the client. It may send tool results to the model provider.
+
+The server checks the folder before each operation. If the folder moves,
+is replaced or can't be verified, that connection stops serving checkpoints.
+Check the folder, generate new settings if needed and reconnect. Review
+the path again before restarting a client, which opens a new connection.
 
 Generate new settings after installing or moving the app. Moving a project
 also changes its identity. Saved checkpoints from the old path stay
@@ -123,12 +128,15 @@ Each server accepts up to ten tool calls per second.
 
 ## Share one managed Codex checkpoint
 
-Codex tasks are private by default. Choose **4** in the menu and select
-a task with an agent checkpoint. Press `s` to preview what the client
-will receive.
+By default the MCP server lists only portable checkpoints. An agent with
+file access can still read `.soft-landing/` directly. To share a Codex
+checkpoint through MCP, choose **4** in the menu, select a task with an
+agent checkpoint and enter `s` to preview what the client will receive.
 
 1. Read the notes, filenames, file checks and warnings. Look for secrets
-   in the notes. Press Enter to leave without changing any settings.
+   in the notes. If Codex may still be working, wait for it to stop and
+   check for new saves. Review pending instructions in the original task.
+   Press Enter to leave without changing any settings.
 2. Select Claude Code or OpenCode, then [connect the project](#connect-a-project)
    using the printed settings. If you're replacing an existing entry, keep
    just one Soft Landing server.
@@ -147,11 +155,13 @@ To share, append the last line's **two strings** (`"--share"` and the
 reference) to `args` for Claude Code or `command` for OpenCode. Restart
 the client and ask it to call `review_checkpoint` with the original task ID.
 
-Both methods leave out the original prompt, command log, file contents
-and queued instructions. The reference pins the saved notes and warnings.
-File checks reflect the current project. If the checkpoint changes,
-the next server start requires
-a new preview. Remove the two strings and restart to withdraw access.
+Neither method includes the original prompt, command log, file contents
+or queued instructions as separate fields. The notes themselves can still
+contain sensitive text. The reference covers the project folder, saved
+notes, fingerprints and warnings. File checks reflect the current files.
+If the folder or shared record changes, the next server start needs a new
+preview. Use **4** then `s` again, or **7** for portable checkpoints only.
+To withdraw the share, remove the two strings and restart the client.
 The client may retain information it already received.
 
 ## Limits

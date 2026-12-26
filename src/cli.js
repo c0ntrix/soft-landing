@@ -270,9 +270,9 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
     if (!result.ok) process.exitCode = 2;
     return result;
   }
+  if (command === 'mcp') return serveMcp(checkpointTools(values.cwd, values.share));
   const cwd = projectFolder(values.cwd || process.cwd());
   if (command === 'claude') return launchClaude(cwd, values.thresholds ? thresholdConfig(values.thresholds) : defaults, { resume: values.resume });
-  if (command === 'mcp') return serveMcp(checkpointTools(cwd, values.share));
   if (command === 'status') return showStatus(cwd, values);
   if (command === 'unlock') {
     unlock(cwd);

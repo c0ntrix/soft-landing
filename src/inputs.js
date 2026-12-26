@@ -17,6 +17,26 @@ export function projectFolder(path) {
   } catch (error) { throw pathError(error, 'Project folder', path); }
 }
 
+// A checkout can move or be replaced without changing its path. Keep the
+// selected directory and any launch alias bound for this connection.
+export function bindProject(path) {
+  const cwd = projectFolder(path);
+  const identity = () => {
+    const info = statSync(cwd, { bigint: true });
+    if (!info.isDirectory() || !info.ino) throw new Error('Cannot identify the selected project folder.');
+    return [info.dev, info.ino, info.birthtimeNs].join(':');
+  };
+  const id = identity();
+  let valid = true;
+  function unchanged() {
+    if (!valid) return false;
+    try { valid = realpathSync.native(path) === cwd && identity() === id; }
+    catch { valid = false; }
+    return valid;
+  }
+  return { cwd, id, unchanged };
+}
+
 export function readInputFile(path, label) {
   try {
     if (!statSync(path).isFile()) throw new Error(`${label} must be a regular file. Check "${path}".`);
