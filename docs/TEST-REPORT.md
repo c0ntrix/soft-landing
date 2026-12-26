@@ -30,6 +30,10 @@ To repeat this test on a signed-in machine, run `node scripts/e2e.js`
 from a checkout. It spends real quota and leaves local evidence under
 `artifacts/`. Keep that folder private.
 
+We also repeated the test with `30/15` and an injected **15%** reading.
+The second process loaded both thresholds from the saved task. The first
+file stayed intact and the resumed thread wrote the expected `444`.
+
 ## Switching agents
 
 We ran **Claude Code 2.1.358** and **OpenCode 2.6.7** in isolated macOS
@@ -44,6 +48,12 @@ would decide when to save.
 - **OpenCode to Claude Code.** Between sessions we edited one file, moved
   another, left one untouched and created a missing file. Claude's tool
   result showed changed, missing, unchanged and unchecked respectively.
+- **Back to Codex.** In two separate read-only sessions, signed-in Codex
+  reviewed the portable saves from those clients. We pointed it at the
+  packaged skill and asked for an offline comparison. It ran the skill's
+  summary and file checks, identified all four file states in the OpenCode
+  example and flagged the missing confirmation in both projects. Project
+  file hashes and modification times were unchanged.
 - **Sharing from Codex.** Neither client could list private managed tasks.
   With an explicit reference, both saw only the selected test checkpoint.
   After we changed a saved warning, restarting the server with the old
@@ -52,6 +62,9 @@ would decide when to save.
   no configured server even when real tool calls worked. Claude's
   `mcp list` exited successfully for pending, connected and failed states.
   Check the displayed status and try a [handoff](AGENT-SETUP.md#try-a-handoff).
+- **Project changes.** In a separate stdio test, replacing the project at
+  the same path made listing, reviewing and saving fail without changing
+  either folder. A byte-for-byte copy needed its own sharing preview.
 
 ## Claude Code quota preview
 
@@ -66,6 +79,11 @@ We edited the draft, reopened the original Claude session by ID and
 verified that the review reported the edit. The temporary launch settings
 were removed. This test did not use a live subscription meter or establish
 a spending cap. [When a reading can be missing](AGENT-SETUP.md#claude-code-quota-preview)
+
+Separate concurrent hook processes received a critical reading and events
+around the 4 MiB limit. A verified batch at the limit returned a stop
+request. A larger event returned a warning without requesting a pause.
+The next verified batch still saw the critical reading.
 
 ## Upgrading from 0.2.0-beta.2
 

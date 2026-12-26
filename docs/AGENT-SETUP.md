@@ -109,6 +109,22 @@ The desktop menu's **4** also lets you review a portable checkpoint offline.
 To see the full list from a checkout, use `node src/cli.js status --json --cwd DIR`.
 Portable records have `kind: "portable"`. They have no Codex thread to resume.
 
+### Review the handoff in Codex
+
+With the [Codex skill installed](../INSTALLATION.md#2-open-the-menu), open
+the same project in Codex and ask it to review the saved work.
+
+```text
+Use $soft-landing to review my saved task.
+Which files changed? What should I verify before continuing?
+Leave all files unchanged.
+```
+
+Give it the portable ID if several tasks match. The skill uses local
+`status` commands to read the notes and compare files. Asking Codex to
+interpret the result uses your account. Choose **4** in Soft Landing for
+an offline review without a model.
+
 ## Other local MCP clients
 
 Use Node.js as the executable. Pass each argument separately. For example,
