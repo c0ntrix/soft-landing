@@ -109,12 +109,17 @@ export function displayLimits(result) {
   }
 }
 
+export function printSharePreview(cwd, id) {
+  const { review, args } = sharePreview(cwd, id);
+  console.log('Offline preview. The client can send these notes and live file checks to its model provider.');
+  console.log(JSON.stringify(review, null, 2).replace(/[\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,
+    c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
+  return args;
+}
+
 function showStatus(cwd, values) {
   if (values['share-preview']) {
-    const { review, args } = sharePreview(cwd, values.run);
-    console.log('Offline preview. The client can send these notes and live file checks to its model provider.');
-    console.log(JSON.stringify(review, null, 2).replace(/[\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,
-      c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
+    const args = printSharePreview(cwd, values.run);
     console.log('To share this checkpoint, append these two strings to the MCP server arguments and restart the client.');
     return console.log(JSON.stringify(args));
   }

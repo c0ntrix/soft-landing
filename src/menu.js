@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { launchClaude } from './claude.js';
 import { mcpConfig } from './mcp-config.js';
-import { main, PreviewChanged } from './cli.js';
+import { main, PreviewChanged, printSharePreview } from './cli.js';
 import { defaults, loadConfig, thresholdConfig, weekdayFormatter } from './config.js';
 import { lastActivity, listRuns } from './runs.js';
 import { highlight, localTime, plain, shortGoal, statusLabel, taskPreview } from './terminal.js';
@@ -228,7 +228,10 @@ async function chooseTask(runs) {
 
 async function savedTasks(cwd) {
   const runs = listRuns(cwd);
-  if (!runs.length) return console.log('No tasks in this project yet. Choose 3 to start one.');
+  if (!runs.length) {
+    console.log('No tasks in this project yet. Choose 3 to start a Codex task.');
+    return console.log('For Claude Code or OpenCode, connect with 7 and ask the agent to call save_checkpoint.');
+  }
   const run = await chooseTask(runs);
   if (!run) return;
   console.log();
@@ -242,7 +245,16 @@ async function savedTasks(cwd) {
   const context = { menu: true, reviewed: run, reviewedFiles };
   while (true) {
     console.log();
-    const action = (await ask('Resume this task now? (y/N, q = check live quota only): '))?.toLowerCase();
+    const action = (await ask('Resume this task? (y/N, q = quota, s = preview sharing): '))?.toLowerCase();
+    if (action === 's') {
+      if (run.checkpoint?.source !== 'agent') {
+        console.log('This task has no agent checkpoint to share yet.');
+        continue;
+      }
+      const args = printSharePreview(cwd, run.id);
+      console.log('\nCheck for private details before connecting an agent. Choose a format to see settings.');
+      return showMcpConfig({ cwd, args, id: run.id });
+    }
     if (action === 'y') {
       try { return await main(['resume', ...options], context); }
       catch (error) {
@@ -258,12 +270,12 @@ async function savedTasks(cwd) {
   }
 }
 
-async function showMcpConfig() {
+async function showMcpConfig({ cwd, args, id } = {}) {
   const choice = await ask('Agent (1 = Claude Code, 2 = OpenCode, Enter = back): ');
   if (!choice) return;
   if (!['1', '2'].includes(choice)) throw new Error('Choose 1 or 2.');
   const claude = choice === '1';
-  const config = mcpConfig(claude ? 'claude' : 'opencode', await project());
+  const config = mcpConfig(claude ? 'claude' : 'opencode', cwd ?? await project(), args);
   const file = claude ? '.mcp.json' : 'opencode.json';
   console.log(`\nCopy into ${file} in this project. Merge with any existing settings.`);
   console.log('Keep local paths out of Git. No files or settings were changed.\n');
@@ -273,7 +285,13 @@ async function showMcpConfig() {
   console.log('The agent may send notes and file checks to its model provider.');
   if (claude) console.log('Reopen Claude here, approve the server and check its status with claude mcp list.');
   else console.log('Reopen OpenCode here to load soft_landing from mcp.servers.');
-  console.log('To open one checkpoint, choose 4 here, then ask your agent to run review_checkpoint with its ID.');
+  if (id) {
+    console.log('This configuration also shares the Codex checkpoint you previewed. Later saves require a new preview.');
+    console.log('Ask your agent to call review_checkpoint with ID ' + id + '.');
+  } else {
+    console.log('Ask your agent to call save_checkpoint with the goal, files, tests and next step.');
+    console.log('Keep the returned ID. Use it with review_checkpoint in another session or review offline with 4.');
+  }
   console.log('Checkpoints only. No quota monitoring or automatic pause.');
   await ask('\nPress Enter to return to the menu: ');
 }

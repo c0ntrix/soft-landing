@@ -13,7 +13,7 @@ import { listRuns } from '../src/runs.js';
 const menu = process.argv[2] === '--installed-app'
   ? realpathSync(join(process.argv[3], 'src', 'menu.js'))
   : fileURLToPath(new URL('../src/menu.js', import.meta.url));
-const resumePrompt = 'Resume this task now? (y/N, q = check live quota only): ';
+const resumePrompt = 'Resume this task? (y/N, q = quota, s = preview sharing): ';
 
 async function selectRun(t, prepare, canResume, answer = 'n', drive = offlineMenu) {
   const root = mkdtempSync(join(tmpdir(), 'soft-landing-menu-'));
@@ -115,7 +115,7 @@ test('Desktop menu previews a paused example offline without opening a project o
   assert.match(stdout, /Unconfirmed +Review request/);
   assert.match(stdout, /Next +Check for reviews\./);
   assert.match(stdout, /Changed +draft.md\nMissing +outline.md/);
-  assert.doesNotMatch(stdout, /Project folder|Resume this task now|private draft/);
+  assert.doesNotMatch(stdout, /Project folder|Resume this task|private draft/);
   assert.equal(readFileSync(join(cwd, 'draft.md'), 'utf8'), 'private draft');
   assert.deepEqual(readdirSync(cwd), ['draft.md']);
   assert.deepEqual(readdirSync(root).sort(), ['guard.cjs', 'project']);
@@ -608,9 +608,41 @@ test('Desktop MCP setup prints project JSON without opening clients or writing s
     assert.ok(stdout.includes(choice === '1' ? 'claude mcp list' : 'soft_landing from mcp.servers'));
     assert.match(stdout, /all portable checkpoints/);
     assert.match(stdout, /model provider/);
+    assert.match(stdout, /save_checkpoint[\s\S]+returned ID[\s\S]+review_checkpoint/);
     assert.deepEqual(readdirSync(cwd), []);
   }
   assert.deepEqual(readdirSync(root).sort(), ["Editor's $ draft 中文", 'guard.cjs']);
+});
+
+test('menu sharing previews only the outgoing checkpoint before offering pinned settings', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft landing shared '));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const cwd = join(realpathSync(root), 'project');
+  mkdirSync(cwd);
+  const store = new RunStore(cwd, 'example');
+  store.checkpoint({ source: 'agent', goal: 'Edit draft', nextStep: 'Read the draft.', files: [] },
+    { cwd, status: 'paused', goal: 'Private original', pendingResumePrompt: 'Private later' });
+  const before = store.load();
+  for (const choice of ['', '1', '2']) {
+    const { stdout, stderr } = await offlineMenu(root, cwd, [
+      ['Choose: ', '4'], ['Project folder (paste its full path): ', cwd], ['Task number', '1'],
+      [resumePrompt, 's'], ['Agent (', choice], ...(choice ? [['Press Enter to return', '']] : []),
+    ]);
+    assert.equal(stderr, '');
+    const output = stdout.split('Offline preview.')[1];
+    assert.match(output, /Edit draft[\s\S]+Read the draft.[\s\S]+Choose a format/);
+    assert.doesNotMatch(output, /Private/);
+    if (!choice) assert.doesNotMatch(output, /--share/);
+    else {
+      const config = JSON.parse(output.match(/^\{[\s\S]*?^\}$/gm)[1]);
+      const args = choice === '1' ? config.mcpServers['soft-landing'].args : config.mcp.servers.soft_landing.command;
+      assert.deepEqual(args.slice(-3, -1), [cwd, '--share']);
+      assert.match(args.at(-1), /^example@[a-f0-9]{64}$/);
+      assert.match(output, /review_checkpoint with ID example/);
+    }
+    assert.deepEqual(store.load(), before);
+    assert.deepEqual(readdirSync(cwd), ['.soft-landing']);
+  }
 });
 
 test('Claude preview shows the selected policy and requires explicit confirmation', { skip: process.platform === 'win32' }, async t => {
