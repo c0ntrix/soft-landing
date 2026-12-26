@@ -24,10 +24,12 @@ function fixture(t) {
   writeFileSync(join(project, notes.files[0]), 'Draft');
   const shell = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
   const env = {
-    SystemRoot: process.env.SystemRoot, PATHEXT: '.EXE',
-    PATH: [dirname(process.execPath), join(process.env.SystemRoot, 'System32')].join(delimiter),
+    SystemRoot: process.env.SystemRoot, WINDIR: process.env.SystemRoot, SystemDrive: process.env.SystemDrive,
+    ComSpec: process.env.ComSpec, PATHEXT: '.COM;.EXE;.BAT;.CMD', PSModulePath: join(dirname(shell), 'Modules'),
+    PATH: [dirname(process.execPath), join(process.env.SystemRoot, 'System32'), dirname(shell)].join(delimiter),
     TMP: root, TEMP: root, CODEX_HOME: root, CODEX_BIN: join(root, 'absent.exe'),
-    TEST_SCRIPT: script, TEST_PROJECT: project, TEST_NOTES: join(root, 'notes.json'),
+    TEST_SCRIPT: script, TEST_CLI: join(checkout, 'skills/soft-landing/app/src/cli.js'),
+    TEST_PROJECT: project, TEST_NOTES: join(root, 'notes.json'),
   };
   function run(args, input, expected = 0) {
     const start = Date.now();
@@ -52,6 +54,23 @@ function fixture(t) {
   }
   return { run, script, project, notes, file: env.TEST_NOTES, checkSave };
 }
+
+test('the standalone skill accepts a UTF-8 here-string from Windows PowerShell', windowsOnly, t => {
+  const { run, notes, checkSave } = fixture(t);
+  // Match SKILL.md, including the scoped encoding change. Only the fixture
+  // text is interpolated, and a single-quoted here-string keeps $draft literal.
+  const command = `
+    $OutputEncoding = [Text.Encoding]::ASCII
+    & {
+      $OutputEncoding = [Text.UTF8Encoding]::new($false)
+      @'
+${JSON.stringify(notes, null, 2)}
+'@ | node.exe $env:TEST_CLI save --cwd $env:TEST_PROJECT --json
+    }
+    if ($OutputEncoding.CodePage -ne 20127) { exit 99 }
+    exit $LASTEXITCODE`;
+  checkSave(run(['-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')]).stdout);
+});
 
 test('Windows PowerShell forwards piped text in UTF-8 without changing the caller encoding', windowsOnly, t => {
   const { run, notes, file, checkSave } = fixture(t);
