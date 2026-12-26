@@ -238,14 +238,16 @@ export class RunStore {
     }
     if (state?.id !== this.id) throw new Error(`Saved task does not match run ${this.id}. ${recovery}`);
     const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-    const invalidText = ['createdAt', 'goal', 'status', 'error', 'threadId', 'pendingResumePrompt', 'unconfirmedResumePrompt']
+    const invalidText = ['createdAt', 'goal', 'status', 'error', 'threadId', 'startAfterTurnId', 'pendingResumePrompt', 'unconfirmedResumePrompt']
       .some(key => state[key] != null && typeof state[key] !== 'string');
     const invalidWarnings = ['warnings', 'pendingWarnings'].some(key => state[key] != null && (!Array.isArray(state[key]) || !state[key].every(record)));
     const invalidTools = state.tools != null && (!record(state.tools) || !Object.values(state.tools).every(record));
+    const invalidHistory = state.incompleteTurnIds != null && (!Array.isArray(state.incompleteTurnIds) ||
+      state.incompleteTurnIds.some(id => id !== null && (typeof id !== 'string' || !id)));
     const files = state.checkpoint?.files;
     const invalidCheckpoint = (state.checkpoint != null && !record(state.checkpoint)) ||
       (files != null && (!Array.isArray(files) || files.some(file => typeof file !== 'string')));
-    if (invalidText || invalidWarnings || invalidTools || invalidCheckpoint) {
+    if (invalidText || invalidWarnings || invalidTools || invalidHistory || invalidCheckpoint) {
       throw new Error(`Invalid saved state for run ${this.id}. ${recovery}`);
     }
     return state;

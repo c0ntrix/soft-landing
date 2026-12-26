@@ -224,6 +224,8 @@ test('invalid saved records stay isolated and cannot select another run', t => {
   for (const value of [
     null, {}, { id: 'good' }, { id: 'broken', goal: [] }, { id: 'broken', createdAt: 123 },
     { id: 'broken', checkpoint: { files: [null] } }, { id: 'broken', warnings: [null] }, { id: 'broken', tools: [] },
+    { id: 'broken', incompleteTurnIds: 'old' }, { id: 'broken', incompleteTurnIds: [17] },
+    { id: 'broken', startAfterTurnId: {} },
   ]) {
     writeFileSync(join(broken.dir, 'state.json'), JSON.stringify(value));
     assert.throws(() => broken.load(), /run broken.*checkpoint-\*\.json and events\.jsonl/);

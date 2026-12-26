@@ -29,23 +29,51 @@ export function observeTool(state, item) {
   return tool;
 }
 
-// The server can finish a command after our last durable write. Even
-// a completed history entry is not proof of the external outcome.
+// A lost start receipt identifies at most one new turn after our last one.
+// Never guess among multiple candidates, or use the previous turn itself.
+function pendingStartId(turns, state) {
+  const previous = state.startAfterTurnId ?? state.lastTurnId;
+  const index = previous ? turns.findIndex(turn => turn.id === previous) : -1;
+  if (previous && index < 0) return;
+  const id = turns.at(-1)?.id;
+  if (turns.length === index + 2 && id && typeof id === 'string' && id !== state.lastTurnId) return id;
+}
+
+// Keep each interruption until that particular turn has a full item list.
+// Older saves have only the flag and last turn ID. A null ID is a gap
+// that another turn's history cannot resolve.
 export function recoverActions(state, turns = []) {
-  const turn = state.startPending ? turns.at(-1) : turns.find(t => t.id === state.lastTurnId);
-  if (!turn) return;
-  if (Array.isArray(turn.items) && (turn.itemsView ?? 'full') === 'full' &&
-      !(state.startPending && turn.id === state.lastTurnId)) delete state.historyIncomplete;
-  const items = [];
-  for (const item of turn.items ?? []) {
-    if (!item.id || Object.hasOwn(state.tools, item.id)) continue;
-    if (!['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall', 'imageGeneration'].includes(item.type)) continue;
-    const tool = observeTool(state, item);
-    tool.historyStatus = item.status;
-    tool.recoveredFromTurn = turn.id;
-    items.push(item.id);
+  const legacy = state.historyIncomplete && !state.startPending ? [state.lastTurnId ?? null] : [];
+  const missing = new Set(state.incompleteTurnIds ?? legacy);
+  const target = state.startPending ? pendingStartId(turns, state) : state.turnId ?? state.lastTurnId;
+  if (state.startPending) missing.add(target ?? null);
+  const recovered = [];
+  for (const turn of turns) {
+    if (!turn.id || (turn.id !== target && !missing.has(turn.id))) continue;
+    const items = [];
+    const full = Array.isArray(turn.items) && (turn.itemsView ?? 'full') === 'full';
+    if (full) missing.delete(turn.id);
+    else if (turn.id === state.turnId && ['interrupted', 'failed'].includes(turn.status)) missing.add(turn.id);
+    for (const item of Array.isArray(turn.items) ? turn.items : []) {
+      if (!['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall', 'imageGeneration'].includes(item?.type)) continue;
+      if (typeof item.id !== 'string' || !item.id) { missing.add(turn.id); continue; }
+      if (Object.hasOwn(state.tools, item.id)) continue;
+      // Even a completed history entry is not proof of the external outcome.
+      const tool = observeTool(state, item);
+      tool.historyStatus = item.status;
+      tool.recoveredFromTurn = turn.id;
+      items.push(item.id);
+    }
+    if (items.length) recovered.push({ turnId: turn.id, items });
   }
-  if (items.length) return { turnId: turn.id, items };
+  if (missing.size) {
+    state.historyIncomplete = true;
+    state.incompleteTurnIds = [...missing];
+  } else {
+    delete state.historyIncomplete;
+    delete state.incompleteTurnIds;
+  }
+  return recovered;
 }
 
 function pendingActions(tools) {

@@ -53,3 +53,35 @@ test('missing or partial history cannot confirm all interrupted actions were rec
     assert.equal(state.historyIncomplete, undefined);
   }
 });
+
+test('unidentified gaps and ambiguous starts never select a different turn', () => {
+  const turn = id => ({ id, items: [{ type: 'commandExecution', id, command: 'record ' + id }] });
+  for (const [saved, turns] of [
+    [{}, [turn('unrelated')]],
+    [{ startPending: true, lastTurnId: 'old' }, [turn('old')]],
+    [{ startPending: true, lastTurnId: 'old' }, [turn('old'), turn('one'), turn('two')]],
+    [{ startPending: true, lastTurnId: 'old', startAfterTurnId: 'manual' }, [turn('old'), turn('manual')]],
+    [{ startPending: true, lastTurnId: 'old' }, [turn('other')]],
+  ]) {
+    const state = { tools: {}, historyIncomplete: true, ...saved };
+    recoverActions(state, turns);
+    assert.deepEqual(state.tools, {});
+    assert.equal(state.historyIncomplete, true);
+    delete state.startPending;
+    state.lastTurnId = 'later';
+    recoverActions(state, [{ id: 'later', items: [] }]);
+    assert.equal(state.historyIncomplete, true);
+  }
+});
+
+test('checking the same thread again neither duplicates an action nor reopens a verified gap', () => {
+  const state = { tools: {}, historyIncomplete: true, lastTurnId: 'old' };
+  const action = { id: 'check', type: 'commandExecution', command: 'check' };
+  const seen = { id: 'old', status: 'interrupted', items: [action] };
+  recoverActions(state, [seen]);
+  const verified = structuredClone(state);
+  const manual = { id: 'manual', items: [{ ...action, id: 'other' }] };
+  assert.deepEqual(recoverActions(state, [seen, manual]), []);
+  recoverActions(state, [{ ...seen, itemsView: 'notLoaded', items: [] }, manual]);
+  assert.deepEqual(state, verified);
+});

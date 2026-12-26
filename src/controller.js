@@ -180,7 +180,10 @@ export class Controller extends EventEmitter {
       this.state.tools ||= {};
       this.monitor = new LimitMonitor(this.config, this.state.monitor);
       if (this.state.turnId || this.state.startPending) this.state.historyIncomplete = true;
-      if (this.state.turnId) this.state.lastTurnId = this.state.turnId;
+      if (this.state.turnId) {
+        this.state.lastTurnId = this.state.turnId;
+        this.state.incompleteTurnIds = [...new Set([...(this.state.incompleteTurnIds || []), this.state.turnId])];
+      }
       this.state.turnId = null;
     } else {
       this.state.goal = goal;
@@ -233,15 +236,11 @@ export class Controller extends EventEmitter {
     if (resumeId) {
       const { thread } = session;
       this.previousTurns = new Set(thread.turns?.map(turn => turn.id));
-      const recovered = recoverActions(this.state, thread.turns);
+      this.lastSeenTurnId = thread.turns?.at(-1)?.id;
+      this.recordHistory(thread.turns);
       if (this.state.historyIncomplete) {
-        this.store.event('incomplete-history', { lastTurnId: this.state.lastTurnId });
+        this.store.event('incomplete-history', { lastTurnId: this.state.lastTurnId, turnIds: this.state.incompleteTurnIds });
         this.emit('notice', 'Codex did not return the full interrupted turn. Verify any effects before repeating an action.');
-      }
-      if (recovered) {
-        this.persist();
-        this.store.event('recovered-actions', recovered);
-        this.emit('notice', 'Codex history contains actions missing from the local log. Their outcomes need verification.');
       }
       this.store.event('thread-resumed', { threadId: thread.id, status: thread.status, lastTurn: thread.turns?.at(-1)?.status });
     }
@@ -290,8 +289,8 @@ export class Controller extends EventEmitter {
     // Setup can cross the stop threshold and recover before this final read.
     // The next drop must still reach the new turn, including on first start.
     this.monitor.rearmHandoffs(this.state.limits.windows);
-    const { lastTurnCheckpointSaved, startPending, pendingResumePrompt, unconfirmedResumePrompt } = this.state;
-    const previous = { lastTurnCheckpointSaved, startPending, pendingResumePrompt, unconfirmedResumePrompt };
+    const { lastTurnCheckpointSaved, startPending, startAfterTurnId, pendingResumePrompt, unconfirmedResumePrompt } = this.state;
+    const previous = { lastTurnCheckpointSaved, startPending, startAfterTurnId, pendingResumePrompt, unconfirmedResumePrompt };
     const prompt = this.resuming || resumePrompt !== undefined ? continuationPrompt(this.state) : this.state.goal;
     // Once the request may have left this process, its instructions are
     // evidence only. A definite RPC rejection restores them for manual retry.
@@ -301,6 +300,8 @@ export class Controller extends EventEmitter {
     }
     this.state.error = null;
     this.state.startPending = true;
+    // A user may have worked on this thread since our last managed turn.
+    this.state.startAfterTurnId = this.lastSeenTurnId ?? this.state.lastTurnId;
     this.state.lastTurnCheckpointSaved = false;
     this.state.status = 'starting';
     this.store.event('turn-start-requested', { threadId: this.state.threadId }); this.persist();
@@ -343,14 +344,21 @@ export class Controller extends EventEmitter {
       this.applyEvaluation(this.monitor.evaluate(this.now()));
     }
   }
+  recordHistory(turns) {
+    const recovered = recoverActions(this.state, turns);
+    if (!recovered.length) return;
+    this.persist();
+    for (const record of recovered) this.store.event('recovered-actions', record);
+    this.emit('notice', 'Codex history contains actions missing from the local log. Their outcomes need verification.');
+  }
   activateTurn(id) {
     if (typeof id !== 'string' || !id) throw new Error('Codex returned an unexpected turn ID. Inspect the saved thread before resuming.');
     this.previousTurns = null;
     this.state.turnId = id;
     this.state.status = 'running';
     delete this.state.startPending;
+    delete this.state.startAfterTurnId;
     delete this.state.unconfirmedResumePrompt;
-    delete this.state.historyIncomplete;
     this.state.needsAttention = this.unsupportedRequest ?? null;
     const early = this.earlyEvents;
     // Drop provisional observations from other turns. Keep matching actions
@@ -432,8 +440,9 @@ export class Controller extends EventEmitter {
     }
     if (method === 'turn/completed') {
       if (!p.turn?.id) throw new Error('Codex completed a turn without an ID. Inspect the saved thread before resuming.');
-      // Items already have their own bounded, filtered journal entries.
-      // Some servers repeat the entire history in the completion message.
+      // Completion can include actions missing from the item stream. Recover
+      // their identities without duplicating raw results or reasoning.
+      this.recordHistory([p.turn]);
       const { id, status, error, startedAt, completedAt } = p.turn;
       this.store.event(method, { id, status, error, startedAt, completedAt });
       this.state.lastTurnId = p.turn.id; this.state.turnId = null;

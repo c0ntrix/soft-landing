@@ -744,18 +744,20 @@ test('a completion from resumed history cannot finish a turn still awaiting its 
   const preparing = c.prepare({ resume: true });
   await history.started;
   history.reply({ thread: { id: 'thread', status: { type: 'idle' }, turns: [
-    { id: 'older', status: 'completed' }, { id: 'previous', status: 'completed' },
+    { id: 'older', status: 'completed' }, { id: 'previous', status: 'completed' }, { id: 'manual', status: 'completed' },
   ] } });
   await preparing;
   const start = holdRequest(rpc, 'turn/start');
   const running = c.run();
   await start.started;
+  assert.equal(store.state.startAfterTurnId, 'manual');
   complete(rpc, 'older');
   saveCheckpoint(rpc, 'unrelated', 'unknown');
   complete(rpc, 'unknown');
   start.reply({ turn: { id: 'real' } });
   await settle();
   assert.equal(c.state.turnId, 'real');
+  assert.equal(store.state.startAfterTurnId, undefined);
   assert.equal(c.state.checkpoint, null);
   complete(rpc, 'real');
   assert.equal((await running).lastTurnId, 'real');
@@ -1224,6 +1226,68 @@ test('a budget hold cannot hide an interrupted turn missing from the next histor
   assert.equal(JSON.parse(input.split('\n')[1]).historyIncomplete, true);
   complete(next);
   await running;
+});
+
+test('a later turn cannot erase earlier gaps or import unrelated history', async t => {
+  const { cwd, store } = statusWorkspace(t);
+  const start = async (id, turns = []) => {
+    const rpc = new FakeRpc();
+    const c = new Controller({ cwd, config: validateConfig(), rpc, store });
+    t.after(() => c.close());
+    const request = rpc.request.bind(rpc);
+    rpc.request = async (method, params) => {
+      if (method === 'thread/resume') return { thread: { id: 'thread', status: { type: 'idle' }, turns } };
+      if (method === 'turn/start') {
+        rpc.prompt = params.input[0].text;
+        return { turn: { id } };
+      }
+      return request(method, params);
+    };
+    await c.prepare({ goal: 'Check the review receipt.', resume: id !== 'A' });
+    const running = c.run();
+    await settle();
+    return { rpc, running };
+  };
+  const a = await start('A');
+  a.rpc.emit('disconnect', new Error('lost confirmation'));
+  await a.running;
+  const b = await start('B', [{ id: 'A', itemsView: 'notLoaded', items: [] }]);
+  assert.match(b.rpc.prompt, /history for the interrupted turn is incomplete/);
+  saveCheckpoint(b.rpc, 'review in progress', 'B');
+  complete(b.rpc, 'B', 'interrupted');
+  await b.running;
+  assert.deepEqual(store.load().incompleteTurnIds, ['A', 'B']);
+  const turn = id => ({ id, items: [{ type: 'commandExecution', id: 'action-' + id, command: 'record ' + id }] });
+  const c = await start('C', [turn('A'), turn('unrelated'), turn('B'), turn('other')]);
+  const facts = JSON.parse(c.rpc.prompt.split('\n')[1]);
+  assert.equal(facts.historyIncomplete, undefined);
+  assert.deepEqual(Object.keys(facts.uncertainTools), ['action-A', 'action-B']);
+  assert.equal(facts.uncertainTools['action-A'].recoveredFromTurn, 'A');
+  complete(c.rpc, 'C');
+  await c.running;
+  assert.equal(store.load().incompleteTurnIds, undefined);
+});
+
+test('turn completion recovers unseen actions without copying raw history or replacing known outcomes', async t => {
+  const { c, rpc, store, events } = create();
+  t.after(() => c.close());
+  await c.prepare({ goal: 'Check the draft.' });
+  const running = c.run(); await settle();
+  const known = { id: 'local', type: 'commandExecution', command: 'check', status: 'completed' };
+  itemEvent(rpc, 'item/completed', known);
+  saveCheckpoint(rpc, 'draft');
+  rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: {
+    id: 'turn', status: 'interrupted', items: [known,
+      { type: 'mcpToolCall', id: 'review', server: 'local', tool: 'record', status: 'completed', arguments: 'omit-payload' },
+      { type: 'reasoning', id: 'reason', text: 'omit-payload' }],
+  } } });
+  await running;
+  assert.equal(store.state.tools.local.status, 'completed');
+  assert.equal(store.state.tools.review.status, 'outcome-unknown');
+  assert.equal(store.state.tools.review.target, 'local / record');
+  assert.equal(store.state.toolActivitySinceCheckpoint, true);
+  assert.deepEqual(events.find(e => e.type === 'recovered-actions').data, { turnId: 'turn', items: ['review'] });
+  assert.doesNotMatch(JSON.stringify({ events, tools: store.state.tools }), /omit-payload/);
 });
 
 test('legacy starts retain their pending status through a blocked resume before history recovery', async t => {
