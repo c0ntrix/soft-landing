@@ -16,11 +16,17 @@ export class AppServer extends EventEmitter {
     if (process.platform !== 'win32') env.PATH = dirname(process.execPath) + delimiter + (env.PATH || '');
     delete env.OPENAI_API_KEY;
     delete env.CODEX_API_KEY;
-    this.child = spawn(executable, [...args, 'app-server', '--listen', 'stdio://'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env });
+    // On POSIX a terminal Ctrl+C targets the whole foreground process group.
+    // Keep the child alive to receive the controller's orderly pause request.
+    this.child = spawn(executable, [...args, 'app-server', '--listen', 'stdio://'], {
+      windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'], env,
+    });
     this.lines = createInterface({ input: this.child.stdout });
     this.lines.on('line', line => {
+      if (this.closed) return;
       let msg;
       try { msg = JSON.parse(line); } catch { this.emit('diagnostic', 'Non-JSON app-server output'); return; }
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg)) { this.emit('diagnostic', 'Invalid app-server message'); return; }
       if (msg.method && msg.id !== undefined) this.emit('request', msg);
       else if (msg.method) this.emit('notification', msg);
       else {
@@ -32,14 +38,26 @@ export class AppServer extends EventEmitter {
         else pending.resolve(msg.result);
       }
     });
+    this.lines.on('error', error => this.fail(error));
+    this.child.stderr.on('error', error => this.fail(error));
     this.child.stderr.on('data', data => this.emit('diagnostic', data.toString()));
     this.child.stdin.on('error', error => this.fail(error));
     this.child.on('error', error => this.fail(error));
-    this.child.on('exit', (code, signal) => this.fail(new Error(`App-server disconnected (${code ?? signal})`)));
+    // Either event may arrive first. Drain final notifications and allow a
+    // normal exit to report its code, but never wait forever for the other.
+    const disconnected = () => this.fail(new Error(`App-server disconnected (${this.child.exitCode ?? this.child.signalCode ?? 'stdout closed'})`));
+    const ending = () => {
+      if (this.closed) return;
+      if (this.child.stdout.readableEnded && (this.child.exitCode !== null || this.child.signalCode !== null)) disconnected();
+      else this.disconnectTimer ??= setTimeout(disconnected, 250);
+    };
+    this.child.stdout.on('close', ending);
+    this.child.on('exit', ending);
   }
   fail(error) {
     if (this.closed) return;
     this.closed = true;
+    clearTimeout(this.disconnectTimer);
     // A spawned server may have acted before its reply was lost. Explicit
     // errors and synchronous send failures already left the pending map.
     const failure = this.child.pid
@@ -75,10 +93,17 @@ export class AppServer extends EventEmitter {
     if (this.closePromise) return this.closePromise;
     this.closePromise = new Promise(resolve => {
       if (this.child.exitCode !== null || this.child.signalCode !== null || !this.child.pid) { resolve(); return; }
-      this.child.once('exit', resolve);
+      // Some app-servers may be wedged while shutting down. Escalate only
+      // for our own still-live process and keep waiting for actual exit.
+      const force = setTimeout(() => this.child.kill('SIGKILL'), 2000);
+      this.child.once('exit', () => { clearTimeout(force); resolve(); });
       this.child.stdin.end();
       this.child.kill();
       // Exit is awaited before the workspace lock is released.
+    }).then(() => {
+      // A detached helper can inherit the server's pipes and outlive it.
+      this.child.stdout.destroy();
+      this.child.stderr.destroy();
     });
     this.fail(new Error('App-server closed'));
     this.lines.close();
