@@ -4,6 +4,34 @@ These are separate checks. The Codex trials used a signed-in account on
 Apple silicon. The Claude Code and OpenCode trials used real clients with
 local test providers. No test exhausted an account or redeemed a reset.
 
+## 0.3.0-beta.1 packages
+
+The [release build](https://github.com/c0ntrix/soft-landing/actions/runs/51953816667)
+ran offline tests and built a ZIP on each platform.
+
+| Platform | Passed | Skipped | Failed | Package check |
+| --- | ---: | ---: | ---: | --- |
+| Apple silicon Mac | 418 | 1 | 0 | Passed |
+| Intel Mac | 418 | 1 | 0 | Passed |
+| Windows x64 | 396 | 22 | 0 | Passed |
+
+Platform-specific cases include POSIX signals, file permissions, path
+handling and the Claude launcher. The Windows job checked that trying the
+Claude launcher points to option **7**. All three jobs tested **OPEN** and **INSTALL**,
+including the MCP tool list and rejection of conflicting profile settings
+before contacting Codex.
+
+We downloaded all four [release ZIPs](https://github.com/c0ntrix/soft-landing/releases/tag/v0.3.0-beta.1)
+and their checksums. The [build attestations](PACKAGE-CHECK.md#check-the-build-origin)
+matched the release workflow, tag and [source commit](https://github.com/c0ntrix/soft-landing/commit/89d6a305bdc10497fc12f343ff2dad05dbc6ce8a).
+We rebuilt from the published source ZIP in an empty folder using the
+pinned Node downloads. The result matched all four ZIPs byte for byte.
+
+On Apple silicon we opened the downloaded menu from a path containing
+spaces and punctuation. We tried both launchers in a temporary profile
+with a minimal PATH. A changed file prompted a second confirmation.
+Keystrokes typed during a slow quota check could not start a turn.
+
 ## A crash after a write
 
 **Five consecutive Codex sessions resumed in their original threads.**
