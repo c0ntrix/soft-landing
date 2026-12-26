@@ -24,10 +24,12 @@ Check `codex plugin marketplace list --json` and
 
 ```sh
 codex plugin marketplace add c0ntrix/soft-landing
-codex plugin add soft-landing@soft-landing
+codex plugin add soft-landing@soft-landing --json
 ```
 
-Verify the plugin appears enabled in `codex plugin list --marketplace soft-landing --json`.
+Keep the returned `installedPath` for the offline command below. Verify
+the plugin appears enabled in `codex plugin list --marketplace soft-landing --json`.
+The listing’s `source.path` points to the marketplace source.
 Ask the user to reopen this same chat and review the `UserPromptSubmit`
 and `PostToolUse` commands in `/hooks` (CLI) or **Settings → Hooks**
 (desktop, if available). Leave trust to the user. Until then, report
@@ -61,7 +63,8 @@ existing status lines alone. Have the user run `/reload-plugins` if needed.
 the plugin’s **Only when I ask** setting in `/config` and start a prompt
 with `Use Soft Landing.` For all chats, keep the setting off.
 
-Ask the user to confirm the mode with `/soft-landing-quota`. In a new
+Verify the enabled entry and its `installPath` with
+`claude plugin list --json`. Ask the user to confirm the mode with `/soft-landing-quota`. In a new
 chat, selective mode should ask for `Use Soft Landing.` If the client
 warns that a setting was not applied, report setup as incomplete even
 if installation succeeded. A new chat may need a response before Claude
@@ -89,10 +92,24 @@ Keep the entire skill folder together. Verify the installed copy with
 
 ## Finish
 
-Report the client, scope, installed version, any remaining trust or
-reload step and whether automatic quota checks are available. Do not
-start another task, save test notes in the project, change sign-ins,
-buy credits or redeem a reset to verify the install.
+Give a short setup summary with the client, scope, version and mode
+(all chats, selected chats or manual saves). Name any pending trust or
+reload step. Report quota readings as unverified unless you saw one.
+An enabled plugin or a successful `limits --plugin` preview alone
+cannot confirm that hooks are running in this chat.
+
+Include one copyable command to review saves offline from a project
+folder. Use the actual installed CLI path, quoted for the user's shell.
+For either plugin, find `soft-landing/app/src/cli.js` in the installed
+plugin directory. For a standalone skill, use `app/src/cli.js` beside
+`SKILL.md`. Check `--version` and that `--help` lists `status --pick`,
+then give the user `node "<absolute CLI path>" status --pick`.
+If the installed path or command is unavailable, link to
+[offline review](https://github.com/c0ntrix/soft-landing/blob/main/INSTALLATION.md#review-a-save-offline)
+instead of guessing.
+
+Do not start another task, open private saves, save test notes in the
+project, change sign-ins, buy credits or redeem a reset to verify setup.
 
 [Update or remove](https://github.com/c0ntrix/soft-landing/blob/main/docs/AGENT-SETUP.md#update-or-remove) ·
 [Optional desktop tools](https://github.com/c0ntrix/soft-landing/blob/main/INSTALLATION.md)

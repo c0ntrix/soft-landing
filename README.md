@@ -5,7 +5,8 @@
 
 **Soft Landing watches your quota in Codex and Claude Code.** As you
 run low, it asks your agent to save progress and pause. After the reset,
-your agent can check what ran and continue in the same chat.
+say `Continue.` in the same chat so your agent can check what ran and
+pick up where it left off.
 
 ## Install
 
@@ -51,8 +52,10 @@ again when quota recovers.
 
 ## Pick up where you left off
 
-If Soft Landing asked your agent to pause mid-task, come back to
-the same chat after the reset and say
+**Still at your limit?** [Review a save offline](INSTALLATION.md#review-a-save-offline).
+You don’t need a working chat or an account.
+
+If work paused mid-task, return to the same chat after the reset and say
 
 > Continue.
 

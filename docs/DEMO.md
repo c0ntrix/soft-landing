@@ -1,5 +1,7 @@
 # Would you send it again?
 
+*Simulated example · No installation needed*
+
 At 20% quota left, your coding agent saved its plan in Soft Landing.
 It asked for a review of the release notes and paused at 10%.
 You never saw a reply.
@@ -22,7 +24,11 @@ Next        Verify before retrying.
 <summary><strong>Open receipt.json</strong></summary>
 
 ```json
-{"number":42,"version":"v2.3","status":"queued"}
+{
+  "number": 42,
+  "version": "v2.3",
+  "status": "queued"
+}
 ```
 
 **Review #42 is already queued.** Sending the request again could

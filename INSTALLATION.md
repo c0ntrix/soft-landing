@@ -20,6 +20,27 @@ per agent**. Both plugins include the skill.
 | Codex or Claude Code without hooks | [Standalone skill](#install-the-skill) | Save and review work on request |
 | A Mac or Windows PC without Node.js | [Desktop download](#1-download-your-zip) | Bundled runtime, offline demo and optional task supervision |
 
+## Review a save offline
+
+Already out of quota? Keep the original chat. Installing Soft Landing
+now can’t recreate an earlier conversation. If a prompt was held before
+it ran, submit it again after the reset. If work had already started,
+check the result of the last action before retrying.
+
+If you have a save, use the same project folder and choose one route.
+
+- **Installed by your agent** · In a terminal in that folder, paste the
+  `status --pick` command from setup. Choose a task by number to see
+  saved notes and file changes. [Find the command](docs/CLI.md#find-the-command)
+  if you installed manually.
+- **Mac or Windows download** · [Open the menu](#2-open-the-menu),
+  choose **4** and paste the project folder path. Select a task. If you
+  see a resume prompt, press **Enter** to leave it paused.
+
+Both routes work offline. Read the notes and check any uncertain
+actions against the current files or the service involved. A save
+can be older than the last thing your agent did.
+
 ## Install the skill
 
 In your project folder, run
