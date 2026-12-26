@@ -109,6 +109,25 @@ test('another Codex home cannot read quota for or resume a saved task', t => {
   }
 });
 
+test('a different reported Codex profile blocks setup, quota and a first task before any account request', t => {
+  const { cwd } = project(t);
+  const log = join(cwd, 'requests');
+  const fixture = new URL('./fixtures/task-server.js', import.meta.url);
+  writeFileSync(join(cwd, 'app-server'), 'import(' + JSON.stringify(fixture.href) + ');\n');
+  for (const args of [['doctor', '--json'], ['limits'], ['start', '--prompt', 'Inspect the draft.']]) {
+    writeFileSync(log, '');
+    const result = spawnSync(process.execPath, [cli, ...args], {
+      cwd, windowsHide: true, timeout: 10000, encoding: 'utf8',
+      env: { CODEX_BIN: process.execPath, TEST_QUOTA_LOG: log, CODEX_HOME: join(cwd, 'A'),
+        TEST_SERVER_HOME: join(cwd, 'B'), SystemRoot: process.env.SystemRoot || '' },
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, args[0] === 'doctor' ? 2 : 1, result.stderr);
+    assert.match(result.stdout + result.stderr, /original profile.*CODEX_HOME/);
+    assert.equal(readFileSync(log, 'utf8'), 'initialize\n');
+  }
+});
+
 test('damaged saved policy data cannot silently disable future warnings or quota blocks', async t => {
   const { cwd } = project(t);
   const store = new RunStore(cwd, 'policy');

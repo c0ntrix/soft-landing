@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -901,11 +901,36 @@ test('a saved ready status cannot bypass an unconfirmed thread resume', async t 
   }
 });
 
-test('explicit provider or sandbox mismatches cannot begin a model turn', async t => {
-  for (const settings of [
-    { modelProvider: 'other' },
-    { sandbox: { type: 'workspaceWrite' } },
-    { sandbox: { type: 'dangerFullAccess' } },
+test('a denial received during initialization only applies to the matching profile', async t => {
+  for (const match of [true, false]) {
+    const { c, rpc, store } = create();
+    t.after(() => c.close());
+    store.save({ ...c.state, status: 'paused', threadId: 'thread', server: { codexHome: process.cwd() } });
+    rpc.initialize = async () => {
+      rpc.emit('notification', { method: 'account/rateLimits/updated', params: { ordinaryUsageAllowed: false } });
+      return { codexHome: match ? process.cwd() : tmpdir() };
+    };
+    await assert.rejects(c.prepare({ resume: true }), match ? /No safe start/ : /original profile/);
+    assert.equal(store.state.monitor?.ordinaryUsageBlocked, match ? true : undefined);
+    assert.equal(rpc.calls.some(x => x.method === 'thread/resume'), false);
+  }
+});
+
+test('unsafe or malformed thread settings cannot begin a model turn', async t => {
+  for (const [settings, reason] of [
+    [{ cwd: '.' }, /project folder/],
+    [{ cwd: null }, /project folder/],
+    [{ cwd: join(process.cwd(), 'missing-project') }, /project folder/],
+    [{ thread: { id: 'thread', cwd: join(process.cwd(), '..') } }, /project folder/],
+    [{ approvalPolicy: 'on-request' }, /approval policy/],
+    [{ approvalPolicy: { granular: { rules: true, sandbox_approval: true, mcp_elicitations: true } } }, /approval policy/],
+    [{ modelProvider: 'other' }, /provider/],
+    [{ thread: { id: 'thread', modelProvider: 'other' } }, /provider/],
+    [{ sandbox: { type: 'workspaceWrite' } }, /sandbox/],
+    [{ sandbox: { type: 'dangerFullAccess' } }, /sandbox/],
+    [{ sandbox: { type: 'externalSandbox' } }, /sandbox/],
+    [{ sandbox: {} }, /sandbox/],
+    [{ sandbox: 'read-only' }, /sandbox/],
   ]) {
     const { c, rpc, store } = create({ sandbox: 'read-only' });
     t.after(() => c.close());
@@ -913,10 +938,74 @@ test('explicit provider or sandbox mismatches cannot begin a model turn', async 
     const preparing = c.prepare({ goal: 'test' });
     await start.started;
     start.reply({ thread: { id: 'thread' }, ...settings });
-    await assert.rejects(preparing, /provider or sandbox/);
+    await assert.rejects(preparing, reason);
+    await assert.rejects(c.run(), /not ready/);
     assert.equal(store.state.threadId, 'thread', 'retain the confirmed ID for manual recovery');
+    assert.equal(store.state.status, 'needs-attention');
     assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false);
   }
+});
+
+test('an unconfirmed approval policy blocks resume before importing tool history', async t => {
+  const { c, rpc, store, events } = create();
+  t.after(() => c.close());
+  store.save({ ...c.state, status: 'starting', threadId: 'thread', startPending: true });
+  const reply = holdRequest(rpc, 'thread/resume');
+  const preparing = c.prepare({ resume: true });
+  await reply.started;
+  reply.reply({ approvalPolicy: 'untrusted', thread: { id: 'thread', status: { type: 'idle' }, turns: [
+    { id: 'previous', status: 'completed', items: [{ type: 'commandExecution', id: 'tool' }] },
+  ] } });
+  await assert.rejects(preparing, /approval policy/);
+  assert.deepEqual(store.state.tools, {});
+  assert.equal(store.state.startPending, true);
+  assert.equal(events.some(e => e.type === 'thread-resumed'), false);
+  assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false);
+});
+
+test('wrong project blocks start and resume until the effective directory matches the saved task', async t => {
+  const other = mkdtempSync(join(tmpdir(), 'soft-landing-other-'));
+  t.after(() => rmSync(other, { recursive: true, force: true }));
+  const alias = join(other, 'alias');
+  symlinkSync(process.cwd(), alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const { c, rpc, store } = create();
+  const start = holdRequest(rpc, 'thread/start');
+  const preparing = c.prepare({ goal: 'original goal' });
+  await start.started;
+  const checkpoint = store.state.checkpoint;
+  start.reply({ cwd: other, thread: { id: 'thread', cwd: other } });
+  await assert.rejects(preparing, /project folder/);
+  assert.equal(rpc.closed, true);
+  assert.equal(store.state.threadId, 'thread');
+  assert.deepEqual(store.state.checkpoint, checkpoint);
+
+  const resume = async (cwd, captured) => {
+    const next = new FakeRpc();
+    const resumed = new Controller({ cwd: process.cwd(), config: c.config, rpc: next, store });
+    t.after(() => resumed.close());
+    const request = holdRequest(next, 'thread/resume');
+    const ready = resumed.prepare({ resume: true });
+    assert.equal((await request.started).threadId, 'thread');
+    request.reply({ cwd, modelProvider: 'openai', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'never',
+      thread: { id: 'thread', cwd: captured, status: { type: 'idle' }, turns: [] } });
+    return { next, resumed, ready };
+  };
+
+  const failed = await resume(other, process.cwd());
+  await assert.rejects(failed.ready, /project folder/);
+  await assert.rejects(failed.resumed.run(), /not ready/);
+  assert.equal(failed.next.calls.some(x => x.method === 'turn/start'), false);
+  assert.equal(store.state.cwd, process.cwd());
+  assert.deepEqual(store.state.checkpoint, checkpoint);
+
+  // The thread's captured directory may predate a corrected session override.
+  const fixed = await resume(alias, other);
+  await fixed.ready;
+  const running = fixed.resumed.run();
+  await settle();
+  complete(fixed.next);
+  assert.equal((await running).status, 'turn-completed');
+  assert.equal(fixed.next.calls.filter(x => x.method === 'turn/start').length, 1);
 });
 
 test('switching from ChatGPT to API-key billing stops the active turn', async t => {

@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { AppServer } from './rpc.js';
 import { LimitMonitor } from './limits.js';
 import { continuationPrompt, observeTool, recoverActions, withGuidance } from './recovery.js';
-import { assertSameHome } from './profile.js';
+import { assertSameHome, mismatchedSetting } from './profile.js';
 import { RunStore, snapshot, parseCheckpoints } from './store.js';
 
 export const checkpointInstructions = `You are working in a Codex Soft Landing managed session.
@@ -129,7 +129,9 @@ export class Controller extends EventEmitter {
     const server = await this.preflight(this.rpc.initialize());
     assertSameHome(this.state.server?.codexHome, server?.codexHome);
     this.state.server = server;
-    this.profileVerified = true;
+    const updates = this.initialUpdates;
+    this.initialUpdates = null;
+    for (const update of updates) this.onNotification(update);
     const auth = await this.preflight(this.rpc.request('account/read', { refreshToken: false }));
     if (auth.account?.type !== 'chatgpt') throw new Error('ChatGPT login required. Run codex login. API-key and other billing modes are not supported.');
     if (this.state.pendingResumePrompt) this.persist();
@@ -157,6 +159,7 @@ export class Controller extends EventEmitter {
       this.state.goal = goal;
       this.store.checkpoint({ source: 'controller-initial', goal, completed: [], files: [], tests: [], open: [goal], uncertain: [], nextStep: 'Inspect workspace and begin the task.' }, this.state);
     }
+    this.initialUpdates = [];
     this.recording = true;
     await this.connect();
     if (!this.state.limits.canStart) {
@@ -165,24 +168,17 @@ export class Controller extends EventEmitter {
     }
     const options = { cwd: this.cwd, sandbox: this.config.sandbox, approvalPolicy: 'never', modelProvider: 'openai', developerInstructions: checkpointInstructions, config: { 'forced_login_method': 'chatgpt', 'features.multi_agent': false } };
     if (this.config.model) options.model = this.config.model;
+    const resumeId = resume ? this.state.threadId : null;
     let session;
-    if (resume && this.state.threadId) {
+    if (resumeId) {
       // Persist a preflight view before loading history. Never replay a timed-out start.
       this.state.resumeInspection = snapshot(this.cwd, this.state.checkpoint?.files || []);
       this.store.event('resume-inspection', this.state.resumeInspection);
       this.persist();
-      session = await this.preflight(this.rpc.request('thread/resume', { ...options, threadId: this.state.threadId }));
+      session = await this.preflight(this.rpc.request('thread/resume', { ...options, threadId: resumeId }));
       const { thread } = session;
-      if (thread?.id !== this.state.threadId) throw new Error('Codex did not resume the saved thread.');
+      if (thread?.id !== resumeId) throw new Error('Codex did not resume the saved thread.');
       if (thread.status?.type !== 'idle' || thread.turns?.some(t => t.status === 'inProgress')) throw new Error('Saved thread is still active or has an unresolved turn. Inspect it in Codex before resuming.');
-      this.previousTurns = new Set(thread.turns?.map(turn => turn.id));
-      const recovered = recoverActions(this.state, thread.turns);
-      if (recovered) {
-        this.persist();
-        this.store.event('recovered-actions', recovered);
-        this.emit('notice', 'Codex history contains actions missing from the local log. Their outcomes need verification.');
-      }
-      this.store.event('thread-resumed', { threadId: thread.id, status: thread.status, lastTurn: thread.turns?.at(-1)?.status });
     } else {
       this.state.status = 'creating-thread';
       this.store.event('thread-start-requested', { cwd: this.cwd }); this.persist();
@@ -201,13 +197,22 @@ export class Controller extends EventEmitter {
         throw error;
       } finally { this.creatingThread = false; }
     }
-    const provider = session.modelProvider ?? session.thread.modelProvider;
-    const sandbox = session.sandbox?.type;
-    if ((provider != null && provider !== options.modelProvider) ||
-        (sandbox != null && sandbox !== 'readOnly' && !(sandbox === 'workspaceWrite' && options.sandbox === 'workspace-write'))) {
-      const error = new Error('Codex did not confirm the requested OpenAI provider or sandbox. Check the saved task and Codex settings.');
+    const mismatch = mismatchedSetting(session, options);
+    if (mismatch) {
+      const error = new Error(`Codex did not confirm the requested ${mismatch}. Check the saved task and Codex settings.`);
       this.fail(error);
       throw error;
+    }
+    if (resumeId) {
+      const { thread } = session;
+      this.previousTurns = new Set(thread.turns?.map(turn => turn.id));
+      const recovered = recoverActions(this.state, thread.turns);
+      if (recovered) {
+        this.persist();
+        this.store.event('recovered-actions', recovered);
+        this.emit('notice', 'Codex history contains actions missing from the local log. Their outcomes need verification.');
+      }
+      this.store.event('thread-resumed', { threadId: thread.id, status: thread.status, lastTurn: thread.turns?.at(-1)?.status });
     }
     // A saved ID alone is not a loaded thread. Older servers have no
     // provider selector, and initialize has no separate capability bit.
@@ -317,7 +322,11 @@ export class Controller extends EventEmitter {
   }
   onNotification({ method, params: p }) {
     if (this.finished || !this.recording) return;
-    if (this.state.server?.codexHome && !this.profileVerified) return;
+    // Keep early denials, but never mix another profile's data into this run.
+    if (this.initialUpdates) {
+      if (method === 'account/rateLimits/updated' || method === 'account/updated') this.initialUpdates.push({ method, params: p });
+      return;
+    }
     if (method === 'account/updated' && p?.authMode != null && !['chatgpt', 'chatgptAuthTokens'].includes(p.authMode)) {
       throw new Error('Codex switched away from ChatGPT billing. Check your login before resuming.');
     }

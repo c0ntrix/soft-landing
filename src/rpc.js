@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { EventEmitter } from 'node:events';
 import { findCodex, version } from './environment.js';
-import { codexEnv } from './profile.js';
+import { assertSameHome, codexEnv } from './profile.js';
 
 export class AppServer extends EventEmitter {
   constructor({ executable = findCodex(), args = [], timeoutMs = 30000 } = {}) {
@@ -12,6 +12,7 @@ export class AppServer extends EventEmitter {
     this.pending = new Map();
     // No shell, API keys, daemon attachment or network listener.
     const env = codexEnv();
+    this.expectedHome = env.CODEX_HOME;
     // On POSIX a terminal Ctrl+C targets the whole foreground process group.
     // Keep the child alive to receive the controller's orderly pause request.
     this.child = spawn(executable, [...args, 'app-server', '--listen', 'stdio://'], {
@@ -81,6 +82,9 @@ export class AppServer extends EventEmitter {
   }
   async initialize() {
     const result = await this.request('initialize', { clientInfo: { name: 'codex_soft_landing', title: 'Soft Landing', version }, capabilities: {} });
+    // Older servers omit codexHome. Never query a different reported profile,
+    // even for setup or a new task without a previously saved thread.
+    if (result?.codexHome !== undefined) assertSameHome(this.expectedHome, result.codexHome);
     this.send({ method: 'initialized', params: {} });
     return result;
   }
