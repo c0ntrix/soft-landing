@@ -21,7 +21,11 @@ try {
     foreach ($file in @($landingInstaller, $landingNode, $landingPin)) {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Extract the entire Windows release ZIP into a new folder, then open INSTALL.cmd.' }
     }
-    $landingHash = (Get-FileHash -LiteralPath $landingNode -Algorithm SHA256).Hash
+    # A launcher may inherit a module path without the Get-FileHash cmdlet.
+    $landingHasher = [System.Security.Cryptography.SHA256]::Create()
+    $landingStream = [System.IO.File]::OpenRead($landingNode)
+    try { $landingHash = [BitConverter]::ToString($landingHasher.ComputeHash($landingStream)).Replace('-', '') }
+    finally { $landingStream.Dispose(); $landingHasher.Dispose() }
     $landingExpected = (Get-Content -LiteralPath $landingPin -Raw | ConvertFrom-Json).sha256
     if (-not $landingHash -or $landingHash -ne $landingExpected) { throw 'The bundled runtime is damaged. Download and extract the entire ZIP again.' }
     & $landingNode $landingInstaller $SkillRoot
