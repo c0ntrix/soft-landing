@@ -117,9 +117,6 @@ export class Controller extends EventEmitter {
   }
   applyEvaluation(result) {
     this.state.limits = { at: new Date(this.now()).toISOString(), ...result, actions: undefined };
-    if (result.canStart && this.state.status === 'waiting-for-budget') {
-      this.state.status = this.state.threadId ? 'ready' : 'created';
-    }
     const updated = new Set(result.actions.map(action => action.key));
     this.state.pendingWarnings = this.state.pendingWarnings.flatMap(w => {
       if (w.key === 'user') return [w];
@@ -318,7 +315,12 @@ export class Controller extends EventEmitter {
       this.persist();
     }
     // Thread setup or user delay can outlive the preflight data while other sessions consume quota.
-    await this.preflight(this.readLimits());
+    try { await this.preflight(this.readLimits()); }
+    catch (error) {
+      // The successful default check cannot vouch for a loaded thread.
+      this.fail(error, { notify: false });
+      throw error;
+    }
     if (this.finished) throw this.cancelled || new Error(this.state.error || 'Controller stopped');
     if (this.unsupportedRequest) throw new Error(this.unsupportedRequest);
     if (!this.state.limits.canStart) {
@@ -385,14 +387,10 @@ export class Controller extends EventEmitter {
     this.previousTurns = null;
     this.state.turnId = id;
     confirmTurn(this.state, previous);
-    if (this.finished) {
-      // Keep the failure and provisional actions. This ID lets the next
-      // resume inspect exactly the interrupted turn, even in a long thread.
-      this.persist();
-      return;
+    if (!this.finished) {
+      this.state.status = 'running';
+      this.state.needsAttention = this.unsupportedRequest ?? null;
     }
-    this.state.status = 'running';
-    this.state.needsAttention = this.unsupportedRequest ?? null;
     const early = this.earlyEvents;
     // Drop provisional observations from other turns. Keep matching actions
     // uncertain on disk until their completions reach the journal.
@@ -403,6 +401,7 @@ export class Controller extends EventEmitter {
     this.beforeStart = null;
     this.earlyEvents = null;
     this.persist();
+    if (this.finished) return;
     for (const event of early) this.onNotification(event);
     if (this.finished) return;
     this.timer = setInterval(() => this.poll().catch(e => this.fail(e)), this.config.pollSeconds * 1000);

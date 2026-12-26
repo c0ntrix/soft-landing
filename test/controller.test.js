@@ -935,6 +935,27 @@ test('a different billing account on the scoped read or an active poll stops the
   }
 });
 
+test('a successful default check cannot hide a failed provider check after a hold', async t => {
+  const { c, rpc, store } = create();
+  rpc.initialize = async () => ({ userAgent: 'fixture/0.180.0' });
+  await c.prepare({ goal: 'Verify the draft' });
+  rpc.used = 96;
+  await assert.rejects(c.run(), /before turn start/);
+  assert.equal(store.state.status, 'waiting-for-budget');
+  await c.close();
+  const next = new FakeRpc();
+  next.initialize = rpc.initialize;
+  const resumed = reopen(t, c, next);
+  await resumed.prepare({ resume: true, resumePrompt: 'Keep my edits.' });
+  next.outage = true;
+  await assert.rejects(resumed.run(), /offline/);
+  assert.equal(next.calls.at(-1).params.threadId, 'thread');
+  assert.equal(next.calls.some(({ method }) => method === 'turn/start'), false);
+  assert.equal(store.state.status, 'needs-attention');
+  assert.equal(store.state.error, 'offline');
+  assert.equal(store.state.pendingResumePrompt, 'Keep my edits.');
+});
+
 test('only loaded threads use provider-specific reads, including after resume and on poll failure', async t => {
   const { c, rpc, store } = create();
   rpc.initialize = async () => ({ userAgent: 'codex_soft_landing/0.180.0 (fixture)' });
@@ -1332,12 +1353,16 @@ test('a received turn ID survives a disconnect before the controller resumes wor
   const start = holdRequest(rpc, 'turn/start');
   const running = c.run({ resumePrompt: 'Keep my edits.' });
   await start.started;
+  itemEvent(rpc, 'item/started', { id: 'foreign', type: 'commandExecution', command: 'other action' }, 'other');
+  itemEvent(rpc, 'item/started', { id: 'ours', type: 'commandExecution', command: 'our action' }, 'confirmed');
   start.reply({ turn: { id: 'confirmed' } });
   rpc.emit('disconnect', new Error('lost connection'));
   await running;
   assert.equal(store.state.status, 'needs-attention');
   assert.equal(store.state.error, 'lost connection');
   assert.equal(store.state.turnId, 'confirmed');
+  assert.deepEqual(Object.keys(store.state.tools), ['ours']);
+  assert.equal(store.state.tools.ours.status, 'outcome-unknown');
   assert.equal(store.state.startPending, undefined);
   assert.equal(store.state.priorGuidance, 'Keep my edits.');
   assert.equal(store.state.unconfirmedResumePrompt, undefined);
