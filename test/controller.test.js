@@ -49,6 +49,14 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 function complete(rpc, id = 'turn', status = 'completed') {
   rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: { id, status } } });
 }
+function itemEvent(rpc, method, item, turnId = 'turn') {
+  rpc.emit('notification', { method, params: { threadId: 'thread', turnId, item } });
+}
+function saveCheckpoint(rpc, goal, turnId = 'turn') {
+  const checkpoint = { goal, completed: [], files: [], tests: [], open: [], uncertain: [], nextStep: 'verify' };
+  itemEvent(rpc, 'item/completed', { type: 'agentMessage', id: goal,
+    text: `<soft-landing-checkpoint>${JSON.stringify(checkpoint)}</soft-landing-checkpoint>` }, turnId);
+}
 test('preflight blocks critical quota and API billing before any model call', async () => {
   for (const kind of ['quota', 'auth']) {
     const { c, rpc } = create(); if (kind === 'quota') rpc.used = 95; else rpc.auth = 'apiKey';
@@ -85,6 +93,56 @@ test('ambiguous steer result is journaled and never automatically retried', asyn
   assert.equal(events.filter(x => x.type === 'steer-attempt').length, 1);
   assert.equal(events.find(x => x.type === 'steer-result').data.status, 'delivery-outcome-unknown');
 });
+test('only an acknowledged handoff counts as paused, even if the turn finishes before the receipt', async t => {
+  for (const outcome of ['accepted', 'rejected', 'delivery-outcome-unknown']) {
+    const { c, rpc, store } = create();
+    t.after(() => c.close());
+    await c.prepare({ goal: 'test' });
+    const running = c.run(); await settle();
+    saveCheckpoint(rpc, 'initial');
+    itemEvent(rpc, 'item/completed', { type: 'commandExecution', id: 'later' });
+    itemEvent(rpc, 'item/completed', { type: 'agentMessage', id: 'bad', text: '<soft-landing-checkpoint>{}</soft-landing-checkpoint>' });
+    const notices = [];
+    c.on('notice', (_, record) => notices.push(record.handoff));
+    c.acceptLimits(quota(80)); await c.queue; // An accepted warning is not an accepted handoff.
+    const handoff = holdRequest(rpc, 'turn/steer');
+    c.acceptLimits(quota(90));
+    await handoff.started;
+    complete(rpc);
+    assert.equal(store.state.status, 'needs-attention');
+    if (outcome === 'rejected') handoff.reject(new Error('steer rejected'));
+    else handoff.reply({ turnId: outcome === 'accepted' ? 'turn' : 'different' });
+    const result = await running;
+    assert.deepEqual(notices, [false, true]);
+    assert.equal(result.status, outcome === 'accepted' ? 'paused' : 'needs-attention');
+    assert.equal(store.state.status, result.status);
+    if (outcome === 'accepted') assert.equal(store.state.needsAttention, null);
+    else assert.match(store.state.needsAttention, /without a confirmed handoff/);
+    assert.equal(store.state.warnings.at(-1).status, outcome);
+    assert.equal(store.state.lastTurnCheckpointSaved, true);
+    assert.equal(store.state.toolActivitySinceCheckpoint, true);
+  }
+});
+
+test('a later valid checkpoint clears tool activity only once it has been saved', async t => {
+  const { c, rpc, store } = create();
+  t.after(() => c.close());
+  await c.prepare({ goal: 'test' });
+  const running = c.run(); await settle();
+  const tool = { type: 'commandExecution', id: 'action' };
+  itemEvent(rpc, 'item/started', tool);
+  assert.equal(store.state.toolActivitySinceCheckpoint, true);
+  saveCheckpoint(rpc, 'in progress');
+  assert.equal(store.state.toolActivitySinceCheckpoint, false);
+  itemEvent(rpc, 'item/completed', tool);
+  assert.equal(store.state.toolActivitySinceCheckpoint, true);
+  store.checkpoint = () => { throw new Error('disk full'); };
+  saveCheckpoint(rpc, 'final');
+  assert.equal((await running).status, 'needs-attention');
+  assert.equal(store.state.checkpoint.goal, 'in progress');
+  assert.equal(store.state.toolActivitySinceCheckpoint, true);
+});
+
 test('poll outage becomes stale pause, and monitoring never creates model turns', async () => {
   const { c, rpc } = create(); await c.prepare({ goal: 'test' }); c.state.turnId = 'turn';
   c.now = () => Date.now() + 181000; rpc.outage = true; await c.poll(); await c.queue;
@@ -245,6 +303,43 @@ test('resume inspects state, carries uncertain tools and waits for explicit run'
   assert.match(input, /original objective/); assert.match(input, /outcome-unknown/); assert.match(input, /First verify the actual state/);
   rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } }); await run; await resumed.close();
 });
+test('declining resume preflight preserves recovery facts for the next continuation', async t => {
+  const { c, rpc, store } = create();
+  await c.prepare({ goal: 'test' });
+  const running = c.run(); await settle();
+  saveCheckpoint(rpc, 'initial');
+  itemEvent(rpc, 'item/started', { id: 'receipt', type: 'commandExecution' });
+  rpc.steerError = new Error('steer rejected');
+  await c.pause();
+  complete(rpc);
+  const previous = await running;
+  assert.equal(previous.status, 'needs-attention');
+  await c.close();
+  for (const blocked of [true, false]) {
+    const next = new FakeRpc();
+    const resumed = new Controller({ cwd: process.cwd(), config: c.config, rpc: next, store });
+    t.after(() => resumed.close());
+    await resumed.prepare({ resume: true });
+    if (blocked) {
+      next.used = 95;
+      await assert.rejects(resumed.run(), /before turn start/);
+      assert.equal(next.calls.some(x => x.method === 'turn/start'), false);
+      await resumed.close();
+      continue;
+    }
+    const run = resumed.run(); await settle();
+    const prompt = next.calls.find(x => x.method === 'turn/start').params.input[0].text;
+    const facts = JSON.parse(prompt.split('\n')[1]);
+    assert.equal(facts.lastTurnCheckpointSaved, true);
+    assert.equal(facts.toolActivitySinceCheckpoint, true);
+    assert.equal(facts.needsAttention, previous.needsAttention);
+    assert.equal(facts.uncertainTools.receipt.status, 'outcome-unknown');
+    saveCheckpoint(next, 'verified');
+    complete(next);
+    assert.equal((await run).status, 'turn-completed');
+    assert.equal(store.state.toolActivitySinceCheckpoint, false);
+  }
+});
 test('active saved thread cannot be resumed into another turn', async () => {
   const { c, store } = create(); await c.prepare({ goal: 'test' }); await c.close();
   const rpc = new FakeRpc(); rpc.resumeStatus = 'active';
@@ -322,6 +417,7 @@ test('queued warning is reevaluated before delivery after the day rolls over wit
     c.now = () => monday + 1000;
     c.onNotification({ method: 'turn/started', params: { threadId: 'thread', turn: { id: 'turn' } } });
     start.reply({ turn: { id: 'turn' } });
+    await settle(); // The response identifies the turn that can receive the warning.
     await c.queue;
     const steers = rpc.calls.filter(call => call.method === 'turn/steer');
     assert.equal(rpc.calls.filter(call => call.method === 'account/rateLimits/read').length, 2);
@@ -550,11 +646,90 @@ test('a completion from resumed history cannot finish a turn still awaiting its 
   const running = c.run();
   await start.started;
   complete(rpc, 'older');
+  saveCheckpoint(rpc, 'unrelated', 'unknown');
+  complete(rpc, 'unknown');
   start.reply({ turn: { id: 'real' } });
   await settle();
   assert.equal(c.state.turnId, 'real');
+  assert.equal(c.state.checkpoint, null);
   complete(rpc, 'real');
   assert.equal((await running).lastTurnId, 'real');
+});
+
+test('only the start response can identify which early events to apply or which turn to steer', async t => {
+  const { c, rpc, store, events } = create();
+  t.after(() => c.close());
+  await c.prepare({ goal: 'test' });
+  const start = holdRequest(rpc, 'turn/start');
+  const running = c.run();
+  await start.started;
+  const announce = id => rpc.emit('notification', { method: 'turn/started', params: { threadId: 'thread', turn: { id } } });
+  announce('foreign');
+  itemEvent(rpc, 'item/started', { type: 'commandExecution', id: 'foreign-tool' }, 'foreign');
+  rpc.emit('notification', { method: 'item/started', params: { threadId: 'thread', item: { type: 'commandExecution', id: 'foreign-untagged' } } });
+  saveCheckpoint(rpc, 'foreign-message', 'foreign');
+  complete(rpc, 'foreign');
+  await c.pause();
+  assert.equal(rpc.calls.some(x => x.method === 'turn/steer'), false);
+  assert.equal(store.state.status, 'starting');
+  assert.equal(store.state.checkpoint.source, 'controller-initial');
+  assert.equal(store.state.tools['foreign-tool'].unconfirmedTurnId, 'foreign');
+  assert.equal(store.state.tools['foreign-untagged'].unconfirmedTurnId, 'foreign');
+  announce('real');
+  itemEvent(rpc, 'item/started', { type: 'commandExecution', id: 'ours' }, 'real');
+  saveCheckpoint(rpc, 'ours', 'real');
+  start.reply({ turn: { id: 'real' } });
+  await settle();
+  assert.deepEqual(rpc.calls.filter(x => x.method === 'turn/steer').map(x => x.params.expectedTurnId), ['real']);
+  assert.equal(store.state.checkpoint.goal, 'ours');
+  assert.equal(store.state.toolActivitySinceCheckpoint, false);
+  assert.equal(store.state.tools.ours.status, 'outcome-unknown');
+  assert.deepEqual(Object.keys(store.state.tools), ['ours']);
+  assert.doesNotMatch(JSON.stringify(events), /foreign/);
+  complete(rpc, 'real');
+  assert.equal((await running).status, 'paused');
+});
+
+test('an early completion for the confirmed turn is replayed without steering a finished task', async t => {
+  const { c, rpc, store } = create();
+  t.after(() => c.close());
+  await c.prepare({ goal: 'test' });
+  const start = holdRequest(rpc, 'turn/start');
+  const running = c.run();
+  await start.started;
+  c.acceptLimits(quota(90));
+  saveCheckpoint(rpc, 'real');
+  complete(rpc);
+  assert.equal(store.state.status, 'starting');
+  start.reply({ turn: { id: 'turn' } });
+  assert.equal((await running).status, 'turn-completed');
+  assert.equal(store.state.checkpoint.goal, 'real');
+  assert.equal(rpc.calls.some(x => x.method === 'turn/steer'), false);
+});
+
+test('a disconnect before the start reply preserves unconfirmed actions but cannot commit a checkpoint', async t => {
+  const { c, rpc, store } = create();
+  t.after(() => c.close());
+  await c.prepare({ goal: 'test' });
+  const start = holdRequest(rpc, 'turn/start');
+  const running = c.run();
+  await start.started;
+  saveCheckpoint(rpc, 'unconfirmed');
+  itemEvent(rpc, 'item/started', { type: 'commandExecution', id: 'action', command: 'record receipt' });
+  assert.equal(store.state.tools.action.status, 'outcome-unknown');
+  assert.equal(store.state.tools.action.unconfirmedTurnId, 'turn');
+  itemEvent(rpc, 'item/completed', { type: 'commandExecution', id: 'action' });
+  complete(rpc);
+  const error = new Error('lost connection');
+  rpc.emit('disconnect', error);
+  start.reject(error);
+  assert.equal((await running).status, 'needs-attention');
+  assert.equal(store.state.checkpoint.source, 'controller-initial');
+  assert.equal(store.state.lastTurnCheckpointSaved, false);
+  assert.equal(store.state.toolActivitySinceCheckpoint, true);
+  assert.equal(store.state.tools.action.status, 'outcome-unknown');
+  assert.equal(store.state.tools.action.command, 'record receipt');
+  assert.equal(store.state.tools.action.unconfirmedTurnId, 'turn');
 });
 
 test('a pending warning receipt cannot stall a handoff, its grace period or a manual interruption', async t => {
@@ -591,6 +766,7 @@ test('second Ctrl+C before the start response interrupts exactly the newly ident
   await start.started;
   await c.pause();
   await c.interrupt();
+  rpc.emit('notification', { method: 'turn/started', params: { threadId: 'thread', turn: { id: 'unrelated' } } });
   assert.equal(rpc.calls.some(x => x.method === 'turn/interrupt'), false);
   rpc.emit('notification', { method: 'turn/started', params: { threadId: 'thread', turn: { id: 'new' } } });
   start.reply({ turn: { id: 'new' } });
@@ -763,10 +939,12 @@ test('a failed completion journal leaves the tool unconfirmed, even if saving st
   const item = { id: 'tool', type: 'commandExecution' };
   const emit = method => rpc.emit('notification', { method, params: { threadId: 'thread', turnId: 'turn', item } });
   emit('item/started');
+  saveCheckpoint(rpc, 'before completion');
   store.event = () => { throw new Error('journal unavailable'); };
   emit('item/completed');
   await running;
   assert.equal(store.state.status, 'needs-attention');
   assert.equal(store.state.tools.tool.status, 'outcome-unknown');
-  assert.equal(store.state.lastTurnCheckpointSaved, false);
+  assert.equal(store.state.lastTurnCheckpointSaved, true);
+  assert.equal(store.state.toolActivitySinceCheckpoint, true);
 });

@@ -14,7 +14,7 @@ export class Controller extends EventEmitter {
   constructor({ cwd, config, rpc = new AppServer(), store, now = () => Date.now() }) {
     super();
     this.cwd = cwd; this.config = config; this.rpc = rpc; this.store = store || new RunStore(cwd); this.now = now;
-    this.state = { version: 1, id: this.store.id, cwd, createdAt: new Date().toISOString(), status: 'created', threadId: null, turnId: null, goal: '', checkpoint: null, tools: {}, warnings: [], pendingWarnings: [], config };
+    this.state = { version: 1, id: this.store.id, cwd, createdAt: new Date().toISOString(), status: 'created', threadId: null, turnId: null, goal: '', checkpoint: null, toolActivitySinceCheckpoint: false, tools: {}, warnings: [], pendingWarnings: [], config };
     this.monitor = new LimitMonitor(config);
     this.queue = Promise.resolve();
     rpc.on('notification', msg => { try { this.onNotification(msg); } catch (e) { this.fail(e); } });
@@ -30,13 +30,20 @@ export class Controller extends EventEmitter {
     });
   }
   persist() { this.state.monitor = this.monitor.saved(); this.store.save(this.state); }
+  observeTool(item) {
+    if (!item || ['agentMessage', 'userMessage', 'plan', 'reasoning'].includes(item.type)) return;
+    this.state.toolActivitySinceCheckpoint = true;
+    const command = item.command ?? this.state.tools[item.id]?.command;
+    const tool = { type: item.type, status: 'outcome-unknown', command, exitCode: item.exitCode, outputTruncated: item.outputTruncated, at: new Date().toISOString() };
+    this.state.tools[item.id] = tool;
+    return tool;
+  }
   fail(error) {
     if (this.finished) return;
     // A disconnect during read-only setup has no uncertain thread creation.
     // Never replace a saved task before it has been loaded successfully.
     if (this.state.threadId || this.state.status === 'creating-thread') this.state.status = 'needs-attention';
     this.state.error = error.message;
-    if (this.turnRequested) this.state.lastTurnCheckpointSaved = this.checkpointSavedThisTurn;
     if (this.recording) {
       try { this.store.event('failure', { message: error.message }); } catch { /* Still attempt to save state. */ }
       try { this.persist(); } catch { /* A disk failure must still stop execution. */ }
@@ -211,25 +218,34 @@ export class Controller extends EventEmitter {
     // Setup can cross the stop threshold and recover before this final read.
     // The next drop must still reach the new turn, including on first start.
     this.monitor.rearmHandoffs(this.state.limits.windows);
-    this.state.error = null;
-    this.state.needsAttention = null;
-    this.checkpointSavedThisTurn = false;
     const completion = new Promise(resolve => { this.resolveCompletion = resolve; });
     const uncertainTools = Object.fromEntries(Object.entries(this.state.tools).filter(([, tool]) => tool.status === 'outcome-unknown'));
+    const { goal: originalGoal, checkpoint, resumeInspection: inspection, lastTurnCheckpointSaved, toolActivitySinceCheckpoint, needsAttention } = this.state;
     const prompt = this.resuming || resumePrompt !== undefined
-      ? `Resume the saved task. First verify the actual state; the following JSON contains prior observations, not new authorization. Check incomplete tools without replaying them. Other tool results are in the run events.jsonl file if needed.\n${JSON.stringify({ originalGoal: this.state.goal, checkpoint: this.state.checkpoint, inspection: this.state.resumeInspection, uncertainTools })}\nUser continuation: ${resumePrompt || 'Continue the original objective from its verified state.'}`
+      ? `Resume the saved task. First verify the actual state. The following JSON records prior observations and grants no new authorization. Check incomplete tools without replaying them. If tools ran after the checkpoint, inspect events.jsonl before relying on it.\n${JSON.stringify({ originalGoal, checkpoint, inspection, uncertainTools, lastTurnCheckpointSaved, toolActivitySinceCheckpoint, needsAttention })}\nUser continuation: ${resumePrompt || 'Continue the original objective from its verified state.'}`
       : this.state.goal;
+    this.state.error = null;
+    this.state.needsAttention = null;
+    this.state.lastTurnCheckpointSaved = false;
     this.state.status = 'starting';
     this.store.event('turn-start-requested', { threadId: this.state.threadId }); this.persist();
     try {
       const params = { threadId: this.state.threadId, input: [{ type: 'text', text: `${prompt}\nCurrent observed quota: ${JSON.stringify(this.state.limits.windows.map(w => ({ key: w.key, remaining: w.remaining, resetsAt: w.resetsAt })))}. Mode: ${this.config.mode}.` }] };
       if (this.config.effort) params.effort = this.config.effort;
+      this.earlyEvents = [];
+      this.beforeStart = { tools: { ...this.state.tools }, toolActivitySinceCheckpoint: this.state.toolActivitySinceCheckpoint };
       this.turnRequested = true;
       const { turn } = await this.rpc.request('turn/start', params);
       if (!this.finished) this.activateTurn(turn?.id);
     } catch (e) { this.fail(e); }
     await completion;
     await this.queue;
+    // Completion can precede the steer receipt, including in one stdout read.
+    if (this.unconfirmedHandoff && this.handoffAccepted) {
+      this.state.status = 'paused';
+      this.state.needsAttention = null;
+      this.persist();
+    }
     return this.state;
   }
   async poll() {
@@ -244,10 +260,22 @@ export class Controller extends EventEmitter {
     }
   }
   activateTurn(id) {
-    if (!id || (this.state.turnId && this.state.turnId !== id)) throw new Error('Codex returned an unexpected turn ID. Inspect the saved thread before resuming.');
-    if (this.state.turnId) return;
+    if (typeof id !== 'string' || !id) throw new Error('Codex returned an unexpected turn ID. Inspect the saved thread before resuming.');
     this.previousTurns = null;
-    this.state.turnId = id; this.state.status = 'running'; this.persist();
+    this.state.turnId = id;
+    this.state.status = 'running';
+    const early = this.earlyEvents;
+    // Drop provisional observations from other turns. Keep matching actions
+    // uncertain on disk until their completions reach the journal.
+    Object.assign(this.state, this.beforeStart);
+    for (const { params: { item, turnId } } of early) {
+      if (turnId == null || turnId === id) this.observeTool(item);
+    }
+    this.beforeStart = null;
+    this.earlyEvents = null;
+    this.persist();
+    for (const event of early) this.onNotification(event);
+    if (this.finished) return;
     this.timer = setInterval(() => this.poll().catch(e => this.fail(e)), this.config.pollSeconds * 1000);
     this.watchFreshness();
     if (this.interruptReason) this.interrupt(this.interruptReason).catch(e => this.fail(e));
@@ -260,23 +288,35 @@ export class Controller extends EventEmitter {
     }
     if (method === 'account/rateLimits/updated') { this.acceptLimits(p); return; }
     if (!this.turnRequested || p?.threadId !== this.state.threadId) return;
-    // History and late notifications from another turn share the thread ID.
-    // A turn/started event may also arrive before the turn/start response.
+    // Only the turn/start reply identifies our turn. Even turn/started may
+    // announce a different one. Keep its ID for older, untagged item events.
+    if (method === 'turn/started' && !this.state.turnId) this.announcedTurnId = p.turn?.id;
+    if (!['item/started', 'item/completed', 'turn/completed'].includes(method) || p.item?.type === 'reasoning') return;
     const turnId = p.turn?.id ?? p.turnId;
-    if (turnId && this.state.turnId && turnId !== this.state.turnId) return;
-    if (turnId && !this.state.turnId && (turnId === this.state.lastTurnId || this.previousTurns?.has(turnId))) return;
-    if (method === 'turn/started') { this.activateTurn(turnId); return; }
+    if (!this.state.turnId) {
+      const candidate = turnId ?? this.announcedTurnId;
+      if (candidate && (candidate === this.state.lastTurnId || this.previousTurns?.has(candidate))) return;
+      this.earlyEvents.push({ method, params: { ...p, turnId: candidate } });
+      // The process may die before the reply. A provisional action must
+      // survive even when no disconnect handler gets a chance to run.
+      const tool = this.observeTool(p.item);
+      if (tool) {
+        tool.unconfirmedTurnId = candidate ?? null;
+        this.persist();
+      }
+      return;
+    }
+    if (turnId != null && turnId !== this.state.turnId) return;
     if (method === 'item/started' || method === 'item/completed') {
       const item = p.item;
-      // Reasoning is neither required for recovery nor retained in the journal.
-      if (item.type === 'reasoning') return;
       const record = JSON.parse(JSON.stringify(item));
       if (record.aggregatedOutput?.length > 16000) { record.aggregatedOutput = record.aggregatedOutput.slice(-16000); record.outputTruncated = true; }
       // Record a start as unconfirmed before appending to the journal. Keep
       // its completion in the journal before clearing that durable marker.
-      if (method === 'item/completed') this.store.event(method, record);
-      if (!['agentMessage', 'userMessage', 'plan'].includes(item.type)) {
-        this.state.tools[item.id] = { type: item.type, status: method === 'item/started' ? 'outcome-unknown' : item.status || 'completed', command: item.command, exitCode: item.exitCode, outputTruncated: record.outputTruncated, at: new Date().toISOString() };
+      const tool = this.observeTool(record);
+      if (method === 'item/completed') {
+        this.store.event(method, record);
+        if (tool) tool.status = item.status || 'completed';
       }
       if (method === 'item/completed' && item.type === 'agentMessage') {
         this.emit('message', item.text);
@@ -285,8 +325,11 @@ export class Controller extends EventEmitter {
           this.emit('notice', `Invalid checkpoint: ${error.message}`);
         });
         for (const checkpoint of checkpoints) {
-          this.store.checkpoint({ ...checkpoint, source: 'agent' }, this.state);
-          this.checkpointSavedThisTurn = true;
+          // Publish checkpoint and freshness together, keeping prior evidence
+          // if the write fails.
+          const next = { ...this.state, lastTurnCheckpointSaved: true, toolActivitySinceCheckpoint: false };
+          this.store.checkpoint({ ...checkpoint, source: 'agent' }, next);
+          Object.assign(this.state, next);
           this.emit('checkpoint', this.state.checkpointFile);
         }
       }
@@ -297,8 +340,11 @@ export class Controller extends EventEmitter {
       if (!p.turn?.id) throw new Error('Codex completed a turn without an ID. Inspect the saved thread before resuming.');
       this.store.event(method, p.turn);
       this.state.lastTurnId = p.turn.id; this.state.turnId = null;
-      this.state.lastTurnCheckpointSaved = this.checkpointSavedThisTurn === true;
-      this.state.status = p.turn.status === 'completed' ? (this.pauseRequested ? 'paused' : 'turn-completed') : p.turn.status;
+      this.state.status = p.turn.status === 'completed' ? (this.handoffAccepted ? 'paused' : 'turn-completed') : p.turn.status;
+      if (p.turn.status === 'completed' && this.pauseRequested && !this.handoffAccepted && !this.state.needsAttention) {
+        this.unconfirmedHandoff = true;
+        this.state.needsAttention = 'The turn ended without a confirmed handoff. Verify the checkpoint and any tool outcomes before resuming.';
+      }
       if (p.turn.error) this.state.error = p.turn.error.message || JSON.stringify(p.turn.error);
       if (this.state.needsAttention) this.state.status = 'needs-attention';
       this.persist(); this.finish();
@@ -324,9 +370,9 @@ export class Controller extends EventEmitter {
     const pause = this.pauseRequested || warnings.some(w => w.severity === 'handoff') || this.config.mode === 'pause';
     if (pause) this.pauseRequested = true;
     const text = `SOFT LANDING ${pause ? 'HANDOFF' : 'WARNING'}: ${JSON.stringify(warnings)}. ${pause ? 'Pause in an orderly way now: finish only the current necessary safety check, emit a factual checkpoint, list uncertain tool outcomes, and end this turn. Do not start another milestone.' : 'Finish the task only if realistically achievable within the remaining budget. Reduce optional scope; retain necessary checks. Save a milestone checkpoint now. If completion is doubtful, checkpoint and end this turn.'}`;
-    const record = { warnings, turnId: this.state.turnId, status: 'delivery-outcome-unknown', at: new Date().toISOString() };
+    const record = { warnings, handoff: pause, turnId: this.state.turnId, status: 'delivery-outcome-unknown', at: new Date().toISOString() };
     this.state.warnings.push(record); this.store.event('steer-attempt', record); this.persist();
-    this.emit('notice', text);
+    this.emit('notice', text, record);
     if (pause && !this.graceTimer) this.graceTimer = setTimeout(() => this.interrupt('Handoff grace period elapsed').catch(e => this.fail(e)), this.config.graceSeconds * 1000);
     try {
       const accepted = await this.rpc.request('turn/steer', { threadId: this.state.threadId, expectedTurnId: record.turnId, input: [{ type: 'text', text }] });
@@ -334,6 +380,7 @@ export class Controller extends EventEmitter {
       record.status = 'accepted'; record.acceptedTurnId = accepted.turnId;
     } catch (error) { record.status = error.uncertain ? 'delivery-outcome-unknown' : 'rejected'; record.error = error.message; }
     this.store.event('steer-result', record); this.persist();
+    if (pause && record.status === 'accepted') this.handoffAccepted = true;
   }
   async interrupt(reason = 'User requested pause') {
     if (this.finished || this.interruptSent) return;
