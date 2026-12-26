@@ -3,7 +3,6 @@ import { lstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { hash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawn } from 'node:child_process';
 import { ask, confirm, discardInputWhile, unsafeInput } from './menu-input.js';
 import { isClaudeSessionId, launchClaude } from './claude.js';
 import { mcpConfig } from './mcp-config.js';
@@ -11,7 +10,7 @@ import { main, PreviewChanged, printSharePreview } from './cli.js';
 import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
 import { listRuns, taskHeading } from './runs.js';
 import { highlight, localTime, plain, quotaPreview, shortGoal, statusLabel, taskPreview } from './terminal.js';
-import { findCodex, version } from './environment.js';
+import { findCodex, spawnAgent, version } from './environment.js';
 import { projectFolder } from './inputs.js';
 import { codexEnv, sameWorkspace } from './profile.js';
 import { RunStore, inspectCheckpointFiles } from './store.js';
@@ -290,7 +289,7 @@ while (true) {
     } else if (choice === '5') {
       const code = await new Promise((resolve, reject) => {
         const env = codexEnv();
-        const child = spawn(findCodex(), ['login'], { stdio: 'inherit', windowsHide: true, env });
+        const child = spawnAgent(findCodex(), ['login'], { stdio: 'inherit', windowsHide: true, env });
         child.on('error', reject); child.on('exit', resolve);
       });
       if (code !== 0) throw new Error('Sign-in did not complete. Please try again.');

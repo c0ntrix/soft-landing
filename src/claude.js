@@ -1,11 +1,10 @@
-import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findClaude } from './environment.js';
+import { findClaude, spawnAgent } from './environment.js';
 import { mcpConfig } from './mcp-config.js';
 
 const hookScript = fileURLToPath(new URL('./claude-hooks.js', import.meta.url));
@@ -57,10 +56,7 @@ export async function launchClaude(cwd, { warningRemaining, handoffRemaining }, 
     process.on('SIGINT', interrupt);
     process.on('SIGTERM', terminate);
     process.on('SIGHUP', terminate);
-    // Finder may omit Node from PATH. Let env-node launchers fall back to
-    // this runtime while preserving Claude's usual tool search order.
-    const PATH = [process.env.PATH, dirname(process.execPath)].filter(Boolean).join(delimiter);
-    child = spawn(executable, args, { cwd, stdio: 'inherit', env: { ...process.env, PATH } });
+    child = spawnAgent(executable, args, { cwd, stdio: 'inherit', preferPathNode: true });
     const [code, signal] = await once(child, 'close');
     process.exitCode = code ?? 1;
     if (menu && code !== 0) throw new Error('Claude Code exited with ' + (signal || 'code ' + code) + '.');

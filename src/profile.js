@@ -1,6 +1,6 @@
 import { hash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { delimiter, dirname, isAbsolute } from 'node:path';
+import { isAbsolute } from 'node:path';
 
 function sameDirectory(expected, actual, { mustExist = false } = {}) {
   if (![expected, actual].every(path => typeof path === 'string' && isAbsolute(path))) return false;
@@ -81,7 +81,5 @@ export function codexEnv(env = process.env) {
     }
   }
   if (home) child.CODEX_HOME = home;
-  // Codex CLI scripts with an env-node shebang can use the bundled runtime.
-  if (process.platform !== 'win32') child.PATH = [dirname(process.execPath), child.PATH].filter(Boolean).join(delimiter);
   return child;
 }

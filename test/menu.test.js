@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -759,6 +759,37 @@ test('menu sharing previews only the outgoing checkpoint before offering pinned 
     assert.deepEqual(store.load(), before);
     assert.deepEqual(readdirSync(cwd), ['.soft-landing']);
   }
+});
+
+test('a colon in the runtime path keeps Codex and Claude wrappers usable without changing PATH', { skip: process.platform === 'win32' }, async t => {
+  const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing launch ')));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const bin = join(cwd, 'portable:runtime');
+  mkdirSync(bin);
+  symlinkSync(process.execPath, join(bin, 'node'));
+  const guard = join(cwd, 'terminal.cjs');
+  writeFileSync(guard, `
+    process.execPath = ${JSON.stringify(join(bin, 'node'))};
+    process.stdin.isTTY = process.stdout.isTTY = true;
+  `);
+  const wrapper = join(cwd, 'agent.cjs');
+  const fixture = new URL('./fixtures/task-server.js', import.meta.url);
+  writeFileSync(wrapper, `#!/usr/bin/env node
+    const action = process.argv[2];
+    require('node:fs').appendFileSync('calls', JSON.stringify([action, process.env.PATH]) + '\\n');
+    if (action === 'app-server') import(${JSON.stringify(fixture.href)});
+  `, { mode: 0o700 });
+  const { stderr } = await driveMenu({
+    cwd, guard, env: { HOME: cwd, TMPDIR: cwd, CODEX_BIN: wrapper, CLAUDE_BIN: wrapper, PATH: cwd },
+    steps: [
+      ['Choose: ', '5'],
+      ['Choose: ', '8'], ['Project folder', cwd], ['Claude session ID', ''],
+      ['Warn/pause', ''], ['Open Claude Code? (y/N): ', 'yes'],
+    ],
+  });
+  assert.equal(stderr, '');
+  const calls = readFileSync(join(cwd, 'calls'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(calls, [['login', cwd], ['app-server', cwd], ['--session-id', cwd]]);
 });
 
 test('Desktop reports a failed Claude exit and returns to the menu', { skip: process.platform === 'win32' }, async t => {

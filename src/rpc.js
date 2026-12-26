@@ -1,7 +1,6 @@
-import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { EventEmitter } from 'node:events';
-import { findCodex, version } from './environment.js';
+import { findCodex, spawnAgent, version } from './environment.js';
 import { assertSameHome, codexEnv } from './profile.js';
 
 export class AppServer extends EventEmitter {
@@ -15,7 +14,7 @@ export class AppServer extends EventEmitter {
     this.expectedHome = env.CODEX_HOME;
     // On POSIX a terminal Ctrl+C targets the whole foreground process group.
     // Keep the child alive to receive the controller's orderly pause request.
-    this.child = spawn(executable, [...args, 'app-server', '--listen', 'stdio://'], {
+    this.child = spawnAgent(executable, [...args, 'app-server', '--listen', 'stdio://'], {
       windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'], env,
     });
     this.lines = createInterface({ input: this.child.stdout });

@@ -1,5 +1,6 @@
-import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { delimiter, join, isAbsolute } from 'node:path';
+import { spawn } from 'node:child_process';
+import { accessSync, closeSync, constants, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
+import { delimiter, dirname, join, isAbsolute } from 'node:path';
 
 export const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -11,6 +12,40 @@ function isExecutable(path, platform) {
   } catch {
     return false;
   }
+}
+
+function usesEnvNode(executable) {
+  if (!isExecutable(executable, process.platform)) return false;
+  const line = '#!/usr/bin/env node\n';
+  const header = Buffer.alloc(line.length);
+  let fd;
+  try {
+    fd = openSync(executable, 'r');
+    readSync(fd, header);
+    return header.toString() === line;
+  } catch {
+    return false; // An execute-only binary can still run normally.
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+// Finder may omit Node. Codex prefers the bundled runtime, while Claude
+// uses it only as a fallback to preserve the user's tool search order.
+export function spawnAgent(executable, args, { preferPathNode = false, ...options }) {
+  if (process.platform === 'win32') return spawn(executable, args, options);
+  const bin = dirname(process.execPath);
+  const env = options.env ?? process.env;
+  if (!bin.includes(delimiter)) {
+    const folders = preferPathNode ? [env.PATH, bin] : [bin, env.PATH];
+    options.env = { ...env, PATH: folders.filter(Boolean).join(delimiter) };
+  } else if (usesEnvNode(executable)) {
+    // A colon cannot be escaped in PATH. Invoke this wrapper directly.
+    const hasNode = preferPathNode && env.PATH?.split(delimiter).some(dir =>
+      isExecutable(join(dir, 'node'), process.platform));
+    if (!hasNode) return spawn(process.execPath, [executable, ...args], options);
+  }
+  return spawn(executable, args, options);
 }
 
 export function findClaude(env = process.env) {
