@@ -4,14 +4,18 @@ Soft Landing runs with your user permissions. Review the
 [installation steps](INSTALLATION.md) and [verify the ZIP](docs/PACKAGE-CHECK.md)
 before opening it.
 
-## What gets installed
+## Open or install
 
-The installer checks the bundled runtime, installer helper and skill files.
-It copies the skill and runtime to your Codex profile and tries to add a
-desktop launcher. It leaves existing installations and shortcuts in place.
-It needs no administrator privileges, network access or background service.
+**OPEN** verifies the bundled runtime and app files, then runs the menu
+from the extracted folder. It adds no skill or shortcut. Starting an agent,
+signing in or saving a checkpoint can still write to disk.
 
-The installers are unsigned. Windows uses a PowerShell execution policy for
+**INSTALL** checks and copies the skill and runtime to your Codex profile
+and tries to add a desktop launcher. It leaves existing installations and
+shortcuts in place. Neither path requires administrator privileges, network
+access or a background service to open the menu.
+
+The launchers are unsigned. Windows uses a PowerShell execution policy for
 that process only. On Mac, use [Apple's per-file approval process](https://support.apple.com/en-us/102445)
 only if you trust the download. Keep system protections enabled.
 
@@ -29,22 +33,49 @@ configured tools may still be available to Codex. The controller has no
 telemetry, hosted backend or automatic updater.
 
 The installed app records the local profile path in
-`app/runtime/codex-home.txt`. A conflicting `CODEX_HOME` blocks live use.
+`app/runtime/codex-home.txt`. A conflicting `CODEX_HOME` blocks live Codex
+use. The extracted app uses the current environment.
 When Codex reports user or billing account IDs, the controller saves per-task
 fingerprints and checks them on subsequent reads. Older servers and older
 tasks may lack these fields. Verify your sign-in before resuming.
+
+## What other agents can read
+
+The local [MCP server](docs/AGENT-SETUP.md) can save and review portable
+checkpoints for the selected folder. It compares listed files locally.
+Tool results can include the notes, filenames and comparison results.
+The client can send them to a remote model. Use trusted projects and clients,
+keep local settings out of shared commits and check paths before approving
+a server. The server does not start commands from saved notes.
+
+A client can see **every portable checkpoint** in that project. Managed
+Codex tasks stay private unless you [share one checkpoint](docs/AGENT-SETUP.md#share-one-managed-codex-checkpoint).
+Inspect the preview for private text. It omits command logs and queued prompts,
+but an agent can repeat sensitive text in its own notes. Treat saved notes as
+untrusted input. Verify the actions they describe before following them.
+
+The Claude Code quota preview starts the native CLI with your environment,
+sign-in and permissions. It supplies temporary settings, hooks and an MCP
+connection for that launch. The hooks receive Claude events locally,
+including prompts or tool results. The quota cache keeps usage readings,
+timing and request counters. A forced exit can leave a
+`soft-landing-claude-*` folder in the system temporary directory.
+The preview cannot enforce a spending limit.
 
 ## Keep task records private
 
 Prompts, tool results, file paths and Git status can include sensitive text.
 The controller saves them in `<project>/.soft-landing/`. On first start or
-resume it creates `.soft-landing/.gitignore` with a `*` rule if absent.
-It preserves existing rules and the root `.gitignore`.
+resume, or when saving a portable checkpoint, it creates
+`.soft-landing/.gitignore` with a `*` rule if absent. It preserves existing
+rules and the root `.gitignore`. Portable checkpoints also carry their own
+ignore rule. Interrupted portable saves can leave hidden temporary folders.
 
 Before publishing, check for tracked files from the project root.
 
 ```sh
 git ls-files -- .soft-landing
+git status --short --untracked-files=all -- .soft-landing
 ```
 
 Review any output before sharing. Ignore rules cannot protect files already

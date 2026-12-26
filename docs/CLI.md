@@ -85,6 +85,7 @@ to `resume`. Review the guidance in the summary or menu.
 | Earlier | A turn containing these instructions started. Check the actual outcome. |
 
 Menu option **4** offers the same offline review, most recent activity first.
+Press `s` for a [sharing preview](AGENT-SETUP.md#share-one-managed-codex-checkpoint).
 Use `n` and `p` to change pages. After selecting a task, `q` checks live
 quota, `y` resumes and Enter goes back. If a checked file changes while
 the preview is open, the menu shows the updated list and asks again.

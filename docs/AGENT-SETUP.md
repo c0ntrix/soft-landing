@@ -29,8 +29,10 @@ have happened.
 
 After the reset, use **8** with the original session ID and project,
 or repeat the command with `--resume UUID`. Claude must have kept the
-conversation. Pick your thresholds again. Changing sessions inside Claude
-or leaving the project breaks the link to the original session.
+conversation. Save the Claude session ID printed at launch. IDs starting
+with `portable-` identify individual checkpoints. Pick your thresholds
+again. Changing sessions inside Claude or leaving the project breaks
+the link to the original session.
 
 **No quota check before launch.** The preview uses Claude's
 [status line](https://code.claude.com/docs/en/statusline) and
@@ -46,11 +48,9 @@ Claude can continue. Background requests may still consume quota.
 
 ## Connect a project
 
-Use a source checkout with Node.js 22+ for this version. The beta 2 ZIP
-predates portable checkpoints.
-
-1. Run `node src/menu.js` in the Soft Landing checkout. Choose **7**,
-   select your agent and paste the full path of the project you work on.
+1. [Open Soft Landing](../INSTALLATION.md#2-open-the-menu) or run
+   `node src/menu.js` from a checkout with Node.js 22+. Choose **7**,
+   select your agent and paste the full path of your project.
 2. Copy the printed JSON into the matching file **in that project**. If
    the file already exists, merge just the new server entry. Keep local
    paths out of shared commits. The menu never edits your settings.
@@ -123,23 +123,34 @@ Each server accepts up to ten tool calls per second.
 
 ## Share one managed Codex checkpoint
 
-Codex tasks are private by default. Pick a task with an agent checkpoint.
-Run this offline in the Soft Landing checkout.
+Codex tasks are private by default. Choose **4** in the menu and select
+a task with an agent checkpoint. Press `s` to preview what the client
+will receive.
+
+1. Read the notes, filenames, file checks and warnings. Look for secrets
+   in the notes. Press Enter to leave without changing any settings.
+2. Select Claude Code or OpenCode, then [connect the project](#connect-a-project)
+   using the printed settings. If you're replacing an existing entry, keep
+   just one Soft Landing server.
+3. Give the other agent the `review_checkpoint` instruction and task ID
+   printed below the settings. Check the original task for restrictions
+   or later activity before continuing.
+
+**From the CLI**, find the task's `id` with `status --cwd DIR --json`.
+Use that ID for the offline preview.
 
 ```sh
 node src/cli.js status --cwd DIR --run ID --share-preview
 ```
 
-Read the preview. It shows the notes, filenames, file checks and warnings
-another agent can receive. Look for secrets in the notes. The original
-prompt, command log, file contents and queued instructions stay out of the
-response. Check restrictions and later activity in the original task.
-
 To share, append the last line's **two strings** (`"--share"` and the
 reference) to `args` for Claude Code or `command` for OpenCode. Restart
 the client and ask it to call `review_checkpoint` with the original task ID.
-The reference pins the saved notes and warnings. File checks reflect the
-current project. If the checkpoint changes, the next server start requires
+
+Both methods leave out the original prompt, command log, file contents
+and queued instructions. The reference pins the saved notes and warnings.
+File checks reflect the current project. If the checkpoint changes,
+the next server start requires
 a new preview. Remove the two strings and restart to withdraw access.
 The client may retain information it already received.
 

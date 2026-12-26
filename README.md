@@ -1,18 +1,41 @@
 <h1 align="center"><img src="docs/banner.svg" alt="Soft Landing" width="100%"></h1>
 
 <p align="center"><strong>Save your place in Codex before you hit a usage limit.</strong></p>
-<p align="center"><a href="INSTALLATION.md#1-download-your-zip">Download</a> &nbsp;·&nbsp; <a href="#install">Install</a> &nbsp;·&nbsp; <a href="docs/CLI.md">CLI</a> &nbsp;·&nbsp; <a href="docs/TEST-REPORT.md">Tests</a></p>
+<p align="center"><a href="INSTALLATION.md#1-download-your-zip">Download</a> · <a href="#coding-agents">Agents</a> · <a href="docs/CLI.md">CLI</a> · <a href="docs/BENCHMARK.md">Benchmark</a></p>
 
-Soft Landing watches your remaining quota. At **20%** it asks Codex to record
-progress. At **10%** it requests a pause. After the reset, review what changed
-and **resume the same thread** when you're ready.
+Codex starts a command to request a review. Your quota runs out before
+the command reports back. The plan still says *request a review*.
+**Would you run it again?**
 
-Start the task through Soft Landing. It can't take over a chat already in progress.
+Start a task in Soft Landing. It watches your quota and asks Codex to save
+progress and pause. After the reset, check unconfirmed commands and
+changed files before you resume the same thread. You can also
+[share a checkpoint with Claude Code or OpenCode](docs/AGENT-SETUP.md#share-one-managed-codex-checkpoint).
 
-## Try a paused task offline
+> **5 interrupted sessions. 5 edits preserved. 0 duplicate receipts.**
+> We stopped Codex just after a local write, edited the draft and resumed
+> without extra instructions. [See the five signed-in trials](docs/BENCHMARK.md).
 
-Choose **6 · View a paused example** in the beta 2 desktop menu. The example
-uses a temporary folder. No Codex account or project needed.
+## When should it pause?
+
+**You set both thresholds.** Press Enter for `20/10` when you start a task.
+
+- **20% left** · Ask Codex to save progress, tests and the next step.
+- **10% left** · Request a pause and hold new turns for this task.
+
+Enter `30/15` to warn at 30% and pause at 15% instead. The lowest remaining
+quota across monitored windows wins. [Custom settings and weekday rules](docs/CLI.md#configuration)
+
+## Install
+
+Run `node src/menu.js` from a checkout with Node.js 22+. The latest
+[0.2 downloads](https://github.com/c0ntrix/soft-landing/releases/tag/v0.2.0-beta.2)
+support Codex only. The new [0.3 beta](INSTALLATION.md#1-download-your-zip)
+includes Node.js. Extract the ZIP and open **OPEN.command** on Mac or
+**OPEN.cmd** on Windows.
+
+Choose **6** to try a paused task in a temporary folder, offline and
+without an account.
 
 ```text
 Changed     draft.md
@@ -22,98 +45,90 @@ Unconfirmed Review request
 Next        Check for reviews.
 ```
 
-From a source checkout, run `node src/menu.js` with Node.js 22+.
-Already using beta 1? [How to update](INSTALLATION.md#update)
+For a desktop shortcut and the Codex skill, open **INSTALL.command**
+or **INSTALL.cmd** instead. You can also ask Codex to install it.
 
-## Install
+> Install Soft Landing from https://github.com/c0ntrix/soft-landing.
+> Follow INSTALLATION.md and use the release for my operating system.
 
-Ask Codex to install the release for your computer.
+[Installation guide](INSTALLATION.md) · [Update](INSTALLATION.md#update) · [Verify the download](docs/PACKAGE-CHECK.md)
+
+## Coding agents
+
+- **Codex** · Start a monitored task with **3**. Review and resume it
+  with **4**. Soft Landing checks quota before starting each turn.
+- **Claude Code** · On Mac, use **8** to try quota monitoring in an
+  interactive session. Reopen it by ID. The preview needs recent status
+  line data and can't check quota before launch.
+- **Claude Code and OpenCode** · Use **7** to connect either client.
+  Ask one agent to save a checkpoint and another to review it. This also
+  works with [other local MCP clients](docs/AGENT-SETUP.md#other-local-mcp-clients).
+  MCP alone provides no automatic pause or quota monitoring.
+
+[Connect an agent](docs/AGENT-SETUP.md) · [What we tested](docs/TEST-REPORT.md)
+
+## Use it with Codex
+
+1. Choose **1** to check your ChatGPT sign-in and quota.
+2. Choose **3**, paste the project folder and describe the task. Finish
+   with a single `.` on its own line. Choose your thresholds and type `y`
+   to start. Leave the window open. Press **Ctrl+C** once for an early pause.
+3. After the reset, choose **4** and the same project. Review changed
+   files and unconfirmed actions. Press `q` to check quota, `s` to preview
+   sharing a checkpoint, or `y` to resume.
+
+Soft Landing can't take over an existing chat. With the skill installed,
+you can also ask in a new Codex chat.
 
 ```text
-Install Soft Landing from https://github.com/c0ntrix/soft-landing.
-Follow INSTALLATION.md and use the release for my operating system.
+Use $soft-landing to start
+a task here. Fix and rerun
+the failing test.
 ```
 
-Or [choose your platform ZIP](INSTALLATION.md#1-download-your-zip), extract
-the entire folder and open **INSTALL.cmd** on Windows x64 or **INSTALL.command**
-on Mac. The platform ZIPs include Node.js.
-
-Open **Soft Landing** on your desktop and choose **1 · Check setup**.
-Live tasks require Codex signed in with ChatGPT. [Installation guide](INSTALLATION.md)
-
-## Use it
-
-Choose **3 · Start a new task**, paste the project folder and describe the work.
-Finish with a single `.` on its own line. Press Enter for default settings.
-Review the project and task, then type `y` to start.
-Leave the window open. Press **Ctrl+C** once to request a pause.
-
-After a reset, choose **4 · View or resume a saved task**. Review the saved
-checkpoint and compare the files it lists. Press `q` to check quota or `y` to resume.
-
-Or use the skill in a new Codex chat.
-
 ```text
-Use $soft-landing to start a task here.
-Fix the failing test and rerun it.
-```
-
-```text
-Use $soft-landing to review my saved tasks.
-Show what changed since the last checkpoint.
+Use $soft-landing to show me
+what changed since my last
+checkpoint.
 ```
 
 ### Watch a simulated resume
 
-Run this from a source checkout to see the full sequence without using quota.
+From a source checkout with Node.js 22+, run the full sequence without
+using quota.
 
 ```sh
 node scripts/offline-demo.js
 ```
 
-The demo uses a temporary project. It checks that the edited draft survives
-and the simulated review request happens only once.
+The demo checks that the edited draft survives and the simulated review
+request happens only once.
 
-## What happens when quota gets low?
+## What stays on your machine?
 
-| Remaining | Default behavior |
-| --- | --- |
-| Above 20% | Codex works and saves checkpoints at milestones. |
-| 20% or less | Soft Landing requests a checkpoint and asks Codex to limit optional work. |
-| 10% or less | It requests a pause and blocks new turns. |
-| After a reset | You choose when to resume. Soft Landing checks quota again before starting. |
+Soft Landing keeps notes and file fingerprints in `.soft-landing/` inside
+your project. Managed Codex tasks also record prompts and tool results.
+Keep these files out of Git. Connected agents can send checkpoint text to
+their model providers. [Trust and security](SECURITY.md)
 
-The most restrictive monitored window wins. [Configure thresholds](docs/CLI.md#configuration)
-or choose an earlier pause. Monitoring itself makes no model calls.
+No telemetry or background service. Monitoring makes no model calls.
+Soft Landing never buys credits or redeems a reset.
 
-## What you are installing
+## Limits
 
-A local controller, a Codex skill, a desktop menu and a bundled Node.js runtime.
-Installation works offline, without administrator access or a background service.
-
-Soft Landing stores checkpoints and tool results in `.soft-landing/` inside
-your project. These records can contain private text. Keep them out of Git.
-Codex handles sign-in. Soft Landing has no telemetry and never buys credits
-or redeems a reset. [Trust and security](SECURITY.md)
-
-## Status and limits
-
-**Beta · Codex only.** Other sessions can spend quota between checks. A pause
-request can arrive too late. Checkpoints record progress and file fingerprints,
-so you still need your working files. Verify uncertain actions before repeating
-them. Resume is manual. Interactive approvals are unsupported.
-
-See [what's been tested](docs/TEST-REPORT.md) on Windows and macOS.
-Soft Landing is an independent project with no affiliation to OpenAI.
+**Beta.** You decide when to resume. Other sessions can spend quota
+between checks, and a pause request can arrive too late. Keep your
+working files and verify uncertain actions before repeating them.
+Managed Codex tasks don't support interactive approvals.
 
 ## Development
 
-Use Node.js 22+ for the source checkout. No npm dependencies. Release packaging
-also requires Python 3.10+.
+Requires Node.js 22+. No npm dependencies. Release packaging also needs
+Python 3.10+.
 
 ```sh
 node --test test/*.test.js
-node scripts/offline-demo.js
+node scripts/benchmark.js
 ```
 
 [Architecture](docs/INTEGRATION.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)

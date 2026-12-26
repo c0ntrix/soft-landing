@@ -70,6 +70,12 @@ Each run has its own folder under `.soft-landing/runs/`. The agent reports
 progress in a JSON block. The controller validates it, records file hashes
 and Git status, then saves a checkpoint and replaces the state file. A bad
 final block leaves the last valid checkpoint in place with a warning.
+If a final message never arrived separately, the controller checks the
+ordered item list in the live completion. It accepts a missing checkpoint
+only when the list is complete, agrees with observed messages and covers
+the tools already seen. A later tool makes the earlier file state uncertain.
+On resume, conflicting historical notes trigger a warning. A historical
+checkpoint never acquires fingerprints from today's files.
 
 - **State** is written to a temporary file and flushed before replacement.
   A short file-sharing conflict retries the same rename. A persistent
@@ -100,5 +106,31 @@ start or completion record. Resume checks the thread for missing actions.
 If several turns could match, verify them manually. A pause without a
 matching handoff receipt needs attention even if a later quota hold
 replaced the saved pause status.
+
+## Portable checkpoints
+
+The [local MCP server](AGENT-SETUP.md) reads one project and offers three
+tools. Each save uses a new `portable-` ID. It writes one state file and
+an ignore rule in a private staging directory. A single rename makes the
+record visible. The server checks for a managed lock without taking one,
+so a crashed client cannot leave the Codex controller locked out.
+
+Portable notes have no thread, quota monitor, raw tool log or Git snapshot.
+Review compares fingerprints without exposing hashes or file contents.
+The optional `--share` reference binds one managed checkpoint's notes,
+saved file checks and warnings to the offline preview. A fresh server
+rejects a changed reference. The reference does not authenticate clients.
+Trust the local agent and the project before connecting.
+
+## Claude Code preview
+
+The POSIX launcher runs an interactive Claude CLI with a session UUID and
+temporary settings. Its status line stores the most recent usable readings
+from the original session. A redraw alone cannot refresh the observation.
+A hook can ask Claude to save a portable checkpoint at the warning
+threshold. At the pause threshold, a hook stops the conversation after
+a tool batch or blocks the next user prompt. There is no preflight,
+background polling or automatic restart. Claude owns the conversation,
+permissions and sign-in.
 
 See the [offline inspection commands](CLI.md) and [validation report](TEST-REPORT.md).

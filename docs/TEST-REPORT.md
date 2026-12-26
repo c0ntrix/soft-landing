@@ -1,94 +1,112 @@
 # What we tested
 
-**Each task resumed in its original Codex thread.** On December 26, 2026,
-we tested beta 2 on Apple silicon with Codex CLI 0.178.0, a ChatGPT sign-in
-and real files. We controlled the pause conditions. We did not exhaust an
-allowance or redeem a reset.
+These are separate checks. The Codex trials used a signed-in account on
+Apple silicon. The Claude Code and OpenCode trials used real clients with
+local test providers. No test exhausted an account or redeemed a reset.
+
+## A crash after a write
+
+**Five consecutive Codex sessions resumed in their original threads.**
+Each command had already appended a receipt when the test stopped the
+app-server. Each draft changed before resume. Across all five sessions,
+the draft edits survived, no second receipt appeared and Codex verified
+both files without a new user instruction. [Trial results, scripts and limits](BENCHMARK.md)
 
 ## A quota warning during a command
 
-We ran the [source controller](https://github.com/c0ntrix/soft-landing/commit/c606e189b5c640008162bb047bcc0b0d363c3b96)
-with Node 26.15.1.
+On December 26, 2026 we ran the controller with Node.js 26.15.1 and Codex
+CLI 0.178.0. Account and thread quota reads were real. The harness
+injected **10% remaining** while the first command ran.
 
-1. The task asked for two separate commands. The first wrote `437` and
-   waited. While it ran, the harness injected **10% remaining** into the
-   controller. Actual account and thread quota reads still ran.
-2. Codex acknowledged the pause request for that turn. A later checkpoint
-   matched the first file. The second file did not exist when the task paused.
-3. A new app-server process resumed the same thread. Codex read the first
+1. The first command wrote `437` and waited. Codex acknowledged the
+   request to pause and saved a checkpoint. The second file did not
+   exist when the task paused.
+2. A new app-server process resumed the same thread. Codex read the first
    number, added seven and wrote `444` to the second file. The test matched
    both file hashes to the checkpoint and verified that the first file's
    modification time had not changed.
 
-To repeat this test on a signed-in machine, run `node scripts/e2e.js` from
-the source checkout. It spends real quota and leaves local evidence under
+To repeat this test on a signed-in machine, run `node scripts/e2e.js`
+from a checkout. It spends real quota and leaves local evidence under
 `artifacts/`. Keep that folder private.
 
-## A manual edit and a change of plan
+## Switching agents
 
-We installed the Mac ZIP from the same revision into a temporary skill
-folder. It ran with bundled Node 24.24.0 and a minimal launcher PATH.
+We ran **Claude Code 2.1.358** and **OpenCode 2.6.7** in isolated macOS
+profiles. We used the settings printed by menu **7**, local stdio servers
+and scripted model responses over loopback. We tested the clients and tool
+calls, without using a paid subscription or testing how a hosted model
+would decide when to save.
 
-1. The task was to write a foreword and then edit chapter two. One Ctrl+C
-   during the first command paused it before the second edit.
-2. A manual change to the foreword appeared as **changed** in the offline
-   preview. A new instruction file asked Codex to preserve both files and
-   verify the edit in a separate note.
-3. A deliberate 100% pause threshold held that attempt without starting a
-   turn. We deleted the instruction file and resumed with normal thresholds.
-4. The same thread verified the edit, created the note and saved a checkpoint.
-   The foreword and chapter two retained their exact bytes and timestamps.
+- **Claude Code to OpenCode.** Claude saved a draft and an unconfirmed
+  request. We edited the draft. OpenCode used the ID from the checkpoint
+  list, recovered all seven fields and reported the changed file.
+- **OpenCode to Claude Code.** Between sessions we edited one file, moved
+  another, left one untouched and created a missing file. Claude's tool
+  result showed changed, missing, unchanged and unchecked respectively.
+- **Sharing from Codex.** Neither client could list private managed tasks.
+  With an explicit reference, both saw only the selected test checkpoint.
+  After we changed a saved warning, restarting the server with the old
+  reference failed. A new preview restored the connection.
+- **Connection checks.** OpenCode's `mcp list --standalone` could report
+  no configured server even when real tool calls worked. Claude's
+  `mcp list` exited successfully for pending, connected and failed states.
+  Check the displayed status and try a [handoff](AGENT-SETUP.md#try-a-handoff).
 
-## A crash after a write
+## Claude Code quota preview
 
-In a [second Mac build](https://github.com/c0ntrix/soft-landing/commit/b983cb1703a6a26b444e9ecacc4da6ba9f873603),
-we stopped the test project's Codex app-server while a command was running.
-The command had appended a local receipt, but the controller had no
-confirmation. The last checkpoint still said to issue the receipt.
+We tested the CLI and menu **8** in an interactive terminal. Thresholds
+were `30/15`. We fed the generated status command **simulated** readings
+of 28% and 13% remaining. The next model request received the checkpoint
+warning. After the save, Claude stopped at the end of the tool batch.
+The next user prompt was blocked. The main conversation stayed at two
+requests, although auxiliary requests still occurred.
 
-Offline review showed the unconfirmed command. We asked Codex to check
-the file before continuing. It found one receipt, left the file and its
-timestamp intact, and wrote the verification in a separate file. The
-original command remained marked unconfirmed in the log.
+We edited the draft, reopened the original Claude session by ID and
+verified that the review reported the edit. The temporary launch settings
+were removed. This test did not use a live subscription meter or establish
+a spending cap. [When a reading can be missing](AGENT-SETUP.md#claude-code-quota-preview)
 
-## Compatibility checks
+## Upgrading from 0.2.0-beta.2
 
-- **Upgrading from beta 1.** We ran the [previous CLI](https://github.com/c0ntrix/soft-landing/tree/v0.2.0-beta.1)
-  against a scripted server, then opened its saved tasks in beta 2.
-  All 38 cases passed. They included lost start receipts, repeated quota
-  holds after rejected pauses, incomplete history and a 30-second timeout.
-  Offline review left the saved files unchanged.
-- **[Codex CLI 0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0).**
-  On Apple silicon, a clean profile found the installed skill and icons.
-  Setup reported the missing sign-in. A temporary thread returned the
-  expected sandbox, approval policy and provider. We did not start a
-  model turn with this version.
+On Apple silicon we used the [previous ZIP](https://github.com/c0ntrix/soft-landing/releases/tag/v0.2.0-beta.2),
+a 0.3 candidate and scripted Codex servers. We checked both the extracted
+menu and installed app across two temporary profiles.
+
+- A weekday rule held a task at 25% remaining. After the simulated recovery,
+  a pending two-paragraph instruction arrived once.
+- A command that exited with code 130 appeared as a possible partial write.
+  A lost turn receipt and a disconnected server kept their review warnings.
+- After killing a test controller, the existing lock still prevented resume.
+  Once both processes stopped, manual unlock allowed a history check. It
+  identified the missing action and left the only receipt untouched.
+
+The five saved tasks retained their IDs and original checkpoint files.
+The installer refused to overwrite an existing installation. A different
+profile, user or workspace could not load the saved thread.
 
 ## Offline coverage
 
-Run these commands from a checkout. They need no account.
+From a source checkout, run the following without signing in.
 
 ```sh
 node --test test/*.test.js
 node scripts/offline-demo.js
+node scripts/benchmark.js
 ```
 
-All 300 tests passed on Apple silicon with Node 22.0.0. The suite uses
-disposable workspaces and scripted responses. Cases include
+The tests use disposable workspaces and scripted responses. Cases include
 overlapping quota updates, resets, missing data, interrupted writes,
 unconfirmed actions, a killed process, stale locks and changed files.
-Platform-specific tests run where supported. The [three native jobs](https://github.com/c0ntrix/soft-landing/actions/runs/51886917437)
+Platform-specific tests run where supported. The [native jobs](https://github.com/c0ntrix/soft-landing/actions/workflows/release.yml)
 also run the [package checks](PACKAGE-CHECK.md) on Windows x64, Apple silicon
 and Intel Macs without a live model.
 
 ## Earlier versions
 
-- **0.2.0-beta.1** passed [three native package jobs](https://github.com/c0ntrix/soft-landing/actions/runs/34783852040)
-  with 40 tests each. A local Windows setup check also verified ChatGPT
-  sign-in, quota and skill discovery with Codex CLI 0.154.0-alpha.6.2.
-- **0.1.0-rc.1** passed a signed-in warning, pause and resume test on
-  Windows 10 x64 with Codex CLI 0.153.4 and Node 24.13.0. That test used
-  simulated thresholds and verified the files after a server restart.
+The [0.2.0-beta.2 report](https://github.com/c0ntrix/soft-landing/blob/v0.2.0-beta.2/docs/TEST-REPORT.md)
+covers earlier Windows and Mac tests, a signed-in Ctrl+C pause, changes of
+plan, 38 upgrade cases and Codex CLI 0.180.0 compatibility checks.
 
 ## Limits
 
