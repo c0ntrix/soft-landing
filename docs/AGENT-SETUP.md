@@ -21,30 +21,34 @@ node src/cli.js claude --cwd "/path/to/project" --thresholds 30/15
 ```
 
 Look for **Soft Landing** in the status line after the first response.
-In this example, a reading of **30% left** prompts Claude to save progress.
-At **15% left**, Soft Landing asks Claude to stop after a batch of tools
-or blocks the next prompt. Verify the saved ID in **4** before switching
-agents. If usage jumps straight to the pause threshold, a save may never
-have happened.
+In this example, at **30% left** a hook asks Claude to save progress.
+Look for a checkpoint ID starting with `portable-`. At **15% left**,
+Soft Landing asks Claude to stop after a batch of tools or blocks the
+next prompt.
+
+**Check the save in menu 4.** A checkpoint request can fail.
+If usage drops straight to the pause threshold, Claude may never get that
+request. If the checkpoint is missing, reopen the original session after
+the reset and ask Claude to save before switching agents.
 
 After the reset, use **8** with the original session ID and project,
 or repeat the command with `--resume UUID`. Claude must have kept the
-conversation. Save the Claude session ID printed at launch. IDs starting
-with `portable-` identify individual checkpoints. Pick your thresholds
-again. Changing sessions inside Claude or leaving the project breaks
-the link to the original session.
+conversation. Save the Claude session ID printed at launch and pick your
+thresholds again on resume. Changing sessions inside Claude or leaving
+the project breaks the link to the original session.
 
 **No quota check before launch.** The preview uses Claude's
 [status line](https://code.claude.com/docs/en/statusline) and
 [hooks](https://code.claude.com/docs/en/hooks). The temporary settings
 replace the status line for this launch, leaving your settings files and
 tool permissions alone. Claude can report five-hour, weekly or gateway
-spending limits. The lowest recent reading wins.
+spending limits. The window with the least quota left takes priority.
 
 Only the original foreground session is covered. Updates may arrive late,
 after a tool batch has already finished. Readings expire after three
-minutes or at their reset. Without a usable reading or working hooks,
-Claude can continue. Background requests may still consume quota.
+minutes or at their reset. Redrawing the status line alone can't refresh
+a reading. Without a usable reading or working hooks, Claude can
+continue. Background requests may still consume quota.
 
 **Large tool results can skip a pause.** Each hook or status update is
 limited to 4 MiB. A larger event can't be checked against the session

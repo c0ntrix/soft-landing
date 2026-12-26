@@ -26,9 +26,11 @@ function fixture(t, thresholds = {}) {
   writeFileSync(join(dir, 'policy.json'), JSON.stringify(policy), { mode: 0o600 });
   let now = epoch * 1000;
   const status = (rate_limits, extra) => claudeEvent(dir, 'status', { ...session, rate_limits, ...extra }, now);
+  const report = (used, requests, total_api_duration_ms) => status({ five_hour: meter(used) },
+    { prompt_cache: { requests }, cost: { total_api_duration_ms } });
   const hook = (hook_event_name, extra, project = cwd) =>
     claudeEvent(dir, 'hook', { ...session, hook_event_name, ...extra }, now, project);
-  return { dir, session, status, hook, advance(seconds) { now += seconds * 1000; } };
+  return { dir, session, status, report, hook, advance(seconds) { now += seconds * 1000; } };
 }
 
 // Run a second event at a precise point in the first, without timing sleeps.
@@ -125,10 +127,12 @@ test('one checkpoint request per warning episode, including when a prompt arrive
   assert.match(status({ five_hour: meter(79.9) }), /5h 20.1% left/);
   assert.deepEqual(hook('PostToolBatch'), {});
   assert.match(status({ five_hour: meter(80) }), /warning.*5h 20% left/);
-  const warning = hook('PostToolBatch').hookSpecificOutput;
+  const { systemMessage, hookSpecificOutput: warning } = hook('PostToolBatch');
+  assert.match(systemMessage, /requested a checkpoint.*portable-.*menu 4/);
   assert.equal(warning.hookEventName, 'PostToolBatch');
   assert.match(warning.additionalContext, /mcp__soft-landing__save_checkpoint/);
   assert.match(warning.additionalContext, /unconfirmed actions in uncertain/);
+  assert.match(warning.additionalContext, /Report the returned ID.*save failed/);
   advance(15);
   status({ five_hour: meter(85), seven_day: meter(88) });
   assert.deepEqual(hook('PostToolBatch'), {});
@@ -136,7 +140,9 @@ test('one checkpoint request per warning episode, including when a prompt arrive
   status({ five_hour: meter(15, epoch + 7200), seven_day: meter(18, epoch + 7200) });
   advance(15);
   status({ seven_day: meter(80, epoch + 7200) });
-  assert.equal(hook('UserPromptSubmit').hookSpecificOutput.hookEventName, 'UserPromptSubmit');
+  const request = hook('UserPromptSubmit');
+  assert.equal(request.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
+  assert.equal(request.systemMessage, systemMessage);
   assert.deepEqual(hook('PostToolBatch'), {});
 });
 
@@ -151,6 +157,7 @@ test('the tightest window stops the next batch and blocks prompts until a fresh 
   assert.equal(block.decision, 'block');
   assert.equal(block.hookSpecificOutput.suppressOriginalPrompt, true);
   assert.match(block.reason, /7d 10% left/);
+  assert.match(block.reason, /reopen this session after reset/);
   advance(15);
   assert.match(status({ five_hour: meter(86), seven_day: null }), /pause.*last reported 7d/);
   assert.deepEqual(hook('PostToolBatch'), pause);
@@ -178,6 +185,141 @@ test('lower usage in the same period cannot undo or prolong a pause, even with n
   assert.match(status({ five_hour: meter(55) }), /stale.*no automatic pause/);
   assert.deepEqual(hook('UserPromptSubmit'), {});
   assert.match(status({ five_hour: meter(55, epoch + 7200) }), /quota.*5h 45% left/);
+});
+
+test('a confirmed correction can still require a pause after the higher reading expires', t => {
+  for (const [first, corrected] of [[[95, 2], [94, 3]], [[95, undefined, 1000], [94, undefined, 1200]]]) {
+    for (const delay of [120, 180]) {
+      const { report, status, hook, advance } = fixture(t);
+      report(...first);
+      advance(delay);
+      assert.match(report(...corrected), delay < 180 ? /last reported 5h 5%/ : /pause.*5h 6%/);
+      advance(180 - delay);
+      assert.match(status(), /pause.*5h 6% left/);
+      assert.equal(hook('UserPromptSubmit').decision, 'block');
+      assert.match(hook('PostToolBatch').stopReason, /5h 6% left/);
+      advance(delay);
+      assert.match(report(...corrected), /stale.*no automatic pause/);
+      assert.deepEqual(hook('UserPromptSubmit'), {});
+    }
+  }
+});
+
+test('a later warning survives the expiry of both the peak and a corrected pause', t => {
+  const { report, status, hook, advance } = fixture(t);
+  report(95, 2);
+  advance(60);
+  report(94, 3);
+  advance(60);
+  report(88, 4);
+  advance(60);
+  assert.match(hook('PostToolBatch').stopReason, /5h 6% left/);
+  advance(60);
+  assert.match(status(), /warning.*5h 12% left/);
+  assert.match(hook('UserPromptSubmit').hookSpecificOutput.additionalContext, /5h 12% left/);
+  assert.deepEqual(hook('PostToolBatch'), {});
+  advance(60);
+  assert.match(report(88, 4), /stale.*no automatic pause/);
+});
+
+test('overlapping corrections replay readings before counter metadata in either file order', t => {
+  const { report, hook, advance } = fixture(t);
+  report(91, 2);
+  advance(60);
+  report(90, 3);
+  advance(60);
+  interleave(t, 'renameSync', publish => {
+    advance(1);
+    report(90, 4);
+    return publish();
+  });
+  report(88, 4);
+  advance(59);
+  assert.equal(hook('UserPromptSubmit').decision, 'block');
+  interleave(t, 'readdirSync', list => list().reverse());
+  assert.equal(hook('UserPromptSubmit').decision, 'block');
+});
+
+test('a counter returning after a confirmed update cannot confirm that update twice', t => {
+  for (const [missing, returning, advanced] of [
+    [[undefined, 1100], [3, 1100], [4, 1100]],
+    [[3, undefined], [undefined, 1100], [undefined, 1200]],
+  ]) {
+    const { report, hook, advance } = fixture(t);
+    report(95, 2, 1000);
+    advance(60);
+    report(95, ...missing);
+    advance(120);
+    assert.equal(hook('UserPromptSubmit').decision, 'block');
+    advance(60);
+    assert.match(report(95, ...returning), /stale.*no automatic pause/);
+    assert.deepEqual(hook('PostToolBatch'), {});
+    assert.match(report(95, ...advanced), /pause.*5h 5% left/);
+  }
+});
+
+test('a returning request count still allows an advancing API duration to confirm a correction', t => {
+  const { report, hook, advance } = fixture(t);
+  report(95, 2, 1000);
+  advance(60);
+  report(94, undefined, 1100);
+  advance(180);
+  assert.match(report(94, 2, 1200), /pause.*5h 6% left/);
+  assert.equal(hook('UserPromptSubmit').decision, 'block');
+  advance(180);
+  assert.match(report(94, 2, 1200), /stale.*no automatic pause/);
+});
+
+test('redraws cannot reuse counters from ignored, delayed or incomplete reports', t => {
+  for (const [first, second, redraw] of [
+    [[95, 2], [55, 3], [95, 3]],
+    [[95, 2, 1000], [95, 2, 1100], [95, undefined, 1100]],
+    [[94, 8], [95, 6], [95, 7]],
+    [[95, 8], [94, 8], [94, 7]],
+    [[95], [94], [94]],
+  ]) {
+    const { report, hook, advance } = fixture(t);
+    report(...first);
+    advance(60);
+    assert.match(report(...second), /pause.*5h 5% left/);
+    advance(180);
+    assert.match(report(...redraw), /stale.*no automatic pause/);
+    assert.deepEqual(hook('PostToolBatch'), {});
+  }
+});
+
+test('corrections survive missing and returning request counts without reusing them', t => {
+  const { report, hook, advance } = fixture(t);
+  report(95, 4);
+  advance(60);
+  report(94, 5, 1000);
+  advance(180);
+  assert.match(report(93, undefined, 1200), /pause.*5h 7% left/);
+  assert.equal(hook('UserPromptSubmit').decision, 'block');
+  advance(180);
+  assert.match(report(93, 5, 1200), /stale.*no automatic pause/);
+  assert.match(report(93, 6), /pause.*5h 7% left/);
+  assert.equal(hook('PostToolBatch').continue, false);
+});
+
+test('overlapping confirmations and corrections keep their original ages and counters', t => {
+  for (const usage of [55, 94]) {
+    const { report, hook, advance } = fixture(t);
+    report(95, 2);
+    advance(60);
+    interleave(t, 'renameSync', publish => {
+      advance(60);
+      report(usage, 4);
+      return publish();
+    });
+    report(95, 3);
+    advance(60);
+    assert.equal(hook('UserPromptSubmit').decision, 'block');
+    advance(60);
+    assert.match(report(95, 4), usage === 94 ? /pause.*5h 6% left/ : /stale.*no automatic pause/);
+    advance(60);
+    assert.match(report(usage, 4), /stale.*no automatic pause/);
+  }
 });
 
 test('a redraw cannot keep an unchanged window fresh or revive it after expiry', t => {

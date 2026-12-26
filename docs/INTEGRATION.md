@@ -154,13 +154,17 @@ before connecting.
 ## Claude Code preview
 
 The POSIX launcher runs an interactive Claude CLI with a session UUID and
-temporary settings. Its status line stores the most recent usable readings
-from the original session. A redraw alone cannot refresh the observation.
-Increased usage or advancing request counters can refresh it. The preview
-ignores readings at reset or after three minutes.
+temporary settings. Its status line tracks the highest reported usage
+for each window in the original session. A redraw alone can't refresh a
+reading. A higher usage figure or an advance in comparable request or API
+time counters can confirm a new observation. A lower figure can't clear a
+fresh pause early. If a newer confirmed reading also calls for a pause
+or warning, it still applies when the peak expires. Each reading expires
+at reset or after three minutes, whichever comes first.
 
 At the warning threshold, a hook can ask Claude to save a portable
-checkpoint. At the pause threshold, it requests a stop after a tool batch
+checkpoint once. Check for the returned ID before relying on that save.
+At the pause threshold, it requests a stop after a tool batch
 or blocks the next user prompt. If the event exceeds 4 MiB, the hook
 warns without requesting a pause. There is no preflight, background
 polling or automatic restart. Claude owns the conversation, permissions

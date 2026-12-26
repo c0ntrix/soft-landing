@@ -45,20 +45,47 @@ function reading(key, raw, now, progress = raw) {
   return { used_percentage: Math.min(100, used), resets_at: reset, at, requests: counter(requests), apiMs: counter(apiMs) };
 }
 
-// Claude redraws the status line even without an API response. Never renew a
-// reading on a redraw or replenish a window from an out-of-order observation.
-function mergeReading(old, next) {
+const maximum = (a, b) => a === undefined || b > a ? b : a;
+
+function retainCounters(value, baseline, next, baselineOnly) {
+  const current = value.seen ?? value;
+  // A missing counter on a new observation is no longer comparable. When
+  // it returns it may describe the same response, so establish a new baseline.
+  const replaceMissing = baselineOnly || value === next;
+  const retain = key => replaceMissing && next[key] === undefined ? undefined : maximum(baseline[key], next[key]);
+  const requests = retain('requests'), apiMs = retain('apiMs');
+  if (requests === current.requests && apiMs === current.apiMs) return value;
+  return { ...value, seen: { at: next.at, requests, apiMs } };
+}
+
+// A redraw may add a missing counter, or report only one of the two. Keep
+// both baselines even when the reported usage cannot refresh the reading.
+function mergeReading(old, next, config, baselineOnly = false) {
   if (!next) return old;
-  if (!old) return next;
-  if (next.resets_at !== old.resets_at) return next.resets_at > old.resets_at ? next : old;
-  if (next.used_percentage !== old.used_percentage) return next.used_percentage > old.used_percentage ? next : old;
-  const advanced = next.requests !== undefined && old.requests !== undefined
-    ? next.requests > old.requests : next.apiMs > old.apiMs;
-  if (advanced) return next;
-  // A counter can first appear on a redraw. Save that baseline without
-  // changing the observation time. Only a later increase confirms freshness.
-  const requests = old.requests ?? next.requests, apiMs = old.apiMs ?? next.apiMs;
-  return requests === old.requests && apiMs === old.apiMs ? old : { ...old, requests, apiMs };
+  if (!old || next.resets_at > old.resets_at) return baselineOnly ? old : next;
+  if (next.resets_at < old.resets_at) return old;
+  const last = old.warning ?? old.correction ?? old;
+  const baseline = last.seen ?? last;
+  const advanced = !baselineOnly && (next.requests !== undefined && baseline.requests !== undefined
+    ? next.requests > baseline.requests : next.apiMs > baseline.apiMs);
+  const replace = !baselineOnly && (next.used_percentage > old.used_percentage ||
+    (advanced && next.used_percentage === old.used_percentage));
+  // Keep the peak and at most one newer confirmation per severity.
+  // A later pause outlasts an earlier warning, but not the reverse.
+  const corrected = advanced && next.used_percentage + config.warningRemaining >= 100;
+  const latest = retainCounters(replace || corrected ? next : last, baseline, next, baselineOnly);
+  if (latest === last) return old;
+  if (replace || latest.used_percentage === old.used_percentage) return latest;
+
+  // If a correction replaces another, retain the counter that confirmed it
+  // on the preceding reading so the same comparison survives a replay.
+  const pause = latest.used_percentage + config.handoffRemaining >= 100;
+  const previous = !pause && old.correction ? old.correction : old;
+  const seen = corrected && previous !== last
+    ? { at: baseline.at, requests: baseline.requests, apiMs: baseline.apiMs } : previous.seen;
+  if (pause) return { ...old, seen, correction: latest, warning: undefined };
+  if (old.correction) return { ...old, correction: { ...old.correction, seen }, warning: latest };
+  return { ...old, seen, warning: latest };
 }
 
 // A concurrent status process may have merged and removed a listed snapshot.
@@ -85,25 +112,34 @@ function observe(dir, policy, config, status, timestamp) {
   const windows = {};
   let updated = false, episode, stale = false, limiting;
   for (const key of Object.keys(labels)) {
-    // Replay in time order so identical redraws retain the first observation.
-    const prior = previous.map(record => ({ value: reading(key, record.windows?.[key], now), episode: record.episode }))
-      .filter(item => item.value).sort((a, b) => a.value.at - b.value.at);
+    // Replay counter-only changes at their own times. Attributing them to
+    // the original reading could hide a concurrent confirmation.
+    const prior = previous.flatMap(record => {
+      const window = record.windows?.[key];
+      return [window, window?.correction, window?.warning].flatMap(raw => [
+        { value: reading(key, raw, now), episode: record.episode, baselineOnly: false },
+        { value: raw?.seen && reading(key, raw, now, raw.seen), baselineOnly: true },
+      ]);
+    }).filter(item => item.value).sort((a, b) => a.value.at - b.value.at || a.baselineOnly - b.baselineOnly);
     let old;
-    for (const { value: candidate } of prior) old = mergeReading(old, candidate);
+    for (const { value, baselineOnly } of prior) old = mergeReading(old, value, config, baselineOnly);
     const reported = reading(key, status?.rate_limits?.[key], now, progress);
-    const value = mergeReading(old, reported);
-    if (!value) continue;
-    if (value !== old) updated = true;
+    const merged = mergeReading(old, reported, config);
+    if (!merged) continue;
+    if (merged !== old) updated = true;
     // Keep stale readings only to recognize later redraws, never to block.
-    windows[key] = value;
-    if (now - value.at >= config.staleSeconds * 1000) { stale = true; continue; }
+    windows[key] = merged;
+    const value = [merged, merged.correction, merged.warning].find(item => item && now - item.at < config.staleSeconds * 1000);
+    if (!value) { stale = true; continue; }
     for (const { value: before, episode: id } of prior) {
       if (before.resets_at !== value.resets_at || before.used_percentage + config.warningRemaining < 100 ||
           !Number.isSafeInteger(id)) continue;
       if (episode === undefined || names.includes(`warned-${id}`)) episode = id;
     }
     if (!limiting || value.used_percentage > limiting.used) {
-      limiting = { key, used: value.used_percentage, cached: value !== reported };
+      const cached = !reported || value.at !== reported.at || value.resets_at !== reported.resets_at ||
+        value.used_percentage !== reported.used_percentage;
+      limiting = { key, used: value.used_percentage, cached };
     }
   }
   const warning = limiting && limiting.used + config.warningRemaining >= 100;
@@ -131,8 +167,9 @@ function requestCheckpoint(dir, episode, hookEventName, detail) {
   catch (error) { if (error.code === 'EEXIST') return {}; throw error; }
   const additionalContext = `Soft Landing quota warning (last reported ${detail}). For unsaved progress, call ${saveTool}. ` +
     'Include goal, completed, open, files, tests and nextStep. Put unconfirmed actions in uncertain. ' +
-    'Verify before retrying. Omit secrets and check the save result.';
-  return { hookSpecificOutput: { hookEventName, additionalContext } };
+    'Verify before retrying. Omit secrets. Report the returned ID or say if the save failed.';
+  const systemMessage = 'Soft Landing requested a checkpoint. Look for an ID starting with portable- and verify it in menu 4.';
+  return { systemMessage, hookSpecificOutput: { hookEventName, additionalContext } };
 }
 
 export function claudeEvent(dir, mode, input, now, hookProject) {
@@ -156,7 +193,8 @@ export function claudeEvent(dir, mode, input, now, hookProject) {
   }
   if (pause) {
     const reason = `Claude last reported ${detail}. Check quota and unconfirmed actions before continuing. ` +
-      'A checkpoint may be missing. Verify its ID in Soft Landing menu 4 before switching agents.';
+      'A checkpoint may be missing. Verify its ID in Soft Landing menu 4 before switching agents. ' +
+      'If missing, reopen this session after reset and ask Claude to save.';
     if (event === 'PostToolBatch') return { continue: false, stopReason: `Soft Landing paused after the tool batch. ${reason}` };
     return { decision: 'block', reason: `Soft Landing blocked this prompt. ${reason}`,
       hookSpecificOutput: { hookEventName: event, suppressOriginalPrompt: true } };
