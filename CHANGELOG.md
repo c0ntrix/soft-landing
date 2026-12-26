@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0-beta.1
+
+- **Try it without installing.** Extract the Mac or Windows ZIP and run
+  **OPEN**. Choose **6** for an offline example. **INSTALL** adds the
+  Codex skill and a desktop shortcut.
+- **Choose when to pause.** Enter your own warning and pause percentages
+  in the menu or use `--thresholds 30/15`. Codex tasks remember them.
+  The defaults remain 20% and 10% left.
+- **Check before retrying.** Review possible partial writes, missing
+  command results and changes to checkpoint files. A recovered thread
+  can reveal commands missing from the offline record.
+- **Switch agents.** Save and review project notes in Claude Code or
+  OpenCode with **7**. Share one reviewed Codex checkpoint from **4**
+  without giving the other agent access to the full task log through MCP.
+- **Try quota monitoring in Claude Code on Mac.** Choose **8** for an
+  interactive session. The preview needs recent status line data.
+  Oversized events can skip a pause.
+
+See the [update steps](INSTALLATION.md#update), [agent setup](docs/AGENT-SETUP.md)
+and [interrupted-write tests](docs/BENCHMARK.md).
+
 ## 0.2.0-beta.2
 
 - **Install offline.** The installers verify the bundled Node 24.24.0 runtime

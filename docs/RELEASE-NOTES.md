@@ -1,38 +1,47 @@
-## Soft Landing 0.2.0-beta.2
+## Soft Landing 0.3.0-beta.1
 
-When quota runs low, Soft Landing asks Codex to save a checkpoint and pause.
-Come back after the reset, check what changed and resume the same thread.
-This beta manages tasks you start through Soft Landing.
+Codex stops while a review request is in flight. Did it go through?
+Soft Landing shows you which commands still need checking and which files
+changed during the break. Resume the same thread or hand a checkpoint
+to another coding agent.
 
 ### Try it without an account
 
-1. Under **Assets**, choose a ZIP ending in `macos-arm64.zip` for Apple silicon,
-   `macos-x64.zip` for Intel Macs or `windows-x64.zip` for 64-bit Intel or AMD PCs.
-2. Extract into an empty folder. Open **INSTALL.command** on Mac or
-   **INSTALL.cmd** on Windows. The installer works offline and includes Node.js.
-3. Open **Soft Landing** on your desktop and choose **6**. You'll see an edited
-   draft, a missing outline and a review request that still needs checking.
+1. Under **Assets**, choose the ZIP ending in `macos-arm64.zip` for Apple
+   silicon, `macos-x64.zip` for Intel Macs or `windows-x64.zip` for
+   64-bit Intel or AMD PCs.
+2. [Verify the download](https://github.com/c0ntrix/soft-landing/blob/v0.3.0-beta.1/docs/PACKAGE-CHECK.md),
+   then extract the entire ZIP into an empty folder. Run **OPEN.command**
+   on Mac or **OPEN.cmd** on Windows. The ZIP includes Node.js.
+3. Choose **6**. You'll see an edited draft, a missing outline and a
+   review request with no confirmed result.
 
-[Installing or updating from beta 1](https://github.com/c0ntrix/soft-landing/blob/v0.2.0-beta.2/INSTALLATION.md)
-· [Verifying the download](https://github.com/c0ntrix/soft-landing/blob/v0.2.0-beta.2/docs/PACKAGE-CHECK.md)
+**INSTALL** adds a desktop shortcut and the Codex skill. Already using
+0.2? [Keep your saved tasks when updating](https://github.com/c0ntrix/soft-landing/blob/v0.3.0-beta.1/INSTALLATION.md#update).
+The launchers and installers are unsigned.
 
-### What's changed
+### Use it with your agent
 
-- Review saved work offline. Compare listed files, check uncertain actions and
-  press `q` for a live quota check before you resume.
-- Paste a multiline task. Press Ctrl+C once to request a checkpoint and pause.
-  A blocked continuation keeps your instructions for the next attempt.
-- Set earlier pauses or change five-hour thresholds by weekday.
-  Missing quota data and unconfirmed resets hold new turns.
-- Recover actions from the saved thread after an interruption. A missing
-  receipt stays visible even if a later request succeeds.
+- **Codex** · Sign in with ChatGPT and start a task with **3**. Press
+  Enter to warn at 20% remaining and request a pause at 10%, or enter
+  your own pair such as `30/15`. Review and resume with **4**. Tasks keep
+  their settings. Existing chats can't be attached.
+- **Claude Code and OpenCode** · Choose **7** to save and review notes
+  in the same project through MCP. You can also share one reviewed Codex
+  checkpoint from **4**. Sharing alone does not monitor quota.
+- **Claude Code on Mac** · Choose **8** to try quota warnings and pause
+  requests in an interactive session. This preview needs recent status
+  line data. It can't check quota before launch. Events over 4 MiB can
+  skip the pause check. [Set up a client and review the limits](https://github.com/c0ntrix/soft-landing/blob/v0.3.0-beta.1/docs/AGENT-SETUP.md)
 
-### Before using a real project
+Keep the window open. Warnings can arrive late. Verify uncertain actions
+before trying again. You decide when to resume.
 
-Live tasks require Codex signed in with ChatGPT. Keep the terminal open.
-Warnings can arrive late. Keep your files backed up, verify uncertain actions
-and resume manually. Installers are unsigned.
+### What we tested
 
-We tested a real pause and resume on Apple silicon with **simulated low quota**.
-Native Windows and Mac package checks use a scripted server.
-[See the test cases and limits](https://github.com/c0ntrix/soft-landing/blob/v0.2.0-beta.2/docs/TEST-REPORT.md).
+[Five interrupted Codex sessions](https://github.com/c0ntrix/soft-landing/blob/v0.3.0-beta.1/docs/BENCHMARK.md)
+preserved all five draft edits and produced no duplicate local receipts.
+We used a signed-in account on Apple silicon and forced each interruption.
+The Claude Code and OpenCode checks used real clients with simulated
+responses. We did not exhaust a subscription or test a live reset.
+[Full test report](https://github.com/c0ntrix/soft-landing/blob/v0.3.0-beta.1/docs/TEST-REPORT.md)
