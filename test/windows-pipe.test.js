@@ -32,7 +32,7 @@ function fixture(t) {
   function run(args, input, expected = 0) {
     const start = Date.now();
     const result = spawnSync(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...args], {
-      cwd: root, env, input: input ?? '', encoding: 'utf8', windowsHide: true, timeout: 60000,
+      cwd: root, env, input: input ?? '', encoding: 'utf8', windowsHide: true, timeout: 20000,
     });
     t.diagnostic(`PowerShell ${args[0]} · exit ${result.status} in ${Date.now() - start} ms`);
     if (result.error) assert.fail([result.error.message, result.stdout, result.stderr].join('\n'));
@@ -54,16 +54,17 @@ function fixture(t) {
 test('Windows PowerShell forwards piped text in UTF-8 without changing the caller encoding', windowsOnly, t => {
   const { run, notes, file, checkSave } = fixture(t);
   // Keep the command ASCII and decode the fixture explicitly, independent of the console code page.
-  const command = ['-Command', `
+  const command = (source = '[IO.File]::ReadAllText($env:TEST_NOTES, [Text.Encoding]::UTF8)') => ['-Command', `
     $OutputEncoding = [Text.Encoding]::ASCII
-    [IO.File]::ReadAllText($env:TEST_NOTES, [Text.Encoding]::UTF8) | & $env:TEST_SCRIPT save --json --cwd $env:TEST_PROJECT
+    ${source} | & $env:TEST_SCRIPT save --json --cwd $env:TEST_PROJECT
     $code = $LASTEXITCODE
     if ($OutputEncoding.CodePage -ne 20127) { exit 99 }
     exit $code`];
   writeFileSync(file, JSON.stringify(notes, null, 2));
-  checkSave(run(command).stdout);
+  checkSave(run(command()).stdout);
+  checkSave(run(command('Get-Content -LiteralPath $env:TEST_NOTES -Encoding UTF8')).stdout);
   writeFileSync(file, 'invalid');
-  assert.match(run(command, '', 1).stderr, /JSON object/);
+  assert.match(run(command(), '', 1).stderr, /JSON object/);
 });
 
 test('Windows PowerShell leaves raw stdin and the CLI exit code intact without a pipeline', windowsOnly, t => {

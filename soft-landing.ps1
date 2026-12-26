@@ -2,12 +2,12 @@
 $ErrorActionPreference = 'Stop'
 $landingCli = [IO.Path]::Combine($PSScriptRoot, 'src\cli.js')
 try {
-    if ($MyInvocation.PipelinePosition -gt 1) {
-        # Only re-encode objects from an upstream PowerShell command.
-        # A -File invocation may expect input too. Leave those bytes to Node.
-        # Looking up the enumerator here avoids the host's automatic stdin reader.
+    # Reading the enumerator by name keeps -File from decoding redirected
+    # stdin with the console code page. A host stream can be open but empty.
+    $piped = @($ExecutionContext.SessionState.PSVariable.GetValue('input'))
+    if ($piped.Count -gt 0) {
         $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-        $ExecutionContext.SessionState.PSVariable.GetValue('input') | & node.exe $landingCli @args
+        $piped | & node.exe $landingCli @args
     } else {
         & node.exe $landingCli @args
     }
