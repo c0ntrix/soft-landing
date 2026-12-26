@@ -48,7 +48,11 @@ test('stdout loss disconnects pending work even when the child stays alive', asy
   const rpc = make();
   t.after(() => rpc.close());
   await rpc.initialize();
-  await assert.rejects(rpc.request('stdout-end'), e => e.uncertain && /stdout closed/.test(e.message));
+  // Close the reader directly. The Windows runtime can retain a duplicate
+  // output handle in a live child even after its descriptor 1 is closed.
+  const pending = rpc.request('no-reply');
+  rpc.child.stdout.destroy();
+  await assert.rejects(pending, e => e.uncertain && /stdout closed/.test(e.message));
   assert.equal(rpc.pending.size, 0);
   assert.equal(rpc.child.exitCode, null);
   await rpc.close();
