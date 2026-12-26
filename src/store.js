@@ -139,26 +139,31 @@ function missingInsideWorkspace(cwd, path) {
   return true;
 }
 
-export function compareCheckpointFiles(cwd, checkpoint) {
+export function inspectCheckpointFiles(cwd, checkpoint) {
   if (!Array.isArray(checkpoint?.files)) return null;
   cwd = realpathSync(cwd);
   const saved = checkpoint.actualState?.files;
   return checkpoint.files.map((file, index) => {
-    const label = JSON.stringify(file);
-    if (index >= maxCheckpointFiles) return `unchecked ${label} (200-file limit)`;
+    const unchecked = reason => ({ file, status: 'unchecked', reason });
+    if (index >= maxCheckpointFiles) return unchecked('200-file limit');
     const previous = saved && Object.hasOwn(saved, file) ? saved[file] : null;
     if (typeof previous?.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(previous.sha256)) {
-      return `unchecked ${label} (no saved fingerprint)`;
+      return unchecked('no saved fingerprint');
     }
     const path = resolve(cwd, file);
     const current = fileFingerprint(cwd, path);
-    if (current === 'missing' && missingInsideWorkspace(cwd, path)) return `missing ${label}`;
+    if (current === 'missing' && missingInsideWorkspace(cwd, path)) return { file, status: 'missing' };
     if (typeof current === 'string') {
-      const reason = current === 'missing' ? 'unresolved path' : current;
-      return `unchecked ${label} (${reason})`;
+      return unchecked(current === 'missing' ? 'unresolved path' : current);
     }
-    return `${current.sha256 === previous.sha256 ? 'unchanged' : 'changed'} ${label}`;
+    return { file, status: current.sha256 === previous.sha256 ? 'unchanged' : 'changed' };
   });
+}
+
+export function compareCheckpointFiles(cwd, checkpoint) {
+  const files = inspectCheckpointFiles(cwd, checkpoint);
+  return files && files.map(({ file, status, reason }) =>
+    `${status} ${JSON.stringify(file)}${reason ? ` (${reason})` : ''}`);
 }
 
 function gitStatus(cwd) {

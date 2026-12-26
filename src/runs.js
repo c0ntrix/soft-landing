@@ -93,11 +93,8 @@ function quotaBlockSummary({ limits, monitor, pendingWarnings = [] }) {
   ];
 }
 
-export function formatRunSummary(state) {
-  const { checkpoint, tools } = state;
-  const unknownActions = tools && Object.entries(tools)
-    .filter(([, tool]) => tool?.status === 'outcome-unknown')
-    .map(([id, tool]) => `${id} (${tool.type || 'tool'}, ${tool.status})${tool.command ? `: ${tool.command}` : ''}`);
+export function reviewDetails(state) {
+  const actions = state.tools && Object.entries(state.tools).filter(([, tool]) => tool?.status === 'outcome-unknown');
   const unknownDeliveries = (state.warnings || [])
     .filter(warning => warning.status === 'delivery-outcome-unknown')
     .map(warning => `Turn ${warning.turnId || 'unknown'}${warning.at ? ` at ${warning.at}` : ''}`);
@@ -105,14 +102,25 @@ export function formatRunSummary(state) {
   if (!checkpointStatus && state.lastTurnCheckpointSaved !== true) {
     checkpointStatus = `Last turn checkpoint status: ${missing}`;
   }
+  const notes = [];
+  if (['creating-thread', 'starting', 'running'].includes(state.status)) {
+    notes.push('This run was in progress at its last save. Check the Codex thread and verify the controller and app-server have stopped before unlocking or resuming.');
+  }
+  if (state.status === 'waiting-for-budget') notes.push(...quotaBlockSummary(state));
+  const policy = state.config?.weekdayThresholds ? savedQuotaSummary(state.limits) : [];
+  return { actions, unknownDeliveries, checkpointStatus, notes, policy };
+}
+
+export function formatRunSummary(state) {
+  const { checkpoint } = state;
+  const { actions, unknownDeliveries, checkpointStatus, notes, policy } = reviewDetails(state);
+  const unknownActions = actions?.map(([id, tool]) =>
+    `${id} (${tool.type || 'tool'}, ${tool.status})${tool.command ? `: ${tool.command}` : ''}`);
   const initial = checkpoint?.source === 'controller-initial' ? ' (controller initial)' : '';
   const lines = [
     `Run: ${state.id || missing}`,
     `Status: ${state.status || missing}`,
-    ...(['creating-thread', 'starting', 'running'].includes(state.status) ? [
-      'This run was in progress at its last save. Check the Codex thread and verify the controller and app-server have stopped before unlocking or resuming.',
-    ] : []),
-    ...(state.status === 'waiting-for-budget' ? quotaBlockSummary(state) : []),
+    ...notes,
     `Goal: ${state.goal || checkpoint?.goal || missing}`,
     `Checkpoint: ${state.checkpointFile || checkpoint?.at || missing}${initial}`,
     checkpointStatus,
@@ -125,8 +133,8 @@ export function formatRunSummary(state) {
   if (unknownDeliveries.length) lines.push(summaryList('Unknown warning deliveries', unknownDeliveries));
   if (state.error) lines.push(`Error: ${state.error}`);
   if (state.needsAttention) lines.push(`Needs attention: ${state.needsAttention}`);
-  if (state.config?.weekdayThresholds) lines.push(...savedQuotaSummary(state.limits));
   lines.push(
+    ...policy,
     'Safe next step: Verify the workspace and check any uncertain outcomes before continuing.',
     `Checkpoint next step: ${checkpoint?.nextStep || missing}`,
   );

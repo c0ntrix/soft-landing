@@ -1,5 +1,6 @@
 import { stripVTControlCharacters } from 'node:util';
-import { checkpointWarning, windowLabel } from './runs.js';
+import { checkpointWarning, reviewDetails, windowLabel } from './runs.js';
+import { inspectCheckpointFiles } from './store.js';
 import { formatFiveHourPolicy } from './limits.js';
 
 const labels = {
@@ -30,6 +31,40 @@ export function localTime(when) {
   return new Date(when).toLocaleString(undefined, {
     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
   });
+}
+
+export function taskPreview(cwd, state) {
+  const { checkpoint } = state;
+  const { actions, unknownDeliveries, checkpointStatus, notes, policy } = reviewDetails(state);
+  const lines = [];
+  const row = (label, text) => {
+    const prefix = label.padEnd(Math.max(12, label.length + 1));
+    if (text) lines.push(prefix + plain(text).replaceAll('\n', '\n' + ' '.repeat(prefix.length)));
+  };
+  row(statusLabel(state.status), state.goal || checkpoint?.goal || state.id);
+  if (checkpoint?.source === 'controller-initial') row('Saved', 'Original task only');
+  else row('Saved', localTime(checkpoint?.at));
+  lines.push(...notes, ...policy);
+  row('Check', checkpointStatus);
+  row('Error', state.error);
+  row('Check', state.needsAttention);
+  lines.push('');
+  for (const [label, values] of [['Done', checkpoint?.completed], ['Tests', checkpoint?.tests],
+    ['Open', checkpoint?.open], ['Uncertain', checkpoint?.uncertain]]) {
+    if (Array.isArray(values)) for (const value of values) row(label, value);
+  }
+  const files = inspectCheckpointFiles(cwd, checkpoint);
+  if (files?.length) lines.push('');
+  else row('Files', files ? 'No files listed.' : 'File list not recorded.');
+  for (const { file, status, reason } of files ?? []) {
+    const path = /[\s\x00-\x1f]/.test(file) ? JSON.stringify(file) : file;
+    row(status[0].toUpperCase() + status.slice(1), reason ? `${path} (${reason})` : path);
+  }
+  lines.push('');
+  for (const [id, tool] of actions || []) row('Unconfirmed', tool.command || `${tool.type || 'Action'} (${id})`);
+  for (const delivery of unknownDeliveries) row('Unconfirmed', 'Warning delivery for ' + delivery);
+  row(checkpointStatus ? 'Saved step' : 'Next', checkpoint?.nextStep);
+  return plain(lines.join('\n').trimEnd());
 }
 
 function percentage(value) {

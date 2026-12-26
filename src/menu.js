@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { main } from './cli.js';
-import { formatRunFiles, formatRunSummary, listRuns } from './runs.js';
-import { localTime, plain, statusLabel } from './terminal.js';
+import { listRuns } from './runs.js';
+import { localTime, plain, statusLabel, taskPreview } from './terminal.js';
 import { findCodex, version } from './environment.js';
 import { codexEnv } from './profile.js';
 import { RunStore } from './store.js';
@@ -88,7 +88,7 @@ async function project() {
 
 function showCheckpoint(cwd, run) {
   if (run.status === 'unreadable') throw new Error(run.error);
-  console.log(plain(formatRunSummary(run) + '\n\n' + formatRunFiles(cwd, run)));
+  console.log(taskPreview(cwd, run));
 }
 
 async function showExample() {
@@ -98,14 +98,14 @@ async function showExample() {
     const store = new RunStore(cwd, 'example');
     store.save({
       id: store.id, status: 'paused', goal: 'Draft release notes.', lastTurnCheckpointSaved: true,
-      tools: { review: { type: 'commandExecution', status: 'outcome-unknown', command: 'request a review' } },
+      tools: { review: { type: 'commandExecution', status: 'outcome-unknown', command: 'Review request' } },
       checkpoint: {
         at: new Date().toISOString(),
         completed: ['Saved the draft and outline.'],
         tests: ['Draft heading check passed.'],
         open: ['Finish the review.'],
         uncertain: ['The review request had no confirmation.'],
-        nextStep: 'Check for an existing review before requesting another.',
+        nextStep: 'Check for reviews.',
         files: ['draft.md', 'outline.md'],
         actualState: { files: {
           'draft.md': { sha256: hash('sha256', '# Draft') },
@@ -114,7 +114,7 @@ async function showExample() {
       },
     });
     writeFileSync(join(cwd, 'draft.md'), '# Edited draft');
-    console.log('\nSimulated pause at 10% remaining. No account or model.');
+    console.log('\nSimulated pause at 10% remaining. No account or model.\n');
     showCheckpoint(cwd, store.load());
   } finally {
     rmSync(cwd, { recursive: true, force: true });
@@ -138,6 +138,7 @@ async function savedTasks(cwd) {
   if (!Number.isInteger(selected) || !run) throw new Error('That number is not in the list.');
   console.log();
   showCheckpoint(cwd, run);
+  console.log('\nVerify changes and unconfirmed actions before continuing.');
   const options = ['--cwd', cwd, '--run', run.id];
   const context = { menu: true, reviewed: run };
   while (true) {

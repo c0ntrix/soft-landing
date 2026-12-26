@@ -93,12 +93,12 @@ test('Desktop menu previews a paused example offline without opening a project o
   assert.equal(stderr, '');
   assert.match(stdout, /6  View a paused example \(offline\)/);
   assert.match(stdout, /Simulated pause at 10% remaining.*No account or model/);
-  assert.match(stdout, /Status: paused\nGoal: Draft release notes\./);
-  assert.match(stdout, /Completed in checkpoint:\n  - Saved the draft and outline\./);
-  assert.match(stdout, /Tests recorded in checkpoint:\n  - Draft heading check passed\./);
-  assert.match(stdout, /Unknown actions:\n  - .*outcome-unknown.*request a review/);
-  assert.match(stdout, /Checkpoint next step: Check for an existing review before requesting another\./);
-  assert.match(stdout, /Checkpoint files\nchanged "draft.md"\nmissing "outline.md"/);
+  assert.match(stdout, /Paused +Draft release notes\./);
+  assert.match(stdout, /Done +Saved the draft and outline\./);
+  assert.match(stdout, /Tests +Draft heading check passed\./);
+  assert.match(stdout, /Unconfirmed +Review request/);
+  assert.match(stdout, /Next +Check for reviews\./);
+  assert.match(stdout, /Changed +draft.md\nMissing +outline.md/);
   assert.doesNotMatch(stdout, /Project folder|Resume this task now|private draft/);
   assert.equal(readFileSync(join(cwd, 'draft.md'), 'utf8'), 'private draft');
   assert.deepEqual(readdirSync(cwd), ['draft.md']);
@@ -131,17 +131,14 @@ test('Desktop menu displays the checkpoint summary and file preview before askin
   let remaining = beforeResume;
   for (const expected of [
     '1  Paused | Review the draft',
-    'Run: paused-draft',
-    'Status: paused',
-    'Completed in checkpoint:\n  - Saved the draft',
-    'Tests recorded in checkpoint:\n  - Heading check passed',
-    'Unknown actions:\n  - review (commandExecution, outcome-unknown): record review receipt',
-    'Safe next step: Verify the workspace and check any uncertain outcomes before continuing.',
-    'Checkpoint next step: Check the review receipt before repeating the action.',
-    'Checkpoint files',
-    'changed "draft.md"',
-    'missing "outline.md"',
-    'unchecked "attachments" (no saved fingerprint)',
+    'Paused      Review the draft',
+    'Done        Saved the draft',
+    'Tests       Heading check passed',
+    'Changed     draft.md',
+    'Missing     outline.md',
+    'Unchecked   attachments (no saved fingerprint)',
+    'Unconfirmed record review receipt',
+    'Next        Check the review receipt before repeating the action.',
   ]) {
     const index = remaining.indexOf(expected);
     assert.ok(index >= 0, `Missing or out of order: ${expected}\n${beforeResume}`);
@@ -158,7 +155,7 @@ test('Desktop menu explains when no checkpoint was saved', async t => {
   assert.equal(stderr, '');
   const [beforeResume] = stdout.split(resumePrompt);
   assert.match(beforeResume, /No valid agent checkpoint has been saved yet/);
-  assert.match(beforeResume, /Checkpoint files\nFile list not recorded\./);
+  assert.match(beforeResume, /Files +File list not recorded\./);
 });
 
 for (const [scenario, error] of [
