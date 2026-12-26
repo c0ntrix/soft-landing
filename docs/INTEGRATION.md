@@ -40,6 +40,10 @@ block. A reset, a higher remaining percentage or a missing permission field
 cannot confirm recovery. Runs without a prior denial still use the usual
 window checks on older servers.
 
+A provider with [no individual spend cap](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/app-server-protocol/src/protocol/v2/account.rs#L915-L925)
+can send a placeholder percentage of 100. Soft Landing ignores that value.
+It still checks account restrictions and requires a measured quota window.
+
 Initial checks use the default provider. After thread creation or resume,
 Soft Landing sends [`threadId` for quota reads](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/app-server/README.md#provider-spend-in-account-usage-reads)
 on servers reporting version 0.175.0 or newer. These reads skip the extra

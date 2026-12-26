@@ -87,6 +87,17 @@ export class LimitMonitor {
       for (const key of windowNames) {
         const raw = key === 'individual' ? value.individualLimit : value[key];
         if (raw == null) continue;
+        if (key === 'individual' && raw.limit === 'unlimited') {
+          // Codex sends 100% for compatibility when there is no spend cap.
+          // Only a full read without an overlapping cap can retire a known one.
+          bucket.uncapped = true;
+          if (changed) changed.uncapped = true;
+          if (full && !bucket.invalid && !bucket.windows.individual) {
+            delete this.expected[`${id}/individual`];
+            delete this.sent[`${id}/individual`];
+          }
+          continue;
+        }
         const w = key === 'individual' ? {
           usedPercent: typeof raw.remainingPercent === 'number' ? 100 - raw.remainingPercent : NaN,
           resetsAt: raw.resetsAt, windowDurationMins: null,
@@ -125,7 +136,9 @@ export class LimitMonitor {
     if (!ids.length) issues.push('No limit buckets available');
     for (const id of ids) {
       const bucket = this.buckets.get(id);
-      if (!bucket || bucket.invalid || !Object.keys(bucket.windows).length) { issues.push(`${id}: limit data unavailable`); continue; }
+      if (!bucket || bucket.invalid || (!bucket.uncapped && !Object.keys(bucket.windows).length)) {
+        issues.push(`${id}: limit data unavailable`); continue;
+      }
       if (bucket.spendControlReached || bucket.rateLimitReachedType) blocked = true;
       for (const name of windowNames) {
         const key = `${id}/${name}`;
@@ -160,6 +173,7 @@ export class LimitMonitor {
         }
       }
     }
+    if (!blocked && !windows.length && !issues.length) issues.push('No metered quota windows available');
     const health = issues.length ? 'unknown' : blocked ? 'blocked' : 'fresh';
     if (health !== this.health && health !== 'fresh') {
       const reason = this.ordinaryUsageBlocked ? 'Ordinary usage blocked pending account confirmation'

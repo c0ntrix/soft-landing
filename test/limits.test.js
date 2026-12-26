@@ -158,6 +158,70 @@ test('default monitors all buckets including member spend window', () => {
   assert.equal(r.canStart, false); assert.equal(r.actions[0].key, 'special/individual');
   assert.equal(r.actions[0].severity, 'handoff');
 });
+
+const uncapped = { individualLimit: { limit: 'unlimited', used: '4', remainingPercent: 100, resetsAt: reset } };
+const capped = { individualLimit: { limit: '100', used: '96', remainingPercent: 4, resetsAt: reset } };
+
+test('an unlimited spend cap adds no percentage, deadline, warning or expected window', () => {
+  const m = make({ warningRemaining: 100 });
+  const rateLimits = { ...uncapped, primary: window(5, reset + 3600) };
+  const result = m.ingest({ rateLimits }, reset * 1000 - 1, true);
+  assert.deepEqual(result.windows.map(w => w.key), ['codex/primary']);
+  assert.deepEqual(result.actions.map(w => w.key), ['codex/primary']);
+  assert.deepEqual(m.saved().expected, { 'codex/primary': true });
+  assert.equal(m.evaluate(reset * 1000).canStart, true);
+  assert.equal(m.ingest({ rateLimits: { primary: rateLimits.primary } }, reset * 1000, true).canStart, true);
+});
+
+test('an uncapped pool neither supplies quota nor blocks a healthy metered pool', () => {
+  const codex = { primary: window(5) };
+  const data = { rateLimitsByLimitId: { codex, other: uncapped } };
+  const m = make(), updates = new Map();
+  assert.equal(m.ingest(data, now, true).canStart, true);
+  m.ingest({ rateLimits: { limitId: 'other', ...uncapped } }, now + 1, false, updates);
+  assert.equal(m.ingest({ rateLimits: codex }, now + 2, true, updates).canStart, true);
+  const only = make({ limitIds: ['other'] }).ingest(data, now, true);
+  assert.equal(only.health, 'unknown');
+  assert.deepEqual(only.windows, []);
+  assert.equal(only.canStart, false);
+  for (const block of [{ spendControlReached: true }, { rateLimitReachedType: 'rate_limit_reached' }]) {
+    const result = make().ingest({ rateLimitsByLimitId: { codex, other: { ...uncapped, ...block } } }, now, true);
+    assert.equal(result.health, 'blocked');
+  }
+  m.ingest({ rateLimitsByLimitId: { codex: { ...codex, ...capped }, other: capped } }, now + 3, true);
+  assert.equal(m.ingest(data, now + 4, true).canStart, false, 'the other pool cannot remove the Codex allowance');
+  assert.equal(m.saved().expected['codex/individual'], true);
+});
+
+test('only an explicit full uncapped reading retires the saved allowance for that pool', () => {
+  const m = make();
+  m.ingest({ rateLimits: { primary: window(10), ...capped } }, now, true);
+  const resumed = new LimitMonitor(validateConfig(), m.saved());
+  const healthy = { primary: window(10) };
+  assert.equal(resumed.ingest({ rateLimits: healthy }, now + 1, true).canStart, false);
+  assert.equal(resumed.ingest({ rateLimits: uncapped }, now + 2).canStart, false);
+  assert.equal(resumed.ingest({ rateLimits: { ...uncapped, ...healthy } }, now + 3, true).canStart, true);
+  assert.equal(resumed.saved().sent['codex/individual'], undefined);
+  assert.equal(resumed.saved().expected['codex/individual'], undefined);
+  assert.equal(m.saved().expected['codex/individual'], true);
+  assert.equal(resumed.ingest({ rateLimits: uncapped }, now + 4, true).canStart, false, 'primary is still expected');
+  assert.equal(resumed.ingest({ rateLimits: healthy }, now + 5, true).canStart, true);
+  assert.equal(resumed.ingest({ rateLimits: capped }, now + 6).actions[0].severity, 'handoff');
+});
+
+test('uncapped updates and overlapping replies never erase a real spend limit', () => {
+  const later = { individualLimit: { ...uncapped.individualLimit, resetsAt: reset + 3600 } };
+  for (const [event, reply] of [[later, capped], [capped, later]]) {
+    const m = make(), updates = new Map();
+    m.ingest({ rateLimits: { primary: window(10), ...capped } }, now, true);
+    assert.equal(m.ingest({ rateLimits: event }, now + 1, false, updates).canStart, false);
+    const result = m.ingest({ rateLimits: { primary: window(10), ...reply } }, now + 2, true, updates);
+    assert.equal(result.canStart, false);
+    assert.equal(result.windows.find(w => w.key === 'codex/individual').remaining, 4);
+    assert.equal(m.saved().expected['codex/individual'], true);
+  }
+});
+
 test('missing known bucket/window remains unknown after process restart', () => {
   const m = make(); m.ingest(payload(0, 0), now, true);
   const n = new LimitMonitor(validateConfig(), m.saved());
