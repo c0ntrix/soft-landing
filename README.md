@@ -10,21 +10,25 @@ of what’s done, what’s uncertain and what to check next.
 
 ## Install
 
-Paste this into your coding agent.
+Paste this into Codex or Claude Code. To choose individual chats,
+replace `for all my chats` with `only when I ask`.
 
 ```text
 Install Soft Landing for all my chats using
 https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
 ```
 
-[Read the instructions](INSTALL.md) or [install manually](#manual-installation).
-Once the plugin is active, work as usual. It checks every chat in the
-profile where you installed it.
+- **Codex** · Reopen your chat and review both commands in `/hooks`.
+  Checks start once you trust them.
+- **Claude Code** · Run `/soft-landing-quota` after a response to
+  see whether Claude reports usage.
 
-Prefer to choose per chat? Ask for the [only when I ask](docs/AGENT-SETUP.md#choose-which-chats-to-protect)
-setting during setup. Then start your first prompt like this.
+For all chats, work as usual. With [Only when I ask](docs/AGENT-SETUP.md#choose-which-chats-to-protect),
+start your first prompt with `Use Soft Landing.`
 
 > Use Soft Landing. Fix the login timeout and run the tests.
+
+[Read the instructions](INSTALL.md) · [Install manually](#manual-installation) · [OpenCode and Gemini CLI](#opencode-gemini-cli-and-manual-saves)
 
 ## When should it pause?
 
@@ -32,8 +36,8 @@ setting during setup. Then start your first prompt like this.
 
 | Remaining | What happens |
 | --- | --- |
-| **20%** | Your agent gets a request to save progress at a safe point. |
-| **10%** | Soft Landing holds new prompts. Codex is asked to wrap up. Claude Code stops after a batch of tools. |
+| **20%** | Soft Landing asks your agent to save progress at a safe point. |
+| **10%** | Soft Landing holds new prompts. It asks Codex to wrap up. Claude Code stops after a batch of tools. |
 
 Want more room? Set [Codex](docs/AGENT-SETUP.md#codex-plugin) or
 [Claude Code](docs/AGENT-SETUP.md#claude-code-plugin) to `30/15`.

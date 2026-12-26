@@ -83,5 +83,5 @@ reload step and whether automatic quota checks are available. Do not
 start another task, save test notes in the project, change sign-ins,
 buy credits or redeem a reset to verify the install.
 
-[Setup, thresholds and removal](https://github.com/c0ntrix/soft-landing/blob/main/docs/AGENT-SETUP.md) ·
+[Update or remove](https://github.com/c0ntrix/soft-landing/blob/main/docs/AGENT-SETUP.md#update-or-remove) ·
 [Optional desktop tools](https://github.com/c0ntrix/soft-landing/blob/main/INSTALLATION.md)

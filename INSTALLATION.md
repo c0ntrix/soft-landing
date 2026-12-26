@@ -138,6 +138,9 @@ With the current skill installed, you can also ask in your existing chat
 
 ## Update
 
+For an in-chat install, see [update or remove](docs/AGENT-SETUP.md#update-or-remove).
+The following steps apply to the desktop ZIPs.
+
 Stop active tasks first. Keep your project folders and their
 `.soft-landing/` records in place. Use the same Codex profile as before.
 
@@ -169,6 +172,9 @@ Keep project records private. [Check Git tracking](SECURITY.md#keep-task-records
 before staging files.
 
 ## Uninstall
+
+For plugins or the standalone skill, use the [agent guide](docs/AGENT-SETUP.md#update-or-remove).
+For desktop installations, follow the steps below.
 
 Stop active tasks. Remove the MCP server entry from any agents you
 connected and restart them. Remove the extracted folder or the installed

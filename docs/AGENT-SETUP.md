@@ -151,6 +151,41 @@ next prompt yourself. Claude Code can put a held prompt back in the
 composer. Check the draft before typing a new command. Use one quota
 integration at a time.
 
+## Update or remove
+
+Finish current work first. Keep each project's `.soft-landing/` folder
+if you want to use its saves later. Reload the client after any change.
+
+**Codex plugin** · For a GitHub install following the default branch, run
+`codex plugin marketplace upgrade soft-landing`. Review changed hooks
+again in `/hooks`. If you installed a pinned version, remove the plugin
+and marketplace first, then [install the new version](#codex-plugin).
+To uninstall, run both commands in this order.
+
+```sh
+codex plugin remove soft-landing@soft-landing
+codex plugin marketplace remove soft-landing
+```
+
+**Claude Code plugin** · Open the [Installed tab](https://code.claude.com/docs/en/plugins/install)
+in `/plugin`. Select Soft Landing and choose **Update now**, **Disable**
+or **Uninstall**. Check the scope before changing a project installation.
+Use `/reload-plugins` to refresh the conversation.
+
+**Standalone skill** · In the same project, run
+`npx skills update soft-landing -p` or `npx skills remove soft-landing`.
+For a personal installation, use `-g` in place of `-p`, or add `-g` to
+the remove command. Review the selected agents. Some share the same
+folder. If you copied the skill by hand, update or remove only that
+copy. Keep any local edits separately.
+
+**Desktop** · [Update the installation](../INSTALLATION.md#update) or
+[remove the launcher and installed files](../INSTALLATION.md#uninstall).
+An older desktop install may already supply a Codex skill. To keep
+the shortcut when moving to the plugin, [disable that skill by its
+exact path](https://learn.chatgpt.com/docs/build-skills) in Codex.
+Alternatively use **OPEN** from the extracted ZIP for the desktop menu.
+
 ## Optional integrations
 
 The sections below cover the older terminal launcher and local MCP
