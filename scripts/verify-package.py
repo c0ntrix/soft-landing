@@ -15,8 +15,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 VERSION = json.loads((ROOT / 'package.json').read_text())['version']
 
-def run(args, expected=0, **kwargs):
-    result = subprocess.run([str(a) for a in args], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60, **kwargs)
+def run(args, expected=0, stderr=subprocess.PIPE, **kwargs):
+    result = subprocess.run([str(a) for a in args], stdout=subprocess.PIPE, stderr=stderr,
+                            text=True, encoding='utf-8', errors='replace', timeout=60, **kwargs)
     if result.returncode != expected:
         raise AssertionError(f'{args}: exit {result.returncode}\n{result.stdout}\n{result.stderr}')
     return result.stdout
@@ -244,16 +245,29 @@ def verify(target, codex_check=False):
         marker.write_text('preserve me')
         offline(command, expected=1)
         assert marker.read_text() == 'preserve me'
-        # An interrupted extraction can leave valid but incomplete JavaScript.
-        # An old app must not make a no-op installer appear to have succeeded.
+        # A helper truncated to a comment is still valid JavaScript. An old
+        # installation must not make a no-op installer appear to succeed.
         launcher.unlink()
-        helper = package / 'soft-landing/install.cjs'
-        original = helper.read_bytes()
-        helper.write_bytes(original.splitlines()[0])
-        output = offline(command, expected=1)
-        assert 'Installation finished' not in output and not os.path.lexists(launcher)
-        assert marker.read_text() == 'preserve me'
-        helper.write_bytes(original)
+        def reject_damage():
+            output = offline(command, expected=1, stderr=subprocess.STDOUT)
+            assert 'missing or damaged' in output and 'Installation finished' not in output, output
+            assert not os.path.lexists(launcher) and marker.read_text() == 'preserve me'
+        for file in (package / 'soft-landing/install.cjs', payload / 'app/runtime' / runtime):
+            saved = file.rename(base / file.name)
+            file.write_bytes(b'// truncated')
+            reject_damage()
+            file.unlink()
+            if os.name != 'nt':
+                file.symlink_to(saved)
+                reject_damage()
+                file.unlink()
+            saved.rename(file)
+        if os.name != 'nt':
+            pins = package / 'soft-landing/install.sha256'
+            original = pins.read_bytes()
+            pins.write_bytes(original.splitlines(keepends=True)[0])
+            reject_damage()
+            pins.write_bytes(original)
         # The documented manual update preserves the backup and unrelated desktop files.
         backup = base / 'previous installation'
         installed.rename(backup)

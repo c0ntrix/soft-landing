@@ -127,7 +127,6 @@ def add_runtime(target, platform):
     (target / name).write_bytes(binary)
     (target / name).chmod(0o755)
     (target / 'runtime.json').write_text(json.dumps({'version': NODE, 'sha256': digest(binary), 'source': f'https://nodejs.org/dist/{NODE}/{path}', 'archiveSha256': expected}, indent=2) + '\n')
-    (target / 'node.sha256').write_text(f'{digest(binary)}  {name}\n')
     if platform != 'windows-x64':
         (target / 'arch.txt').write_text('arm64\n' if platform.endswith('arm64') else 'x86_64\n')
 
@@ -176,6 +175,12 @@ def build(platform, out):
         normalize_text(stage)
         # Machine-readable provenance for every shipped source and binary.
         manifest = {p.relative_to(stage).as_posix(): digest(p.read_bytes()) for p in stage.rglob('*') if p.is_file()}
+        if platform != 'windows-x64':
+            # macOS checks these files with shasum before starting Node.
+            files = ('install.cjs', 'skills/soft-landing/app/runtime/node')
+            pins = ''.join(f'{manifest["soft-landing/" + file]}  {file}\n' for file in files).encode('ascii')
+            (stage / 'soft-landing/install.sha256').write_bytes(pins)
+            manifest['soft-landing/install.sha256'] = digest(pins)
         (stage / 'CONTENTS.sha256.json').write_bytes((json.dumps(manifest, indent=2, sort_keys=True) + '\n').encode())
         write_zip(stage, out / (name + '.zip'))
 
