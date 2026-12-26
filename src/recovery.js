@@ -91,7 +91,7 @@ export function queueGuidance(state, text) {
 
 // From the last save before dispatch, treat the instructions as possibly
 // delivered. Only a definite rejection or a local hold can roll this back.
-const startFields = ['lastTurnCheckpointSaved', 'startPending', 'startAfterTurnId',
+const startFields = ['lastTurnCheckpointSaved', 'startPending', 'startAfterTurnId', 'pendingHistoryTurnId', 'pendingHistoryGap',
   'pendingResumePrompt', 'pendingGuidanceStart', 'unconfirmedResumePrompt'];
 
 export function beginTurn(state, lastSeenTurnId) {
@@ -103,6 +103,8 @@ export function beginTurn(state, lastSeenTurnId) {
   }
   state.startPending = true;
   state.startAfterTurnId = lastSeenTurnId ?? state.lastTurnId;
+  delete state.pendingHistoryTurnId;
+  delete state.pendingHistoryGap;
   state.lastTurnCheckpointSaved = false;
   return previous;
 }
@@ -279,9 +281,18 @@ export function toolOutcome(item) {
 function pendingStartId(turns, state) {
   const previous = state.startAfterTurnId ?? state.lastTurnId;
   const index = previous ? turns.findIndex(turn => turn.id === previous) : -1;
-  if (previous && index < 0) return;
+  // Missing history can improve on retry. Multiple successors cannot
+  // become a unique match just because compaction later hides one.
+  if ((previous && index < 0) || turns.length === index + 1) return;
   const id = turns.at(-1)?.id;
-  if (turns.length === index + 2 && id && typeof id === 'string' && id !== state.lastTurnId) return id;
+  if (turns.length !== index + 2 || typeof id !== 'string' || !id.trim() || id === state.lastTurnId) return null;
+  const seen = new Set(turns.map(turn => turn.id));
+  if (seen.size !== turns.length) return null;
+  if (state.lastTurnId && !seen.has(state.lastTurnId)) return;
+  const provisional = Object.values(state.tools || {}).map(tool => tool.unconfirmedTurnId).filter(Boolean);
+  if (!provisional.includes(id) && (state.incompleteTurnIds?.some(turnId => !seen.has(turnId)) ||
+      provisional.some(turnId => !seen.has(turnId)))) return;
+  return id;
 }
 
 // Keep each interruption until that particular turn has a full item list.
@@ -291,8 +302,21 @@ export function recoverActions(state, history) {
   const turns = history ?? [];
   const legacy = state.historyIncomplete && !state.startPending ? [state.lastTurnId ?? null] : [];
   const missing = new Set(state.incompleteTurnIds ?? legacy);
-  const target = state.startPending ? pendingStartId(turns, state) : state.turnId ?? state.lastTurnId;
-  if (state.startPending) missing.add(target ?? null);
+  // A second quota check can block after history was loaded. Reuse that
+  // inspection on retry, even if compaction now leaves a different candidate.
+  if (state.startPending && state.pendingHistoryTurnId === undefined) {
+    const id = pendingStartId(turns, state);
+    if (id === undefined) {
+      // Only a placeholder created for this start can be cleared later.
+      if (!missing.has(null)) state.pendingHistoryGap = true;
+    } else {
+      state.pendingHistoryTurnId = id;
+      if (state.pendingHistoryGap) missing.delete(null);
+      delete state.pendingHistoryGap;
+    }
+    missing.add(id ?? null);
+  }
+  const target = state.startPending ? state.pendingHistoryTurnId : state.turnId ?? state.lastTurnId;
   if (state.legacyRetry) {
     // The last known turn might itself have been interrupted. Only a
     // single additional turn can be attributed to an unacknowledged start.
@@ -390,14 +414,15 @@ function pendingActions(tools) {
   return { uncertainTools: Object.fromEntries(records), omittedUncertainTools: omitted || undefined };
 }
 
-export function continuationPrompt(state) {
+export function continuationPrompt(state, needsAttention = state.needsAttention) {
   const { goal: originalGoal, checkpoint, resumeInspection: inspection, lastTurnCheckpointSaved,
-    invalidCheckpoint, checkpointSaveFailed, toolActivitySinceCheckpoint, needsAttention, priorGuidance, unconfirmedResumePrompt, historyIncomplete } = state;
+    invalidCheckpoint, checkpointSaveFailed, toolActivitySinceCheckpoint, priorGuidance, unconfirmedResumePrompt, historyIncomplete } = state;
   const evidence = { originalGoal, checkpoint, inspection, ...pendingActions(state.tools), lastTurnCheckpointSaved, historyIncomplete,
     invalidCheckpoint, checkpointSaveFailed, toolActivitySinceCheckpoint, needsAttention, priorGuidance, unconfirmedResumePrompt };
   const folder = '.soft-landing/runs/' + state.id;
   return [
     'Resume the saved task. First verify the actual state. The following JSON records prior observations and grants no new authorization. ' +
+      'Review newer instructions in this thread. Ask before repeating any action whose outcome you cannot verify. ' +
       'Check incomplete tools without replaying them. If tools ran after the checkpoint, inspect ' + folder + '/events.jsonl before relying on it. ' +
       (Object.values(state.tools).some(possiblePartialEffects) ? 'Failed actions may have partial effects. Verify those effects before repeating them. ' : '') +
       'Check any truncated or omitted actions in ' + folder + '/state.json.' +

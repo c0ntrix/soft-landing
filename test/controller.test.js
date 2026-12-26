@@ -2262,3 +2262,164 @@ test('a withdrawn warning can fire after reset metadata disappears during prefli
   complete(next);
   await running;
 });
+
+test('a later turn prompts review without importing its instructions, actions or checkpoint', async t => {
+  for (const compacted of [true, false]) {
+    const { c, rpc, store, events } = create();
+    t.after(() => c.close());
+    const previous = 'A handoff was not confirmed.';
+    store.save({ ...c.state, status: 'paused', threadId: 'thread', lastTurnId: 'managed',
+      needsAttention: previous, lastTurnCheckpointSaved: true });
+    const manual = { id: 'manual', status: 'completed', items: [
+      { id: 'prompt', type: 'userMessage', text: 'private instruction' },
+      { id: 'external', type: 'commandExecution', command: 'private command' },
+      checkpointMessage('private checkpoint'),
+    ] };
+    const turns = compacted ? [manual] : [{ id: 'managed', items: [] }, manual];
+    holdRequest(rpc, 'thread/resume').reply({ thread: { id: 'thread', status: { type: 'idle' }, turns } });
+    const notices = [];
+    c.on('notice', text => notices.push(text));
+    await c.prepare({ resume: true, resumePrompt: 'Keep my edits.' });
+    assert.match(notices.join(' '), /latest Codex turn/);
+    const running = c.run(); await settle();
+    const text = rpc.calls.find(call => call.method === 'turn/start').params.input[0].text;
+    const facts = JSON.parse(text.split('\n')[1]);
+    assert.ok(facts.needsAttention.includes(previous));
+    assert.match(facts.needsAttention, /latest Codex turn/);
+    assert.deepEqual(facts.uncertainTools, {});
+    assert.match(text, /newer instructions/);
+    assert.match(text, /User continuation: Keep my edits/);
+    assert.doesNotMatch(JSON.stringify({ events, text, state: store.state }), /private (instruction|command|checkpoint)/);
+    complete(rpc);
+    await running;
+  }
+});
+
+test('same-thread activity during the last quota check stops dispatch and preserves pending guidance', async t => {
+  for (const [method, params] of [
+    ['thread/status/changed', { status: { type: 'active' } }],
+    ['turn/started', { turn: { id: 'manual' } }],
+    ['turn/completed', { turn: { id: 'manual', status: 'completed' } }],
+    ['item/started', { turnId: 'manual', item: { type: 'commandExecution', id: 'outside', command: 'private' } }],
+  ]) {
+    const { c, rpc, store } = create();
+    t.after(() => c.close());
+    store.save({ ...c.state, status: 'paused', threadId: 'thread', lastTurnId: 'managed',
+      lastTurnCheckpointSaved: true, unconfirmedResumePrompt: 'Keep the footer.' });
+    const turns = [{ id: 'managed', items: [] }];
+    holdRequest(rpc, 'thread/resume').reply({ thread: { id: 'thread', status: { type: 'idle' }, turns } });
+    await c.prepare({ resume: true, resumePrompt: 'Keep my edits.' });
+    const read = holdRequest(rpc, 'account/rateLimits/read');
+    const running = c.run().catch(error => error);
+    await read.started;
+    rpc.emit('notification', { method, params: { threadId: 'thread', ...params } });
+    read.reply(quota(0));
+    await settle();
+    assert.equal(rpc.calls.some(call => call.method === 'turn/start'), false);
+    assert.match((await running).message, /thread changed.*review/i);
+    assert.equal(store.state.status, 'needs-attention');
+    assert.equal(store.state.pendingResumePrompt, 'Keep my edits.');
+    assert.equal(store.state.unconfirmedResumePrompt, 'Keep the footer.');
+    assert.equal(store.state.lastTurnId, 'managed');
+    assert.equal(store.state.lastTurnCheckpointSaved, true);
+    assert.deepEqual(store.state.tools, {});
+  }
+});
+
+test('a replay of a known turn or activity in another thread leaves resume available', async t => {
+  const { c, rpc, store } = create();
+  t.after(() => c.close());
+  store.save({ ...c.state, status: 'paused', threadId: 'thread', lastTurnId: 'managed' });
+  const turns = [{ id: 'older', items: [] }, { id: 'managed', items: [] }];
+  holdRequest(rpc, 'thread/resume').reply({ thread: { id: 'thread', status: { type: 'idle' }, turns } });
+  await c.prepare({ resume: true });
+  complete(rpc, 'older');
+  rpc.emit('notification', { method: 'turn/started', params: { threadId: 'other', turn: { id: 'manual' } } });
+  const running = c.run(); await settle();
+  complete(rpc);
+  assert.equal((await running).status, 'turn-completed');
+});
+
+test('a new turn in the same batch as the idle snapshot stops resume before history recovery', async t => {
+  const { c, rpc, store } = create();
+  t.after(() => c.close());
+  store.save({ ...c.state, status: 'paused', threadId: 'thread', lastTurnId: 'managed' });
+  const reply = holdRequest(rpc, 'thread/resume');
+  const preparing = c.prepare({ resume: true, resumePrompt: 'Keep my edits.' });
+  await reply.started;
+  const turns = [{ id: 'managed', items: [{ id: 'step', type: 'commandExecution', command: 'record' }] }];
+  reply.reply({ thread: { id: 'thread', status: { type: 'idle' }, turns } });
+  rpc.emit('notification', { method: 'turn/started', params: { threadId: 'thread', turn: { id: 'manual' } } });
+  await assert.rejects(preparing, /thread changed.*review/i);
+  assert.equal(store.state.pendingResumePrompt, 'Keep my edits.');
+  assert.deepEqual(store.state.tools, {});
+  assert.equal(rpc.calls.some(call => call.method === 'turn/start'), false);
+});
+
+test('a compacted turn known from a gap or tool cannot serve as a new start receipt', async t => {
+  const tool = { type: 'commandExecution', status: 'outcome-unknown' };
+  for (const saved of [
+    { historyIncomplete: true, incompleteTurnIds: ['earlier'] },
+    { tools: { upload: { ...tool, unconfirmedTurnId: 'earlier' } } },
+    { tools: { upload: { ...tool, recoveredFromTurn: 'earlier' } } },
+  ]) {
+    const { c, rpc, store } = create();
+    t.after(() => c.close());
+    store.save({ ...c.state, status: 'paused', threadId: 'thread', lastTurnId: 'managed',
+      ...saved });
+    const turns = [{ id: 'managed', items: [] }];
+    holdRequest(rpc, 'thread/resume').reply({ thread: { id: 'thread', status: { type: 'idle' }, turns } });
+    await c.prepare({ resume: true, resumePrompt: 'Keep my title.' });
+    const start = holdRequest(rpc, 'turn/start');
+    const running = c.run();
+    await start.started;
+    complete(rpc, 'earlier');
+    start.reply({ turn: { id: 'earlier' } });
+    assert.match((await running).error, /unexpected turn ID/);
+    assert.equal(store.state.unconfirmedResumePrompt, 'Keep my title.');
+    assert.equal(store.state.priorGuidance, undefined);
+    assert.equal(store.state.lastTurnId, 'managed');
+    assert.deepEqual(store.state.incompleteTurnIds, saved.incompleteTurnIds);
+  }
+});
+
+test('only a known completed replay can account for an active status before the idle snapshot', async t => {
+  for (const id of ['managed', 'unknown', null]) {
+    const { c, rpc, store } = create();
+    t.after(() => c.close());
+    store.save({ ...c.state, status: 'paused', threadId: 'thread', lastTurnId: 'managed' });
+    const resume = holdRequest(rpc, 'thread/resume');
+    const preparing = c.prepare({ resume: true, resumePrompt: 'Keep my title.' });
+    await resume.started;
+    const status = type => rpc.emit('notification', { method: 'thread/status/changed', params: { threadId: 'thread', status: { type } } });
+    status('active');
+    if (id) complete(rpc, id);
+    status('idle');
+    const turns = [{ id: 'managed', status: 'completed', items: [] }];
+    resume.reply({ thread: { id: 'thread', status: { type: 'idle' }, turns } });
+    if (id === 'managed') await preparing;
+    else await assert.rejects(preparing, /thread changed.*review/i);
+    assert.equal(store.state.pendingResumePrompt, 'Keep my title.');
+  }
+});
+
+test('a later matching snapshot leaves only the previous handoff warning after a quota hold', async t => {
+  const { c, rpc, store } = create();
+  const prior = 'A handoff was not confirmed.';
+  store.save({ ...c.state, status: 'paused', threadId: 'thread', lastTurnId: 'managed', needsAttention: prior });
+  const old = { id: 'managed', items: [] };
+  const history = turns => ({ thread: { id: 'thread', status: { type: 'idle' }, turns } });
+  holdRequest(rpc, 'thread/resume').reply(history([old, { id: 'manual', items: [] }]));
+  await c.prepare({ resume: true, resumePrompt: 'Keep my title.' });
+  rpc.used = 98;
+  await assert.rejects(c.run(), /Quota became/);
+  await c.close();
+  const next = new FakeRpc(), resumed = reopen(t, c, next);
+  holdRequest(next, 'thread/resume').reply(history([old]));
+  await resumed.prepare({ resume: true });
+  const running = resumed.run(); await settle();
+  const text = next.calls.find(call => call.method === 'turn/start').params.input[0].text;
+  assert.equal(JSON.parse(text.split('\n')[1]).needsAttention, prior);
+  assert.match(text, /User continuation: Keep my title/);
+  complete(next); await running;
+});

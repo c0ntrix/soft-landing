@@ -105,6 +105,13 @@ turns against Codex history, flags missing actions and keeps gaps visible
 when history is incomplete. An accepted command can still have an uncertain
 external outcome. Verify it before retrying.
 
+If the thread has newer activity than the saved turn, Soft Landing asks
+you and Codex to check for later instructions. New, unmatched activity
+during the resume checks can stop the attempt before a turn starts.
+After a lost start reply, a single later turn can be a possible match.
+Several candidates stay ambiguous even if a shorter history later shows
+only one. Check the original thread before repeating an action.
+
 The review flags failed remote calls, multi-file edits and moves that
 may have taken effect in part. For failed commands, a reported interruption,
 a timeout exit (124), a missing or contradictory exit code, or a signal
@@ -139,7 +146,8 @@ The server checks the launch path and directory identity around each call.
 An unavailable or replaced folder invalidates the connection. The optional
 `--share` reference binds the reviewed folder, notes, saved file checks and
 warnings. These can flag active work or pending guidance without sending
-the guidance itself. A fresh server rejects a changed reference. The
+the guidance itself. An open server also checks the share when listing or
+reviewing it. A changed record requires a new preview. The
 reference does not authenticate clients. Trust the agent and project
 before connecting.
 

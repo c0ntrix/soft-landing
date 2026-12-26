@@ -265,6 +265,7 @@ export class Controller extends EventEmitter {
       this.state.resumeInspection = snapshot(this.cwd, this.state.checkpoint?.files || []);
       this.store.event('resume-inspection', this.state.resumeInspection);
       this.persist();
+      this.resumeActivity = new Set();
       session = await this.loadThread(options);
     } else {
       this.state.status = 'creating-thread';
@@ -299,8 +300,14 @@ export class Controller extends EventEmitter {
     if (resumeId) {
       const { thread } = session;
       this.previousTurns = new Set(thread.turns?.map(turn => turn.id));
+      this.checkResumeActivity();
       this.lastSeenTurnId = thread.turns?.at(-1)?.id;
       this.recordHistory(thread.turns);
+      if (this.lastSeenTurnId && this.lastSeenTurnId !== this.state.lastTurnId) {
+        const warning = 'The latest Codex turn may contain activity outside the saved checkpoint. Review newer instructions and verify outcomes before repeating any action.';
+        this.resumeAttention = [this.state.needsAttention, warning].filter(Boolean).join(' ');
+        this.emit('notice', warning);
+      }
       if (this.state.historyIncomplete) {
         this.store.event('incomplete-history', { lastTurnId: this.state.lastTurnId, turnIds: this.state.incompleteTurnIds });
         this.emit('notice', 'Codex did not return the full interrupted turn. Verify any effects before repeating an action.');
@@ -317,6 +324,11 @@ export class Controller extends EventEmitter {
     this.persist();
     if (this.cancelled) throw this.cancelled;
     this.ready = true;
+  }
+  checkResumeActivity() {
+    if (this.resumeActivity && (this.resumeStatus || [...this.resumeActivity].some(id => !id || !this.previousTurns.has(id)))) {
+      this.abortPreflight(new Error('The saved thread changed during resume. Review the Codex thread and verify any actions before resuming again.'));
+    }
   }
   checkBeforeDispatch(previous) {
     // Saving the start record can span a reset, midnight or system sleep.
@@ -346,6 +358,7 @@ export class Controller extends EventEmitter {
     catch (error) { this.abortPreflight(error); }
     if (this.finished) throw this.cancelled || new Error(this.state.error || 'Controller stopped');
     if (this.unsupportedRequest) throw new Error(this.unsupportedRequest);
+    this.checkResumeActivity();
     if (!this.state.limits.canStart) {
       this.state.status = 'waiting-for-budget'; this.persist();
       throw new Error('Quota became critical or unavailable before turn start. Resume manually later.');
@@ -353,7 +366,19 @@ export class Controller extends EventEmitter {
     // Setup can cross the stop threshold and recover before this final read.
     // The next drop must still reach the new turn, including on first start.
     this.monitor.rearmHandoffs(this.state.limits.windows);
-    const prompt = this.resuming || resumePrompt !== undefined ? continuationPrompt(this.state) : this.state.goal;
+    const prompt = this.resuming || resumePrompt !== undefined ? continuationPrompt(this.state, this.resumeAttention) : this.state.goal;
+    // Compaction can omit an earlier interrupted turn from this snapshot.
+    // Its ID still cannot acknowledge a new instruction.
+    if (this.previousTurns) {
+      const { startAfterTurnId, pendingHistoryTurnId, incompleteTurnIds } = this.state;
+      for (const id of [startAfterTurnId, pendingHistoryTurnId, ...(incompleteTurnIds ?? [])]) {
+        if (id) this.previousTurns.add(id);
+      }
+      for (const tool of Object.values(this.state.tools)) {
+        if (tool.unconfirmedTurnId) this.previousTurns.add(tool.unconfirmedTurnId);
+        if (tool.recoveredFromTurn) this.previousTurns.add(tool.recoveredFromTurn);
+      }
+    }
     const previous = beginTurn(this.state, this.lastSeenTurnId);
     this.state.error = null;
     this.state.status = 'starting';
@@ -479,7 +504,21 @@ export class Controller extends EventEmitter {
       throw new Error('Codex switched away from ChatGPT billing. Check your login before resuming.');
     }
     if (method === 'account/rateLimits/updated') { this.acceptLimits(p, false, at, updates); return; }
-    if (!this.turnRequested || p?.threadId !== this.state.threadId) return;
+    if (p?.threadId !== this.state.threadId) return;
+    if (!this.turnRequested) {
+      // Notifications can share a batch with the idle snapshot or the final
+      // quota read. Ignore replays of turns already in the snapshot.
+      if (!this.resumeActivity) return;
+      if (method === 'thread/status/changed') {
+        if (p.status?.type === 'active') this.resumeStatus = 'active';
+        if (!this.previousTurns && p.status?.type === 'idle' && this.resumeStatus === 'completed') this.resumeStatus = null;
+      }
+      if (['turn/started', 'turn/completed', 'item/started', 'item/completed'].includes(method)) {
+        if (method === 'turn/completed' && this.resumeStatus === 'active') this.resumeStatus = 'completed';
+        this.resumeActivity.add(p.turn?.id ?? p.turnId);
+      }
+      return;
+    }
     // Only the turn/start reply identifies our turn. Even turn/started may
     // announce a different one. Keep its ID for older, untagged item events.
     if (method === 'turn/started' && !this.state.turnId) this.announcedTurnId = p.turn?.id;

@@ -376,8 +376,11 @@ export class RunStore {
       .some(key => state[key] != null && typeof state[key] !== 'string');
     const invalidWarnings = ['warnings', 'pendingWarnings'].some(key => state[key] != null && (!Array.isArray(state[key]) || !state[key].every(record)));
     const invalidTools = state.tools != null && (!record(state.tools) || !Object.values(state.tools).every(record));
-    const invalidHistory = state.incompleteTurnIds != null && (!Array.isArray(state.incompleteTurnIds) ||
-      state.incompleteTurnIds.some(id => id !== null && (typeof id !== 'string' || !id)));
+    const invalidTurnId = id => id !== null && (typeof id !== 'string' || !id.trim());
+    const invalidHistory = (state.incompleteTurnIds != null && (!Array.isArray(state.incompleteTurnIds) ||
+      state.incompleteTurnIds.some(invalidTurnId))) ||
+      (state.pendingHistoryTurnId !== undefined && invalidTurnId(state.pendingHistoryTurnId)) ||
+      (state.pendingHistoryGap !== undefined && typeof state.pendingHistoryGap !== 'boolean');
     const files = state.checkpoint?.files;
     const invalidCheckpoint = (state.checkpoint != null && !record(state.checkpoint)) ||
       (files != null && (!Array.isArray(files) || files.some(file => typeof file !== 'string')));

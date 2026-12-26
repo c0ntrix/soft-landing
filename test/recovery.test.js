@@ -278,3 +278,64 @@ test('interrupted starts recover paths and exit details without treating history
   }
   assert.doesNotMatch(JSON.stringify(state), /private/);
 });
+
+test('a retry with compacted history cannot assign a different turn to one lost start', () => {
+  const old = { id: 'old', items: [] };
+  const lost = { id: 'lost', items: [{ type: 'commandExecution', id: 'receipt', command: 'request review' }] };
+  const manual = { id: 'manual', items: [{ type: 'commandExecution', id: 'foreign', command: 'private' }] };
+  for (const first of [[old, lost], [old, { id: 'lost', itemsView: 'summary', items: [] }], [old, lost, manual]]) {
+    const state = { tools: {}, lastTurnId: 'old', startPending: true, historyIncomplete: true };
+    recoverActions(state, first);
+    const saved = structuredClone(state);
+    const previous = beginTurn(state, 'manual');
+    Object.assign(state, previous);
+    recoverActions(state, [old, manual]);
+    assert.equal(state.tools.foreign, undefined);
+    assert.deepEqual(state.incompleteTurnIds, saved.incompleteTurnIds);
+    assert.equal(state.lastTurnId, 'old');
+    recoverActions(state, [old, lost, manual]);
+    if (first.length === 2) {
+      assert.equal(state.tools.receipt.recoveredFromTurn, 'lost');
+      assert.equal(state.historyIncomplete, undefined);
+    } else {
+      assert.deepEqual(state.tools, {});
+      assert.equal(state.historyIncomplete, true);
+    }
+  }
+});
+
+test('a sole candidate cannot fill a saved gap or contradict a provisional turn missing from history', () => {
+  const turns = [{ id: 'old', items: [] }, { id: 'manual', items: [{ type: 'commandExecution', id: 'foreign' }] }];
+  for (const extra of [
+    { incompleteTurnIds: [null] },
+    { incompleteTurnIds: ['missing'] },
+    { tools: { upload: { type: 'commandExecution', unconfirmedTurnId: 'missing', status: 'outcome-unknown' } } },
+  ]) {
+    const state = { tools: {}, lastTurnId: 'old', startPending: true, historyIncomplete: true, ...extra };
+    recoverActions(state, turns);
+    assert.equal(state.tools.foreign, undefined);
+    assert.equal(state.historyIncomplete, true);
+  }
+});
+
+test('matching provisional evidence survives missing history without resolving unrelated gaps', () => {
+  const old = { id: 'old', items: [] }, earlier = { id: 'earlier', items: [] };
+  const lost = { id: 'lost', items: [
+    { type: 'commandExecution', id: 'receipt', status: 'completed', exitCode: 0 },
+    { type: 'fileChange', id: 'late' },
+  ] };
+  for (const [first, gaps, provisional] of [
+    [[], undefined], [[old, lost], ['earlier']], [[old, lost], [null]], [[old, lost], undefined, true],
+  ]) {
+    const tools = { receipt: { type: 'commandExecution', status: 'outcome-unknown', unconfirmedTurnId: 'lost' } };
+    if (provisional) tools.older = { ...tools.receipt, unconfirmedTurnId: 'earlier' };
+    const state = { tools, lastTurnId: 'old', startPending: true, historyIncomplete: true, incompleteTurnIds: gaps };
+    recoverActions(state, first);
+    const retry = JSON.parse(JSON.stringify(state));
+    recoverActions(retry, [earlier, old, lost]);
+    assert.equal(retry.tools.receipt.exitCode, 0);
+    assert.equal(retry.tools.receipt.status, 'outcome-unknown');
+    assert.equal(retry.tools.late.recoveredFromTurn, 'lost');
+    assert.deepEqual(retry.incompleteTurnIds, gaps?.includes(null) ? [null] : undefined);
+  }
+});
