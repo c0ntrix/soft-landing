@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { mockTimers } from './mock-timers.js';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
@@ -285,7 +286,7 @@ test('status preserves a legacy checkpoint without inferring a missing checkpoin
 });
 
 test('grace deadline interrupts a still-running turn without another model call', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  mockTimers(t, { apis: ['setTimeout'] });
   const { c, rpc } = create({ graceSeconds: 10 }); await c.prepare({ goal: 'test' }); c.state.turnId = 'turn';
   c.acceptLimits(quota(95)); await c.queue;
   t.mock.timers.tick(10000); await Promise.resolve();
@@ -758,7 +759,7 @@ test('a disconnect before the start reply preserves unconfirmed actions but cann
 });
 
 test('a pending warning receipt cannot stall a handoff, its grace period or a manual interruption', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  mockTimers(t, { apis: ['setTimeout'] });
   const { c, rpc, store } = create({ graceSeconds: 10 });
   t.after(() => c.close());
   await c.prepare({ goal: 'test' });
@@ -823,7 +824,7 @@ test('a tool remains unconfirmed across either gap between the state and journal
 });
 
 test('freshness expires on time even while a quota poll is still unanswered', async t => {
-  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: Date.now() });
+  mockTimers(t, { apis: ['Date', 'setInterval', 'setTimeout'], now: Date.now() });
   const { c, rpc } = create({ pollSeconds: 10, staleSeconds: 20 });
   t.after(() => c.close());
   await c.prepare({ goal: 'test' });

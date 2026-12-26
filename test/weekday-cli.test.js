@@ -19,6 +19,8 @@ const quota = { rateLimits: {
 function fixture(t, finalRead) {
   const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-weekday-'));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  // Keep the extensionless server in CommonJS even with a project-local TMPDIR.
+  writeFileSync(join(cwd, 'package.json'), '{"type":"commonjs"}');
   const config = join(cwd, 'profile.json');
   writeFileSync(config, JSON.stringify({
     weekdayThresholds: { timeZone: 'Europe/Berlin', days: {

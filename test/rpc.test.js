@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { mockTimers } from './mock-timers.js';
 import assert from 'node:assert/strict';
 import { AppServer } from '../src/rpc.js';
 import { fileURLToPath } from 'node:url';
@@ -74,7 +75,7 @@ test('shutdown waits for a noncooperative child to exit after escalation', { ski
   t.after(() => rpc.close());
   await rpc.initialize();
   await rpc.request('ignore-term');
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  mockTimers(t, { apis: ['setTimeout'] });
   const closing = rpc.close();
   assert.equal(rpc.close(), closing);
   t.mock.timers.tick(2000);
