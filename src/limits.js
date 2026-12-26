@@ -47,9 +47,11 @@ function mergeWindow(previous, incoming, now, full, reported) {
     ...(full ? previous : incoming), usedPercent, remaining: 100 - usedPercent, at: full ? previous.at : now,
     resetsAt: metadata('resetsAt'), windowDurationMins: metadata('windowDurationMins'),
   };
-  // The next dated observation may be an event or a full reply. Keep the
-  // undated peak on this expired reading, independent of any pending read.
-  if (!full && Number.isFinite(previous.resetsAt) && previous.resetsAt * 1000 <= now) {
+  // A delayed period may itself have expired before the undated event.
+  // Keep that event separate from usage explicitly dated to the old period.
+  if (previous.resetsAt == null && reset != null && reset * 1000 <= previous.at) {
+    reading[afterExpiry] = previous;
+  } else if (!full && Number.isFinite(previous.resetsAt) && previous.resetsAt * 1000 <= now) {
     if (reset == null) reading[afterExpiry] = mergeWindow(previous[afterExpiry], incoming, now, false);
     else if (previous[afterExpiry]) reading[afterExpiry] = previous[afterExpiry];
   }

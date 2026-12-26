@@ -299,6 +299,26 @@ test('a dated update and a following reply retain undated usage received after e
   }
 });
 
+test('a delayed reset cannot consume undated usage observed at or after its expiry', () => {
+  const at = Date.parse('2026-12-28T10:00:00Z'), end = at / 1000;
+  const data = (usedPercent, resetsAt) => ({ rateLimits: { primary: { usedPercent, resetsAt } } });
+  const current = data(5, end + 17999);
+  for (const known of [true, false]) {
+    for (const [old, recent, offset, expected] of [[5, 99, -1, 99], [99, 5, -1, 5], [5, 99, 0, 99], [5, 99, 1, 5]]) {
+      const m = make(), updates = new Map();
+      if (known) m.ingest(data(old, end - 18001), at, false, updates);
+      m.ingest(data(recent), at, false, updates);
+      const late = m.ingest(data(old, end + offset), at + 1001, false, updates);
+      assert.equal(late.health, 'unknown');
+      const result = m.ingest(current, at + 1002, true, updates);
+      assert.equal(result.windows[0].usedPercent, expected);
+      assert.equal(result.windows[0].at, offset > 0 ? at + 1002 : at);
+      assert.equal(result.canStart, expected < 90);
+      assert.equal(m.ingest(current, at + 1003, true).canStart, true);
+    }
+  }
+});
+
 test('a late event explicitly tied to the old period cannot block a confirmed reset', () => {
   const m = make(), updates = new Map(), expires = now / 1000 + 1;
   m.ingest(payload(5, 5, expires), now, false, updates);
