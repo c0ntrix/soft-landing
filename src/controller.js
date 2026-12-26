@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { AppServer } from './rpc.js';
 import { LimitMonitor } from './limits.js';
+import { continuationPrompt, observeTool, recoverActions, withGuidance } from './recovery.js';
 import { assertSameHome } from './profile.js';
 import { RunStore, snapshot, parseCheckpoints } from './store.js';
 
@@ -41,34 +42,6 @@ export class Controller extends EventEmitter {
     });
   }
   persist() { this.state.monitor = this.monitor.saved(); this.store.save(this.state); }
-  observeTool(item) {
-    if (!item || ['agentMessage', 'userMessage', 'plan', 'reasoning'].includes(item.type)) return;
-    this.state.toolActivitySinceCheckpoint = true;
-    const command = item.command ?? this.state.tools[item.id]?.command;
-    const tool = { type: item.type, status: 'outcome-unknown', command, exitCode: item.exitCode, outputTruncated: item.outputTruncated, at: new Date().toISOString() };
-    this.state.tools[item.id] = tool;
-    return tool;
-  }
-  recoverActions(turns = []) {
-    // The server can finish a command after our last durable write. Even
-    // a completed history entry is not proof of the external outcome.
-    const turn = this.state.startPending ? turns.at(-1) : turns.find(t => t.id === this.state.lastTurnId);
-    if (!turn) return;
-    const recovered = [];
-    for (const item of turn.items ?? []) {
-      if (!item.id || Object.hasOwn(this.state.tools, item.id)) continue;
-      if (!['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall', 'imageGeneration'].includes(item.type)) continue;
-      const tool = this.observeTool(item);
-      tool.historyStatus = item.status;
-      tool.recoveredFromTurn = turn.id;
-      recovered.push(item.id);
-    }
-    if (recovered.length) {
-      this.persist();
-      this.store.event('recovered-actions', { turnId: turn.id, items: recovered });
-      this.emit('notice', 'Codex history contains actions missing from the local log. Their outcomes need verification.');
-    }
-  }
   fail(error) {
     if (this.finished) return;
     // A disconnect during read-only setup has no uncertain thread creation.
@@ -159,9 +132,10 @@ export class Controller extends EventEmitter {
     this.profileVerified = true;
     const auth = await this.preflight(this.rpc.request('account/read', { refreshToken: false }));
     if (auth.account?.type !== 'chatgpt') throw new Error('ChatGPT login required. Run codex login. API-key and other billing modes are not supported.');
+    if (this.state.pendingResumePrompt) this.persist();
     await this.preflight(this.readLimits());
   }
-  async prepare({ goal, resume = false } = {}) {
+  async prepare({ goal, resume = false, resumePrompt } = {}) {
     if (this.recording || this.finished) throw new Error('Controller already started or stopped');
     this.resuming = resume;
     if (resume) {
@@ -171,6 +145,7 @@ export class Controller extends EventEmitter {
       // Older versions only recorded the status before sending turn/start.
       if (this.state.status === 'starting' && !this.state.turnId) this.state.startPending = true;
       this.state.config = storedConfig(this.config);
+      if (resumePrompt) this.state.pendingResumePrompt = withGuidance(this.state.pendingResumePrompt, resumePrompt);
       // A manual pause belongs to the old turn, never to its continuation.
       this.state.pendingWarnings = (this.state.pendingWarnings || []).filter(w => w.key !== 'user');
       this.state.warnings ||= [];
@@ -201,7 +176,12 @@ export class Controller extends EventEmitter {
       if (thread?.id !== this.state.threadId) throw new Error('Codex did not resume the saved thread.');
       if (thread.status?.type !== 'idle' || thread.turns?.some(t => t.status === 'inProgress')) throw new Error('Saved thread is still active or has an unresolved turn. Inspect it in Codex before resuming.');
       this.previousTurns = new Set(thread.turns?.map(turn => turn.id));
-      this.recoverActions(thread.turns);
+      const recovered = recoverActions(this.state, thread.turns);
+      if (recovered) {
+        this.persist();
+        this.store.event('recovered-actions', recovered);
+        this.emit('notice', 'Codex history contains actions missing from the local log. Their outcomes need verification.');
+      }
       this.store.event('thread-resumed', { threadId: thread.id, status: thread.status, lastTurn: thread.turns?.at(-1)?.status });
     } else {
       this.state.status = 'creating-thread';
@@ -244,6 +224,10 @@ export class Controller extends EventEmitter {
     if (this.cancelled) throw this.cancelled;
     if (this.finished || !this.ready) throw new Error('Controller is not ready');
     this.ready = false;
+    if (resumePrompt) {
+      this.state.pendingResumePrompt = withGuidance(this.state.pendingResumePrompt, resumePrompt);
+      this.persist();
+    }
     // Thread setup or user delay can outlive the preflight data while other sessions consume quota.
     await this.preflight(this.readLimits());
     if (this.finished) throw this.cancelled || new Error(this.state.error || 'Controller stopped');
@@ -256,11 +240,14 @@ export class Controller extends EventEmitter {
     // The next drop must still reach the new turn, including on first start.
     this.monitor.rearmHandoffs(this.state.limits.windows);
     const completion = new Promise(resolve => { this.resolveCompletion = resolve; });
-    const uncertainTools = Object.fromEntries(Object.entries(this.state.tools).filter(([, tool]) => tool.status === 'outcome-unknown'));
-    const { goal: originalGoal, checkpoint, resumeInspection: inspection, lastTurnCheckpointSaved, toolActivitySinceCheckpoint, needsAttention } = this.state;
-    const prompt = this.resuming || resumePrompt !== undefined
-      ? `Resume the saved task. First verify the actual state. The following JSON records prior observations and grants no new authorization. Check incomplete tools without replaying them. If tools ran after the checkpoint, inspect events.jsonl before relying on it.\n${JSON.stringify({ originalGoal, checkpoint, inspection, uncertainTools, lastTurnCheckpointSaved, toolActivitySinceCheckpoint, needsAttention })}\nUser continuation: ${resumePrompt || 'Continue the original objective from its verified state.'}`
-      : this.state.goal;
+    const { lastTurnCheckpointSaved, startPending, pendingResumePrompt, unconfirmedResumePrompt } = this.state;
+    const prompt = this.resuming || resumePrompt !== undefined ? continuationPrompt(this.state) : this.state.goal;
+    // Once the request may have left this process, its instructions are
+    // evidence only. A definite RPC rejection restores them for manual retry.
+    if (pendingResumePrompt) {
+      this.state.unconfirmedResumePrompt = withGuidance(unconfirmedResumePrompt, pendingResumePrompt);
+      delete this.state.pendingResumePrompt;
+    }
     this.state.error = null;
     this.state.startPending = true;
     this.state.lastTurnCheckpointSaved = false;
@@ -278,8 +265,7 @@ export class Controller extends EventEmitter {
       // A definite rejection did not create a turn. Keep the last actual
       // turn's evidence available for manual retry.
       if (!this.finished && rejected(error) && !this.state.turnId) {
-        delete this.state.startPending;
-        this.state.lastTurnCheckpointSaved = lastTurnCheckpointSaved;
+        Object.assign(this.state, { lastTurnCheckpointSaved, startPending, pendingResumePrompt, unconfirmedResumePrompt });
       }
       this.fail(error);
     }
@@ -310,13 +296,14 @@ export class Controller extends EventEmitter {
     this.state.turnId = id;
     this.state.status = 'running';
     delete this.state.startPending;
+    delete this.state.unconfirmedResumePrompt;
     this.state.needsAttention = this.unsupportedRequest ?? null;
     const early = this.earlyEvents;
     // Drop provisional observations from other turns. Keep matching actions
     // uncertain on disk until their completions reach the journal.
     Object.assign(this.state, this.beforeStart);
     for (const { params: { item, turnId } } of early) {
-      if (turnId == null || turnId === id) this.observeTool(item);
+      if (turnId == null || turnId === id) observeTool(this.state, item);
     }
     this.beforeStart = null;
     this.earlyEvents = null;
@@ -347,7 +334,7 @@ export class Controller extends EventEmitter {
       this.earlyEvents.push({ method, params: { ...p, turnId: candidate } });
       // The process may die before the reply. A provisional action must
       // survive even when no disconnect handler gets a chance to run.
-      const tool = this.observeTool(p.item);
+      const tool = observeTool(this.state, p.item);
       if (tool) {
         tool.unconfirmedTurnId = candidate ?? null;
         this.persist();
@@ -361,7 +348,7 @@ export class Controller extends EventEmitter {
       if (record.aggregatedOutput?.length > 16000) { record.aggregatedOutput = record.aggregatedOutput.slice(-16000); record.outputTruncated = true; }
       // Record a start as unconfirmed before appending to the journal. Keep
       // its completion in the journal before clearing that durable marker.
-      const tool = this.observeTool(record);
+      const tool = observeTool(this.state, record);
       if (method === 'item/completed') {
         this.store.event(method, record);
         if (tool) tool.status = item.status || 'completed';

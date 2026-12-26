@@ -238,7 +238,8 @@ export class RunStore {
     }
     if (state?.id !== this.id) throw new Error(`Saved task does not match run ${this.id}. ${recovery}`);
     const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-    const invalidText = ['createdAt', 'goal', 'status', 'error', 'threadId'].some(key => state[key] != null && typeof state[key] !== 'string');
+    const invalidText = ['createdAt', 'goal', 'status', 'error', 'threadId', 'pendingResumePrompt', 'unconfirmedResumePrompt']
+      .some(key => state[key] != null && typeof state[key] !== 'string');
     const invalidWarnings = ['warnings', 'pendingWarnings'].some(key => state[key] != null && (!Array.isArray(state[key]) || !state[key].every(record)));
     const invalidTools = state.tools != null && (!record(state.tools) || !Object.values(state.tools).every(record));
     const files = state.checkpoint?.files;

@@ -42,6 +42,10 @@ input.on('line', line => {
       : { id: 'one', status: 'interrupted', items: [message, action] };
     reply({ thread: { id: threadId, status: { type: 'idle' }, turns: [previous] } });
   } else if (method === 'turn/start' && resumed) {
+    if (process.env.LOSE_RECEIPT) {
+      receipt();
+      process.exit(0);
+    }
     if (process.env.REJECT_START) {
       send({ id, error: { code: -32000, message: 'Continuation rejected' } });
       return;

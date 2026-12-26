@@ -86,6 +86,7 @@ function showStatus(cwd, values) {
   if (values.summary) return console.log(plain(formatRunSummary(state)));
   const records = (state ? [state] : listRuns(cwd)).map(run => ({
     id: run.id, status: run.status, threadId: run.threadId, goal: run.goal,
+    pendingResumePrompt: run.pendingResumePrompt, unconfirmedResumePrompt: run.unconfirmedResumePrompt,
     checkpoint: run.checkpointFile, nextStep: run.checkpoint?.nextStep,
     checkpointWarning: checkpointWarning(run), tools: run.tools,
     warnings: run.warnings, error: run.error, needsAttention: run.needsAttention,
@@ -163,8 +164,8 @@ async function runTask({ cwd, config, store, saved, prompt, menu }) {
     if (menu) console.log('\nChecking quota before starting…');
     else console.log(plain(`Run: ${store.id}\nState: ${store.dir}`));
     process.on('SIGINT', onSignal);
-    await controller.prepare({ goal: prompt, resume });
-    const state = await controller.run(resume ? { resumePrompt: prompt } : {});
+    await controller.prepare(resume ? { resume, resumePrompt: prompt } : { goal: prompt });
+    const state = await controller.run();
     console.log(taskResult(state, menu));
     if (!['turn-completed', 'paused'].includes(state.status)) process.exitCode = 2;
     return state;

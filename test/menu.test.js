@@ -110,6 +110,8 @@ test('Desktop menu displays the checkpoint summary and file preview before askin
     const store = new RunStore(cwd, 'paused-draft');
     const state = {
       id: store.id, cwd, status: 'paused', goal: 'Review the draft', lastTurnCheckpointSaved: true,
+      unconfirmedResumePrompt: 'Log the review once.',
+      pendingResumePrompt: 'Preserve the title.',
       tools: { review: { type: 'commandExecution', status: 'outcome-unknown', command: 'record review receipt' } },
     };
     writeFileSync(join(cwd, 'draft.md'), 'original draft');
@@ -132,6 +134,8 @@ test('Desktop menu displays the checkpoint summary and file preview before askin
   for (const expected of [
     '1  Paused | Review the draft',
     'Paused      Review the draft',
+    'Unconfirmed guidance Log the review once.',
+    'Pending guidance Preserve the title.',
     'Done        Saved the draft',
     'Tests       Heading check passed',
     'Changed     draft.md',

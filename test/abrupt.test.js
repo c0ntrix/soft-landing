@@ -58,20 +58,42 @@ async function start(t, scenario) {
 }
 
 test('a rejected continuation leaves the previous handoff and checkpoint facts available for retry', async t => {
-  const { closed, state, run, resume, id, env } = await start(t, 'reject');
+  const { closed, state, run, read, resume, id, env } = await start(t, 'reject');
   assert.deepEqual(await closed, [2, null]);
   const before = state();
   assert.match(before.needsAttention, /without a confirmed handoff/);
   assert.equal(before.lastTurnCheckpointSaved, true);
   env.REJECT_START = '1';
-  const rejected = run('resume', '--run', id);
+  const rejected = run('resume', '--run', id, '--prompt', 'Keep the original title.');
   assert.equal(rejected.status, 2, rejected.stderr);
   assert.match(state().error, /Continuation rejected/);
+  assert.equal(state().pendingResumePrompt, 'Keep the original title.');
+  assert.equal(state().unconfirmedResumePrompt, undefined);
   delete env.REJECT_START;
   const handoff = resume();
+  assert.match(read('resume-input.txt'), /User continuation: Keep the original title\./);
   assert.equal(handoff.needsAttention, before.needsAttention);
   assert.equal(handoff.lastTurnCheckpointSaved, true);
   assert.deepEqual(handoff.checkpoint, before.checkpoint);
+});
+
+test('a lost turn receipt carries guidance as unconfirmed evidence, never as a fresh request', async t => {
+  const { closed, state, run, read, resume, id, env } = await start(t, 'reject');
+  await closed;
+  env.LOSE_RECEIPT = '1';
+  const guidance = 'Record the review once. Keep the title.';
+  assert.equal(run('resume', '--run', id, '--prompt', guidance).status, 2);
+  assert.equal(state().pendingResumePrompt, undefined);
+  assert.equal(state().unconfirmedResumePrompt, guidance);
+  assert.equal(read('receipt.txt'), 'recorded\n');
+  assert.match(run('status', '--run', id, '--summary').stdout, /Unconfirmed guidance: Record the review/);
+  delete env.LOSE_RECEIPT;
+  assert.equal(resume().unconfirmedResumePrompt, guidance);
+  const prompt = read('resume-input.txt');
+  assert.ok(prompt.includes('.soft-landing/runs/' + id + '/events.jsonl'));
+  assert.match(prompt, /Respect its restrictions/);
+  assert.doesNotMatch(prompt, /User continuation: Record the review/);
+  assert.equal(state().unconfirmedResumePrompt, undefined);
 });
 
 test('after a hard kill, resume reports an unfinished command found only in the interrupted turn history', posix, async t => {

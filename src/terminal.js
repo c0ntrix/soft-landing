@@ -42,6 +42,8 @@ export function taskPreview(cwd, state) {
     if (text) lines.push(prefix + plain(text).replaceAll('\n', '\n' + ' '.repeat(prefix.length)));
   };
   row(statusLabel(state.status), state.goal || checkpoint?.goal || state.id);
+  row('Unconfirmed guidance', state.unconfirmedResumePrompt);
+  row('Pending guidance', state.pendingResumePrompt);
   if (checkpoint?.source === 'controller-initial') row('Saved', 'Original task only');
   else row('Saved', localTime(checkpoint?.at));
   lines.push(...notes, ...policy);

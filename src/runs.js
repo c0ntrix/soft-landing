@@ -122,6 +122,8 @@ export function formatRunSummary(state) {
     `Status: ${state.status || missing}`,
     ...notes,
     `Goal: ${state.goal || checkpoint?.goal || missing}`,
+    state.unconfirmedResumePrompt && `Unconfirmed guidance: ${state.unconfirmedResumePrompt}`,
+    state.pendingResumePrompt && `Pending guidance: ${state.pendingResumePrompt}`,
     `Checkpoint: ${state.checkpointFile || checkpoint?.at || missing}${initial}`,
     checkpointStatus,
     summaryList('Completed in checkpoint', checkpoint?.completed),

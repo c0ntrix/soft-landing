@@ -13,9 +13,15 @@ node src/cli.js status --cwd "/path/to/project" --run RUN_ID --files
 node src/cli.js resume --cwd "/path/to/project" --run RUN_ID
 ```
 
-Use `--prompt-file task.md` for multiline instructions. Resume accepts new guidance
-with `--prompt` or `--prompt-file`. The project must exist. Git is optional.
-The menu is `node src/menu.js`.
+Use `--prompt-file task.md` for multiline instructions. The project must exist.
+Git is optional. The menu is `node src/menu.js`.
+
+Add instructions to a continuation with `resume --run RUN_ID --prompt "Keep the title."`
+or `--prompt-file`. If quota blocks the turn, the task keeps the text even if
+you remove the file. New instructions are appended in order. Review **Pending
+guidance** in the menu or `status --run RUN_ID --summary` before resuming.
+**Unconfirmed guidance** may already have reached Codex. Check the outcome
+before requesting the same action again.
 
 Desktop menu option 4, **View or resume a saved task**, shows the checkpoint
 summary and file preview offline. Press Enter to go back or type `q` at the

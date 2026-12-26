@@ -303,6 +303,30 @@ test('resume inspects state, carries uncertain tools and waits for explicit run'
   assert.match(input, /original objective/); assert.match(input, /outcome-unknown/); assert.match(input, /First verify the actual state/);
   rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } }); await run; await resumed.close();
 });
+test('a failed quota read preserves guidance and a long uncertain command stays available offline', async t => {
+  const { c, rpc, store } = create();
+  const command = 'inspect ' + 'x'.repeat(8000);
+  store.save({ ...c.state, status: 'paused', threadId: 'thread',
+    tools: { check: { command, status: 'outcome-unknown' } } });
+  rpc.outage = true;
+  await assert.rejects(c.prepare({ resume: true, resumePrompt: 'Keep both files.' }), /offline/);
+  assert.equal(store.state.pendingResumePrompt, 'Keep both files.');
+  await c.close();
+  const next = new FakeRpc();
+  const resumed = new Controller({ cwd: process.cwd(), config: c.config, rpc: next, store });
+  t.after(() => resumed.close());
+  await resumed.prepare({ resume: true });
+  const running = resumed.run();
+  await settle();
+  const prompt = next.calls.find(x => x.method === 'turn/start').params.input[0].text;
+  const { check } = JSON.parse(prompt.split('\n')[1]).uncertainTools;
+  assert.equal(check.commandTruncated, true);
+  assert.equal(check.command, command.slice(0, 2000));
+  assert.equal(store.state.tools.check.command, command);
+  assert.match(prompt, /User continuation: Keep both files\./);
+  complete(next);
+  await running;
+});
 test('declining resume preflight preserves recovery facts for the next continuation', async t => {
   const { c, rpc, store } = create();
   await c.prepare({ goal: 'test' });
