@@ -119,12 +119,15 @@ export function reviewDetails(state) {
     .filter(warning => warning.status === 'delivery-outcome-unknown')
     .map(warning => `Turn ${warning.turnId || 'unknown'}${warning.at ? ` at ${warning.at}` : ''}`);
   let checkpointStatus = checkpointWarning(state);
-  if (!checkpointStatus && state.kind !== 'portable' && state.lastTurnCheckpointSaved !== true) {
+  const beforeFirstTurn = state.checkpoint?.source === 'controller-initial' &&
+    !state.turnId && !state.lastTurnId && !state.startPending &&
+    ['created', 'ready', 'waiting-for-budget'].includes(state.status);
+  if (!checkpointStatus && state.kind !== 'portable' && state.lastTurnCheckpointSaved !== true && !beforeFirstTurn) {
     checkpointStatus = `Last turn checkpoint status: ${missing}`;
   }
   const notes = [];
   if (state.kind === 'portable') {
-    notes.push('Portable checkpoint. Review it in your agent with review_checkpoint. No thread or quota is attached.');
+    notes.push('Portable checkpoint. No thread or quota is attached.');
   }
   if (actions && (pending.length > actions.length || actions.some(a => a.shortened))) {
     notes.push(`Preview of ${actions.length} of ${pending.length} unconfirmed actions. Check full details in .soft-landing/runs/${state.id}/state.json.`);

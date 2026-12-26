@@ -153,7 +153,7 @@ function showStatus(cwd, values) {
 }
 
 function savedSettings(cwd, state, configFile) {
-  if (state.kind === 'portable') throw new Error('This portable checkpoint has no Codex thread or quota. Use review_checkpoint in your agent.');
+  if (state.kind === 'portable') throw new Error('This portable checkpoint has no Codex thread or quota. Review it offline with status --run ID --summary.');
   if (!sameWorkspace(state.cwd, cwd)) throw new Error('Saved task does not match this workspace.');
   const saved = state.config;
   if (!configFile && (!saved || typeof saved !== 'object' || Array.isArray(saved) || !Object.keys(saved).length)) {
@@ -171,7 +171,7 @@ async function checkLimits(config, state, menu) {
   try {
     const result = await readQuotaOnce(rpc, monitor, { state });
     if (state) console.log('Live quota using saved task settings (default provider, thread not loaded)');
-    if (menu) console.log(liveQuota(result));
+    if (menu) console.log(liveQuota(result, config));
     else displayLimits(result);
     if (monitor.ordinaryUsageBlocked) console.log('Ordinary usage is blocked until Codex confirms recovery.');
     if (state) console.log(result.canStart ? 'Default provider check passed. Resume checks again.' : 'Quota blocks resume.');
@@ -244,7 +244,7 @@ async function runTask({ cwd, config, store, saved, prompt, menu, reviewedFiles 
       throw new Error('Task saved. Choose 5 to sign in with ChatGPT, then 4 to return to this task.', { cause: error });
     }
     if (observed && !observed.canStart && controller.state.status === 'waiting-for-budget') {
-      console.log(liveQuota(observed));
+      console.log(liveQuota(observed, config));
       console.log(menu ? 'Task saved. Choose 4, select the task and press q to check quota again.'
         : `Task saved. Recheck with limits --run ${store.id} in this project.`);
     }
@@ -266,6 +266,7 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
     const result = await doctor();
     const outcome = result.error || (result.canStart ? 'Setup is ready.' : 'Setup is complete. New tasks are on hold.');
     console.log(values.json ? JSON.stringify(result) : plain([...result.checks, outcome].join('\n')));
+    if (menu && result.ok) console.log('This check uses the defaults. For a saved task, choose 4, then q.');
     if (!result.ok) process.exitCode = 2;
     return result;
   }

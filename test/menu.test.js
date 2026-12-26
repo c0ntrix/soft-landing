@@ -200,6 +200,39 @@ test('Desktop menu explains when no checkpoint was saved', async t => {
   const [beforeResume] = stdout.split(resumePrompt);
   assert.match(beforeResume, /No valid agent checkpoint has been saved yet/);
   assert.match(beforeResume, /Files +File list not recorded\./);
+  assert.doesNotMatch(beforeResume, /preview sharing/);
+});
+
+test('a task held before its first turn shows its own thresholds and access', async t => {
+  const { stdout, stderr } = await selectRun(t, cwd => {
+    const store = new RunStore(cwd, 'held');
+    store.checkpoint({ source: 'controller-initial', files: [], nextStep: 'Read the draft.' }, {
+      cwd, status: 'waiting-for-budget', goal: 'Review the draft',
+      config: { warningRemaining: 48, handoffRemaining: 30, sandbox: 'read-only' },
+      limits: { health: 'fresh', canStart: false, windows: [{ remaining: 25, severity: 'handoff', windowDurationMins: 300 }] },
+    });
+  }, true);
+  assert.equal(stderr, '');
+  const preview = stdout.split(resumePrompt)[0];
+  assert.match(preview, /5-hour window: 25% remaining/);
+  assert.match(preview, /Saved thresholds: warn at 48%, pause at 30%/);
+  assert.match(preview, /read-only sandbox/);
+  assert.doesNotMatch(preview, /Last turn checkpoint|preview sharing|can edit project files/);
+});
+
+test('portable reviews stay visible and offer the agent only in the original project', async t => {
+  for (const moved of [false, true]) {
+    const { stdout, stderr } = await selectRun(t, cwd => {
+      const store = new RunStore(cwd, 'portable-123');
+      store.save({ id: store.id, cwd: moved ? join(cwd, 'original') : cwd,
+        status: 'saved', kind: 'portable', goal: 'Check the review.', checkpoint: { source: 'portable', files: [] } });
+    }, false, '', (root, cwd, steps) => offlineMenu(root, cwd, [...steps, ['Press Enter to return to the menu', '']]));
+    assert.equal(stderr, '');
+    assert.match(stdout, /Checkpoint ID: portable-123/);
+    assert.equal(stdout.includes('review_checkpoint'), !moved);
+    assert.equal(stdout.includes('Offline review only.'), moved);
+    assert.doesNotMatch(stdout, /Resume this task\?/);
+  }
 });
 
 test('Desktop history fits long status labels and wide goals to narrow windows', async t => {
@@ -273,8 +306,11 @@ test('Desktop live check uses the saved profile once and returns without resumin
   assert.equal(stderr, '');
   const [preview, live] = stdout.split(resumePrompt);
   assert.match(preview, /Saved quota check \(offline\)/);
+  assert.match(preview, /Saved thresholds: warn at 20%, pause at 10%/);
+  assert.match(preview, /weekday rule.*warn at 100%, pause at 99%/);
   assert.doesNotMatch(preview, /Live quota using/);
   assert.match(live, /Live quota using saved task settings/);
+  assert.match(live, /Thresholds: warn at 20%, pause at 10%/);
   assert.match(live, /weekday profile.*handoff at 99%/);
   assert.match(live, /Quota blocks resume/);
 });

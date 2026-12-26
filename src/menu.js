@@ -8,12 +8,12 @@ import { ask, confirm, discardInputWhile, unsafeInput } from './menu-input.js';
 import { launchClaude } from './claude.js';
 import { mcpConfig } from './mcp-config.js';
 import { main, PreviewChanged, printSharePreview } from './cli.js';
-import { defaults, loadConfig, thresholdConfig, weekdayFormatter } from './config.js';
+import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
 import { lastActivity, listRuns } from './runs.js';
-import { highlight, localTime, plain, shortGoal, statusLabel, taskPreview } from './terminal.js';
+import { highlight, localTime, plain, quotaPreview, shortGoal, statusLabel, taskPreview } from './terminal.js';
 import { findCodex, version } from './environment.js';
 import { projectFolder } from './inputs.js';
-import { codexEnv } from './profile.js';
+import { codexEnv, sameWorkspace } from './profile.js';
 import { RunStore, inspectCheckpointFiles } from './store.js';
 
 function runCodex(args, context = {}) {
@@ -38,17 +38,9 @@ async function project() {
   return cwd;
 }
 
-function quotaPreview(config) {
-  const policy = ({ warningRemaining, handoffRemaining }) => config.mode === 'pause'
-    ? `pause at ${warningRemaining}%`
-    : `warn at ${warningRemaining}%, pause at ${handoffRemaining}%`;
-  const base = `Quota remaining: ${policy(config)}`;
-  const profile = config.weekdayThresholds;
-  if (!profile) return base;
-  const day = weekdayFormatter(profile.timeZone).format(Date.now());
-  const today = profile.days[day.toLowerCase()];
-  const source = today ? 'weekday rule' : 'fallback';
-  return `${base}\n5-hour window (${day}, ${profile.timeZone}, ${source}): ${policy(today || config)}`;
+function accessNotice(config) {
+  const access = config.sandbox === 'read-only' ? 'runs in a read-only sandbox' : 'can edit project files';
+  return `This task uses your Codex quota and ${access}.`;
 }
 
 // A numeric pair can also name a relative path, including a broken symlink.
@@ -86,6 +78,13 @@ async function taskSettings({ allowFile = true } = {}) {
 function showCheckpoint(cwd, run, files = inspectCheckpointFiles(cwd, run.checkpoint)) {
   if (run.status === 'unreadable') throw new Error(run.error);
   console.log(taskPreview(run, files));
+  if (run.kind !== 'portable' && run.config && Object.keys(run.config).length) {
+    try {
+      const config = validateConfig(run.config);
+      console.log('\n' + quotaPreview(config, 'Saved thresholds'));
+      console.log(accessNotice(config));
+    } catch { console.log('Saved settings are invalid. Review the configuration before resuming.'); }
+  }
   return files;
 }
 
@@ -166,9 +165,12 @@ async function savedTasks(cwd) {
   if (!run) return;
   console.log();
   const reviewedFiles = showCheckpoint(cwd, run);
-  if (run.kind === 'portable') {
-    console.log('Checkpoint ID: ' + plain(run.id));
-    return;
+  const moved = run.cwd && !sameWorkspace(run.cwd, cwd);
+  if (moved || run.kind === 'portable') {
+    if (run.kind === 'portable') console.log('Checkpoint ID: ' + plain(run.id));
+    if (moved) console.log('Offline review only. Open the original project folder to continue or share this task.');
+    else console.log('Ask a connected agent to call review_checkpoint with this ID.');
+    return ask('\nPress Enter to return to the menu: ');
   }
   console.log('\nVerify changes and unconfirmed actions before continuing.');
   const options = ['--cwd', cwd, '--run', run.id];
@@ -271,8 +273,7 @@ while (true) {
       if (file) console.log(`Configuration: ${file}`);
       console.log(quotaPreview(config));
       console.log(`Task:\n  ${prompt.replaceAll('\n', '\n  ')}\n`);
-      const access = config.sandbox === 'read-only' ? 'runs in a read-only sandbox' : 'can edit project files';
-      console.log(`This task uses your Codex quota and ${access}.\nKeep this window open. Ctrl+C requests an orderly pause.`);
+      console.log(accessNotice(config) + '\nKeep this window open. Ctrl+C requests an orderly pause.');
       if (!await confirm('Start this task? (y/N): ')) continue;
       await runCodex(['start', '--cwd', cwd, `--prompt=${prompt}`], { reviewedConfig: config });
     } else if (choice === '4') {

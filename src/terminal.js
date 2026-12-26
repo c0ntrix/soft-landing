@@ -2,6 +2,7 @@ import { needsVerification } from './recovery.js';
 import { stripVTControlCharacters, styleText } from 'node:util';
 import { checkpointWarning, reviewDetails, windowLabel } from './runs.js';
 import { formatFiveHourPolicy, percentage } from './limits.js';
+import { weekdayFormatter } from './config.js';
 
 const labels = {
   created: 'Ready to start', ready: 'Ready to start', 'creating-thread': 'Check thread creation',
@@ -99,7 +100,22 @@ export function taskPreview(state, files) {
   return lines.join('\n').trimEnd();
 }
 
-export function liveQuota(result) {
+function thresholds(config, { warningRemaining, handoffRemaining } = config) {
+  return config.mode === 'pause' ? `pause at ${warningRemaining}%`
+    : `warn at ${warningRemaining}%, pause at ${handoffRemaining}%`;
+}
+
+export function quotaPreview(config, label = 'Quota remaining') {
+  const base = `${label}: ${thresholds(config)}`;
+  const profile = config.weekdayThresholds;
+  if (!profile) return base;
+  const day = weekdayFormatter(profile.timeZone).format(Date.now());
+  const today = profile.days[day.toLowerCase()];
+  const source = today ? 'weekday rule' : 'fallback';
+  return `${base}\n5-hour window (${day}, ${profile.timeZone}, ${source}): ${thresholds(config, today || config)}`;
+}
+
+export function liveQuota(result, config) {
   const lines = [];
   for (const window of result.windows) {
     const label = windowLabel(window);
@@ -111,6 +127,7 @@ export function liveQuota(result) {
   }
   if (result.health === 'blocked') lines.push('Codex reports an account limit.');
   lines.push(...result.issues);
+  if (config) lines.push('Thresholds: ' + thresholds(config));
   const policy = formatFiveHourPolicy(result.fiveHourPolicy);
   if (policy) lines.push(policy + (result.windows.some(w => w.profiled) ? '' : ' | no usable 5h reading'));
   return plain(lines.join('\n'));
