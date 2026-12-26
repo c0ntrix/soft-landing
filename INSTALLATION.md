@@ -6,22 +6,18 @@ uses a temporary folder and no quota.
 
 ## 1. Download your ZIP
 
-These steps describe the **0.3.0-beta.1** packages. Until they appear on
-the [releases page](https://github.com/c0ntrix/soft-landing/releases),
-run `node src/menu.js` from a checkout with Node.js 22+ or use the
-[0.2 installation guide](https://github.com/c0ntrix/soft-landing/blob/v0.2.0-beta.2/INSTALLATION.md)
-for the Codex-only downloads.
+Choose the [0.3 beta](https://github.com/c0ntrix/soft-landing/releases/tag/v0.3.0-beta.1)
+for your computer. Save the matching SHA-256 file to
+[verify the download](docs/PACKAGE-CHECK.md).
 
-Under **Assets**, choose the ZIP for your computer and the matching
-`.zip.sha256` file. [Verify the download](docs/PACKAGE-CHECK.md) before opening it.
-
-| Computer | Filename ends in |
+| Platform ZIP | Checksum |
 | --- | --- |
-| Mac with Apple silicon | `macos-arm64.zip` |
-| Mac with Intel | `macos-x64.zip` |
-| Windows with 64-bit Intel or AMD | `windows-x64.zip` |
+| [Apple silicon Mac](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.1/soft-landing-0.3.0-beta.1-macos-arm64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.1/soft-landing-0.3.0-beta.1-macos-arm64.zip.sha256) |
+| [Intel Mac](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.1/soft-landing-0.3.0-beta.1-macos-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.1/soft-landing-0.3.0-beta.1-macos-x64.zip.sha256) |
+| [Windows x64](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.1/soft-landing-0.3.0-beta.1-windows-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.1/soft-landing-0.3.0-beta.1-windows-x64.zip.sha256) |
 
-On a Mac, check **Apple menu → About This Mac**. The
+On a Mac, check **Apple menu → About This Mac**. On Windows, choose x64
+for a 64-bit Intel or AMD processor. The
 [bundled runtime](https://github.com/nodejs/node/blob/v24.24.0/BUILDING.md#supported-platforms)
 requires macOS 13.5+ or Windows 10+. Your agent may need a newer system.
 Windows ARM is unsupported. The source archives are for development.

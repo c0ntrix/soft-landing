@@ -23,20 +23,15 @@ unconfirmed commands, then **resume the same thread**. You can also
 - **20% left** · Soft Landing asks Codex to save progress, test results and the next step.
 - **10% left** · It requests a pause and holds new turns until quota recovers.
 
-Want more time to wrap up? Type `30/15` to warn at 30% and request a pause
-at 15%. Codex tasks keep your settings on resume.
+Want more time to wrap up? Type `30/15` for a warning at 30% and a pause
+request at 15%. Pick any two values from 0 to 100, higher one first.
+Codex tasks keep your settings on resume.
 [Custom thresholds and weekday rules](docs/CLI.md#configuration)
 
 ## Install
 
-[Find the 0.3 ZIP for your computer](INSTALLATION.md#1-download-your-zip).
-Extract it and run **OPEN.command** on Mac or **OPEN.cmd** on Windows.
-Node.js is included.
-
-If you see only 0.2 on the [releases page](https://github.com/c0ntrix/soft-landing/releases),
-those [older downloads](https://github.com/c0ntrix/soft-landing/blob/v0.2.0-beta.2/INSTALLATION.md)
-support Codex only. Try the 0.3 preview from source with Node.js 22+
-and `node src/menu.js`.
+[Download your ZIP](INSTALLATION.md#1-download-your-zip), extract it and
+run **OPEN.command** on Mac or **OPEN.cmd** on Windows. Node.js is included.
 
 Choose **6** to see a paused task in a temporary folder. It works offline
 without an account or installation.
@@ -50,13 +45,12 @@ Next        Check for reviews.
 ```
 
 For a desktop shortcut and the Codex skill, run **INSTALL.command** or
-**INSTALL.cmd**. You can also ask Codex to install the published release.
+**INSTALL.cmd**. Or paste this into Codex.
 
 ```text
-Install the GitHub project
-c0ntrix/soft-landing.
-Follow INSTALLATION.md for
-my operating system.
+Install c0ntrix/soft-landing
+from GitHub. Follow the
+project's INSTALLATION.md.
 ```
 
 [Installation guide](INSTALLATION.md) · [Update](INSTALLATION.md#update) · [Verify the download](docs/PACKAGE-CHECK.md)
