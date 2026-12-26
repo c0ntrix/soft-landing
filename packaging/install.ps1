@@ -5,22 +5,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-function Get-VerifiedLandingFile($Manifest, [string]$Name) {
-    $path = Join-Path $PSScriptRoot $Name
-    $problem = "The file $Name is missing or damaged. Download and extract the entire ZIP again."
-    if (-not [IO.File]::Exists($path) -or ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint)) { throw $problem }
-    # A launcher may inherit a module path without the Get-FileHash cmdlet.
-    $hasher = [System.Security.Cryptography.SHA256]::Create()
-    $stream = [IO.File]::OpenRead($path)
-    try { $hash = [BitConverter]::ToString($hasher.ComputeHash($stream)).Replace('-', '') }
-    finally { $stream.Dispose(); $hasher.Dispose() }
-    if ($Manifest.$Name -isnot [string] -or $hash -ne $Manifest.$Name) { throw $problem }
-    return $path
-}
-
 try {
-    if ($env:PROCESSOR_ARCHITEW6432 -eq 'ARM64' -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { throw 'This package requires Windows x64. Windows ARM is not yet supported.' }
-    if (-not [Environment]::Is64BitOperatingSystem) { throw 'This package requires Windows x64.' }
+    . (Join-Path $PSScriptRoot 'soft-landing/open.ps1') -VerifyOnly
     if (-not $SkillRoot) {
         $landingCodexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
         $SkillRoot = Join-Path $landingCodexHome 'skills'
@@ -28,11 +14,6 @@ try {
     if ($SkillRoot -notmatch '^(?:[a-z]:[\\/]|\\\\)') { throw 'The skill folder must be an absolute path.' }
     $SkillRoot = [System.IO.Path]::GetFullPath($SkillRoot)
     $landingTarget = Join-Path $SkillRoot 'soft-landing'
-    try {
-        $landingManifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'CONTENTS.sha256.json') -Raw | ConvertFrom-Json
-    } catch { throw 'The installation file list is missing or damaged. Download and extract the entire ZIP again.' }
-    $landingInstaller = Get-VerifiedLandingFile $landingManifest 'soft-landing/install.cjs'
-    $landingNode = Get-VerifiedLandingFile $landingManifest 'soft-landing/skills/soft-landing/app/runtime/node.exe'
     & $landingNode $landingInstaller $SkillRoot
     if ($LASTEXITCODE -ne 0) { exit 1 }
 

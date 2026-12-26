@@ -153,25 +153,31 @@ def build(platform, out):
         stage = Path(temp) / name
         stage.mkdir()
         copy_source('packaging/soft-landing', stage / 'soft-landing')
-        copy_source('packaging/install.cjs', stage / 'soft-landing/install.cjs')
+        # OPEN must never dispatch to an older installer left in the folder.
+        verifier = 'open.ps1' if platform == 'windows-x64' else 'open.sh'
+        for file in (verifier, 'open.cjs', 'install.cjs'):
+            copy_source('packaging/' + file, stage / 'soft-landing' / file)
         app = stage / 'soft-landing/skills/soft-landing/app'
         app.mkdir()
         copy_source('src', app / 'src')
         for file in ('package.json', 'soft-landing.example.json', 'LICENSE'):
             copy_source(file, app / file)
         add_runtime(app / 'runtime', platform)
+        # Only the extracted app can use the current profile without an installation pin.
+        (app / 'runtime/portable.txt').write_bytes(b'portable\n')
         if platform == 'windows-x64':
-            for file in ('INSTALL.cmd', 'install.ps1'):
+            for file in ('OPEN.cmd', 'INSTALL.cmd', 'install.ps1'):
                 copy_source('packaging/' + file, stage / file)
             copy_source('packaging/Start-Soft-Landing.ps1', app / 'Start-Soft-Landing.ps1')
         else:
-            for file in ('INSTALL.command', 'install.sh'):
+            for file in ('OPEN.command', 'INSTALL.command', 'install.sh'):
                 copy_source('packaging/' + file, stage / file)
             copy_source('packaging/Start-Soft-Landing.command', app / 'Start-Soft-Landing.command')
             copy_source('packaging/soft-landing.sh', app / 'soft-landing')
         # Keep launch drafts and maintainer procedures in the source ZIP.
         for file in ('INSTALLATION.md', 'LICENSE', 'README.md', 'SECURITY.md', 'CHANGELOG.md', 'CONTRIBUTING.md',
-                     'docs/banner.svg', 'docs/CLI.md', 'docs/INTEGRATION.md', 'docs/PACKAGE-CHECK.md',
+                     'docs/banner.svg', 'docs/AGENT-SETUP.md', 'docs/BENCHMARK.md',
+                     'docs/CLI.md', 'docs/INTEGRATION.md', 'docs/PACKAGE-CHECK.md',
                      'docs/RELEASE-NOTES.md', 'docs/TEST-REPORT.md'):
             copy_source(file, stage / file)
         normalize_text(stage)
@@ -179,7 +185,7 @@ def build(platform, out):
         manifest = {p.relative_to(stage).as_posix(): digest(p.read_bytes()) for p in stage.rglob('*') if p.is_file()}
         if platform != 'windows-x64':
             # macOS checks these files with shasum before starting Node.
-            files = ('install.cjs', 'skills/soft-landing/app/runtime/node')
+            files = ('open.cjs', 'install.cjs', 'skills/soft-landing/app/runtime/node')
             pins = ''.join(f'{manifest["soft-landing/" + file]}  {file}\n' for file in files).encode('ascii')
             (stage / 'soft-landing/install.sha256').write_bytes(pins)
             manifest['soft-landing/install.sha256'] = digest(pins)

@@ -1,5 +1,5 @@
 import { hash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute } from 'node:path';
 
 function sameDirectory(expected, actual, { mustExist = false } = {}) {
@@ -47,8 +47,18 @@ export function checkedOwner(state, field, id) {
 
 // Read only when starting Codex. Offline status and examples need no profile.
 function installedHome() {
+  const marker = new URL('../runtime/portable.txt', import.meta.url);
+  const profile = new URL('../runtime/codex-home.txt', import.meta.url);
   try {
-    const home = readFileSync(new URL('../runtime/codex-home.txt', import.meta.url), 'utf8');
+    // Only the ZIP carries this marker. An installed copy always needs
+    // its original profile and must never fall back to another account.
+    const portable = lstatSync(marker, { throwIfNoEntry: false });
+    if (portable) {
+      if (portable.isFile() && portable.size === 9 && readFileSync(marker, 'utf8') === 'portable\n' &&
+          !lstatSync(profile, { throwIfNoEntry: false })) return;
+      throw new Error('Invalid portable runtime');
+    }
+    const home = readFileSync(profile, 'utf8');
     if (isAbsolute(home) && !home.includes('\0')) return home;
   } catch (error) {
     // Source checkouts have no bundled runtime.

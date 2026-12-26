@@ -47,7 +47,7 @@ def verify_source_rebuild(base):
     tree = base / archive.stem
     for name in ('docs/private-notes.md', 'src/local.js', 'packaging/soft-landing/notes.txt'):
         (tree / name).write_text('local only')
-    for name in ('packaging/INSTALL.cmd', 'packaging/install.ps1'):
+    for name in ('packaging/OPEN.cmd', 'packaging/INSTALL.cmd', 'packaging/open.ps1', 'packaging/install.ps1'):
         script = tree / name
         script.write_bytes(script.read_bytes().replace(b'\r\n', b'\n'))
     command = [sys.executable, tree / 'scripts/build-release.py', '--platform', 'source']
@@ -87,10 +87,12 @@ def verify(target, codex_check=False):
                 if os.name != 'nt': path.chmod((member.external_attr >> 16) & 0o777)
                 assert not any(part in relative.parts for part in ('.research', 'artifacts', '.soft-landing', 'auth.json', '.git', '.env', '.DS_Store', 'node_modules'))
         package = base / archive.stem
-        manifest = json.loads((package / 'CONTENTS.sha256.json').read_text())
+        manifest_file = package / 'CONTENTS.sha256.json'
+        manifest = json.loads(manifest_file.read_text())
         actual = {p.relative_to(package).as_posix() for p in package.rglob('*') if p.is_file()}
         assert actual == set(manifest) | {'CONTENTS.sha256.json'}
-        assert {'INSTALLATION.md', 'docs/CLI.md', 'docs/banner.svg', 'docs/PACKAGE-CHECK.md'} <= actual
+        assert {'INSTALLATION.md', 'docs/CLI.md', 'docs/banner.svg', 'docs/PACKAGE-CHECK.md',
+                'docs/AGENT-SETUP.md', 'docs/BENCHMARK.md'} <= actual
         assert not actual.intersection({'docs/LAUNCH.md', 'docs/RELEASE-PLAN.md'})
         for name, digest in manifest.items():
             assert hashlib.sha256((package / name).read_bytes()).hexdigest() == digest, name
@@ -106,8 +108,10 @@ def verify(target, codex_check=False):
         launcher = desktop / ('Soft Landing.lnk' if os.name == 'nt' else 'Soft Landing.command')
         if os.name == 'nt':
             powershell = ['powershell.exe', '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass']
+            open_menu = ['cmd.exe', '/d', '/c', package / 'OPEN.cmd']
             command = [*powershell, '-File', package / 'install.ps1', '-ShortcutDirectory', desktop]
         else:
+            open_menu = [package / 'OPEN.command']
             command = [package / 'INSTALL.command']
             env['SOFT_LANDING_SHORTCUT_DIR'] = str(desktop)
             # Some extractors drop execute permissions. The installer must restore them.
@@ -116,14 +120,40 @@ def verify(target, codex_check=False):
                 assert os.access(file, os.X_OK)
                 file.chmod(0o644)
 
-        # A partial or damaged extraction must leave no active skill, shortcut or staging files.
-        menu = payload / 'app/src/menu.js'
-        original = menu.read_bytes()
-        menu.write_bytes(b'truncated')
-        offline(command, expected=1)
-        assert not installed.exists() and not launcher.exists() and not list(skill_root.glob('.soft-landing-install-*'))
-        menu.write_bytes(original)
-        (payload / 'local-file.txt').write_text('must stay in the download')
+        def portable_example():
+            output = offline(open_menu, input='6\n', cwd=base)
+            assert 'SOFT LANDING' in output and VERSION in output and 'Simulated pause' in output, output
+            assert 'Claude Code' in output and 'OpenCode' in output
+            assert 'Installed Soft Landing' not in output and 'Installation finished' not in output
+            assert not skill_root.parent.exists() and not desktop.exists() and not (base / '.codex').exists()
+            assert (payload / 'app/runtime/portable.txt').read_bytes() == b'portable\n'
+            assert not (payload / 'app/runtime/codex-home.txt').exists()
+
+        # OPEN runs in place even with no profile. The offline example needs no credentials.
+        portable_example()
+
+        # Earlier installers always installed, ignoring OPEN's mode. Simulate a
+        # mixed extraction, including a stale helper with matching checksums.
+        # Neither installer may run. Both stand-ins exit early if called.
+        wrapper = package / ('install.ps1' if os.name == 'nt' else 'install.sh')
+        installer = package / 'soft-landing/install.cjs'
+        records = [manifest_file]
+        if os.name != 'nt': records.append(package / 'soft-landing/install.sha256')
+        backups = {path: path.read_bytes() for path in [wrapper, installer, *records]}
+        try:
+            wrapper.write_bytes(b'exit 91\n')
+            installer.write_bytes(b'process.exit(92);\n')
+            for record in records:
+                data = backups[record]
+                for file in (wrapper, installer):
+                    old = hashlib.sha256(backups[file]).hexdigest().encode('ascii')
+                    new = hashlib.sha256(file.read_bytes()).hexdigest().encode('ascii')
+                    data = data.replace(old, new)
+                record.write_bytes(data)
+            portable_example()
+        finally:
+            for path, data in backups.items(): path.write_bytes(data)
+
         # A discoverable simulated Codex must not be started by the installer.
         observed = base / 'observed-home.txt'
         fixture = (ROOT / 'test/fixtures/task-server.js').as_uri()
@@ -134,6 +164,41 @@ def verify(target, codex_check=False):
             "});\n", encoding='utf-8')
         runtime = 'node.exe' if os.name == 'nt' else 'node'
         simulated = dict(env, CODEX_BIN=str(payload / 'app/runtime' / runtime))
+        # A deliberate setup check uses the inherited profile and never saves it into the ZIP.
+        output = offline(open_menu, input='1\n', env=simulated, cwd=base)
+        assert 'Setup is ready' in output and observed.read_text(encoding='utf-8') == env['CODEX_HOME'], output
+        assert not (payload / 'app/runtime/codex-home.txt').exists() and not skill_root.exists()
+        observed.unlink()
+
+        def reject_damage():
+            for entry in (open_menu, command):
+                output = offline(entry, expected=1, input='', stderr=subprocess.STDOUT)
+                assert 'missing or damaged' in output.lower(), output
+                assert 'SOFT LANDING' not in output and 'Installed Soft Landing' not in output, output
+                assert 'Installation finished' not in output, output
+                assert not os.path.lexists(launcher) and not list(skill_root.glob('.soft-landing-install-*'))
+
+        # A partial or damaged extraction must leave no active skill, shortcut or staging files.
+        menu = payload / 'app/src/menu.js'
+        original = menu.read_bytes()
+        menu.write_bytes(b'truncated')
+        reject_damage()
+        menu.write_bytes(original)
+        # The menu imports the controller. Claude invokes its hook separately.
+        # Reject omissions even if the package's own manifest also lacks the file.
+        original = manifest_file.read_bytes()
+        for module in ('controller.js', 'claude.js', 'claude-hooks.js'):
+            dependency = payload / 'app/src' / module
+            saved = dependency.rename(base / module)
+            incomplete = manifest.copy()
+            del incomplete[dependency.relative_to(package).as_posix()]
+            manifest_file.write_text(json.dumps(incomplete))
+            reject_damage()
+            assert not installed.exists()
+            manifest_file.write_bytes(original)
+            saved.rename(dependency)
+        (payload / 'local-file.txt').write_text('must stay in the download')
+
         # A launcher must stay with its original installation when an alias moves.
         # Directory junctions avoid elevated symlink permissions on Windows.
         alias = base / 'profile alias'
@@ -150,6 +215,7 @@ def verify(target, codex_check=False):
         assert not (installed / 'local-file.txt').exists()
         app = installed / 'app'
         node = app / 'runtime' / runtime
+        assert not (app / 'runtime/portable.txt').exists()
         profile = app / 'runtime/codex-home.txt'
         assert Path(profile.read_text(encoding='utf-8')).samefile(skill_root.parent)
         cli = app / 'src/cli.js'
@@ -162,6 +228,12 @@ def verify(target, codex_check=False):
         project = base / 'project with spaces'
         project.mkdir()
         assert 'No Soft Landing tasks' in offline([node, cli, 'status', '--cwd', project])
+        request = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list', 'params': {'_meta': {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientCapabilities': {}}}}
+        response = offline([node, cli, 'mcp', '--cwd', project], input=json.dumps(request) + '\n')
+        tools = json.loads(response)['result']['tools']
+        assert {tool['name'] for tool in tools} == {'save_checkpoint', 'review_checkpoint', 'list_checkpoints'}
         assert 'SOFT LANDING' in offline([node, app / 'src/menu.js'], input='0\n')
         assert launcher.exists(), output
         if os.name == 'nt':
@@ -267,11 +339,7 @@ def verify(target, codex_check=False):
         # A helper truncated to a comment is still valid JavaScript. An old
         # installation must not make a no-op installer appear to succeed.
         launcher.unlink()
-        def reject_damage():
-            output = offline(command, expected=1, stderr=subprocess.STDOUT)
-            assert 'missing or damaged' in output and 'Installation finished' not in output, output
-            assert not os.path.lexists(launcher) and marker.read_text() == 'preserve me'
-        for file in (package / 'soft-landing/install.cjs', payload / 'app/runtime' / runtime):
+        for file in (installer, package / 'soft-landing/open.cjs', payload / 'app/runtime' / runtime):
             saved = file.rename(base / file.name)
             file.write_bytes(b'// truncated')
             reject_damage()
@@ -287,6 +355,7 @@ def verify(target, codex_check=False):
             pins.write_bytes(original.splitlines(keepends=True)[0])
             reject_damage()
             pins.write_bytes(original)
+        assert marker.read_text() == 'preserve me'
         # The documented manual update preserves the backup and unrelated desktop files.
         backup = base / 'previous installation'
         move_used_installation(installed, backup)
@@ -304,7 +373,7 @@ def verify(target, codex_check=False):
         assert 'Desktop launcher unavailable' in output and 'double-clicking' not in output
         assert launcher.read_text() == 'user shortcut'
         assert (backup / marker.name).read_text() == 'preserve me' and not marker.exists()
-        print(f'PASS {target}: manifest, damage rejection, offline install, bundled runtime, launcher profile isolation, menu, status, safe manual update, doctor, simulated start/resume')
+        print(f'PASS {target}: manifest, damage rejection, portable menu, offline install, MCP tools, bundled runtime, launcher profile isolation, menu, status, safe manual update, doctor, simulated start/resume')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
