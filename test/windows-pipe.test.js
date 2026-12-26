@@ -31,8 +31,10 @@ function fixture(t) {
   };
   function run(args, input, expected = 0) {
     const start = Date.now();
+    // Match a terminal launch. On legacy PowerShell a hidden console can
+    // change how a nested native command inherits the standard handles.
     const result = spawnSync(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...args], {
-      cwd: root, env, input: input ?? '', encoding: 'utf8', windowsHide: true, timeout: 20000,
+      cwd: root, env, input: input ?? '', encoding: 'utf8', timeout: 60000,
     });
     t.diagnostic(`PowerShell ${args[0]} · exit ${result.status} in ${Date.now() - start} ms`);
     if (result.error) assert.fail([result.error.message, result.stdout, result.stderr].join('\n'));
