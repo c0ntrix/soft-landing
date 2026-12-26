@@ -72,7 +72,7 @@ VERSION = json.loads(local_file('package.json').read_text(encoding='utf-8'))['ve
 
 def normalize_text(folder):
     # Packages built on Windows must contain runnable Unix scripts too.
-    extensions = {'.md', '.js', '.cjs', '.json', '.yaml', '.yml', '.py', '.svg', '.sh', '.command', '.txt', '.sha256'}
+    extensions = {'.md', '.js', '.mjs', '.cjs', '.json', '.yaml', '.yml', '.py', '.svg', '.sh', '.command', '.txt', '.sha256'}
     for path in folder.rglob('*'):
         if not path.is_file():
             continue
@@ -195,6 +195,7 @@ def source(out):
     with tempfile.TemporaryDirectory(prefix='landing-source-') as temp:
         stage = Path(temp) / f'soft-landing-{VERSION}-source'
         stage.mkdir()
+        copy_source('.agents/plugins/marketplace.json', stage / '.agents/plugins/marketplace.json')
         for name in ('src', 'skills', 'test', 'scripts', 'docs', 'packaging', '.github', 'AGENTS.md', 'README.md', 'INSTALLATION.md', 'LICENSE', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'package.json', 'soft-landing.ps1', 'soft-landing.example.json', 'task.example.md', '.gitignore', '.gitattributes'):
             copy_source(name, stage / name)
         names = sorted(p.relative_to(stage).as_posix() for p in stage.rglob('*') if p.is_file())
@@ -208,8 +209,9 @@ if __name__ == '__main__':
     args = parser.parse_args()
     source_files()
     plugin = json.loads(local_file('packaging/soft-landing/.codex-plugin/plugin.json').read_text(encoding='utf-8'))
+    marketplace = json.loads(local_file('skills/.codex-plugin/plugin.json').read_text(encoding='utf-8'))
     skill = json.loads(local_file('skills/soft-landing/app/package.json').read_text(encoding='utf-8'))
-    if plugin['version'] != VERSION or skill['version'] != VERSION:
+    if any(entry['version'] != VERSION for entry in (plugin, marketplace, skill)):
         parser.error('Skill and plugin versions must match package.json before building a release.')
     out = ROOT / 'dist'
     out.mkdir(exist_ok=True)

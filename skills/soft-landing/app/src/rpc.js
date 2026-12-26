@@ -11,6 +11,9 @@ export class AppServer extends EventEmitter {
     this.pending = new Map();
     // No shell, API keys, daemon attachment or network listener.
     const env = codexEnv();
+    // Managed turns already have a quota monitor. Never start another check
+    // from a plugin hook in a server owned by Soft Landing.
+    env.SOFT_LANDING_INTERNAL = '1';
     this.expectedHome = env.CODEX_HOME;
     // On POSIX a terminal Ctrl+C targets the whole foreground process group.
     // Keep the child alive to receive the controller's orderly pause request.

@@ -8,6 +8,23 @@ const window = (usedPercent, resetsAt = reset, windowDurationMins = 300) => ({ u
 const payload = (primary = 0, secondary = 0, resetsAt = reset) => ({ rateLimits: { limitId: 'codex', primary: window(primary, resetsAt), secondary: window(secondary, resetsAt + 10000, 10080) } });
 const make = (config = {}) => new LimitMonitor(validateConfig(config));
 
+test('a known denial survives missing data in the same or another watched pool', () => {
+  for (const reason of [{ spendControlReached: true }, { rateLimitReachedType: 'primary' }]) {
+    for (const codex of [reason, { ...reason, primary: window(10) }]) {
+      const data = { rateLimitsByLimitId: { codex, other: {} } };
+      const monitor = make();
+      const r = monitor.ingest(data, now, true);
+      assert.equal(r.health, 'unknown');
+      assert.equal(r.blocked, true);
+      assert.equal(r.canStart, false);
+      const recovered = monitor.ingest(payload(), now + 1, true);
+      assert.ok(!recovered.blocked && recovered.canStart);
+    }
+    const excluded = { rateLimitsByLimitId: { other: reason, codex: { primary: window(10) } } };
+    assert.equal(make({ limitIds: ['codex'] }).ingest(excluded, now, true).canStart, true);
+  }
+});
+
 test('inclusive warning/handoff, duplicates deduplicated, escalation delivered', () => {
   const m = make();
   assert.equal(m.ingest(payload(79), now, true).actions.length, 0);

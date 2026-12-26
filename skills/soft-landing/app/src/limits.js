@@ -211,10 +211,11 @@ export class LimitMonitor {
     for (const id of ids) {
       if (id === invalidPool) continue;
       const bucket = this.buckets.get(id);
+      // An account can deny access without reporting a metered window.
+      if (bucket?.spendControlReached || bucket?.rateLimitReachedType) blocked = true;
       if (!bucket || bucket.invalid || (!bucket.uncapped && !Object.keys(bucket.windows).length)) {
         issues.push(`${id}: limit data unavailable`); continue;
       }
-      if (bucket.spendControlReached || bucket.rateLimitReachedType) blocked = true;
       for (const name of windowNames) {
         const key = `${id}/${name}`;
         const w = bucket.windows[name];
@@ -260,6 +261,9 @@ export class LimitMonitor {
     }
     this.health = health;
     const result = { health, windows, issues, actions, canStart: health === 'fresh' && windows.length > 0 && windows.every(w => w.severity !== 'handoff') };
+    // Data quality is independent of an explicit denial. A partial read can
+    // be unknown and still contain a definitive reason to hold a prompt.
+    if (blocked) result.blocked = true;
     if (profile) {
       const { warningRemaining, handoffRemaining } = fiveHourThresholds;
       result.fiveHourPolicy = { weekday, timeZone: profile.timeZone, fallback: !dayThresholds, warningRemaining, handoffRemaining };

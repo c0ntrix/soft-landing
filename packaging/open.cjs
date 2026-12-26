@@ -20,7 +20,7 @@ function verifyFiles(stage) {
     manifest = JSON.parse(readFileSync(join(packageRoot, 'CONTENTS.sha256.json'), 'utf8'));
   } catch { damaged('CONTENTS.sha256.json'); }
   const required = ['SKILL.md', 'agents/openai.yaml', 'app/package.json', 'app/src/cli.js', 'app/src/menu.js', 'app/src/profile.js',
-    'app/src/claude.js', 'app/src/claude-hooks.js',
+    'references/managed.md', 'app/src/claude.js', 'app/src/claude-hooks.js',
     portable, ...(windows ? ['app/runtime/node.exe', 'app/Start-Soft-Landing.ps1'] : executables)];
   for (const name of required) if (!manifest?.[prefix + name]) damaged(name);
 

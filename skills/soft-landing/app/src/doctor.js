@@ -6,7 +6,7 @@ import { assertSameHome, checkedOwner } from './profile.js';
 
 // Listen before initialization. Only updates that overlap the actual
 // quota request can supersede an explicit recovery in its reply.
-export async function readQuotaOnce(rpc, monitor, { state, checks, menu } = {}) {
+export async function readQuotaOnce(rpc, monitor, { state, checks, menu, excludeResetCreditDetails = false } = {}) {
   let updates;
   const cancel = () => rpc.fail(new Error('Check cancelled.'));
   const onUpdate = ({ method, params }) => {
@@ -26,7 +26,7 @@ export async function readQuotaOnce(rpc, monitor, { state, checks, menu } = {}) 
       checks?.push('Signed in with ChatGPT.');
     }
     updates = new Map();
-    const data = await rpc.request('account/rateLimits/read');
+    const data = await rpc.request('account/rateLimits/read', excludeResetCreditDetails ? { excludeResetCreditDetails } : {});
     if (state) checkedOwner(state, 'quotaOwner', data?.accountId);
     return monitor.ingest(data, Date.now(), true, updates);
   } finally {

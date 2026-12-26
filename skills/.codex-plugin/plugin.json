@@ -1,0 +1,17 @@
+{
+  "name": "soft-landing",
+  "version": "0.4.0-beta.1",
+  "description": "Check the default Codex profile's quota in your current chat. Save your place and review what changed.",
+  "author": { "name": "c0ntrix" },
+  "skills": "./soft-landing/",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Soft Landing",
+    "shortDescription": "Watch quota and save progress in your current chat",
+    "longDescription": "Check usage before prompts and at tool boundaries. When quota is low, ask Codex to save a portable checkpoint in your project. At the pause threshold, hold new prompts until quota recovers. Requires Node.js 22+ and a local ChatGPT account. Review the hooks before use.",
+    "developerName": "c0ntrix",
+    "category": "Productivity",
+    "capabilities": [],
+    "defaultPrompt": "Save my place here and tell me what to check first when I come back."
+  }
+}

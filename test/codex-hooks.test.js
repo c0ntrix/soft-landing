@@ -1,0 +1,239 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { Readable } from 'node:stream';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { checkProfile, quotaHook } from '../skills/hooks/quota.mjs';
+import { readQuotaOnce } from '#app/doctor.js';
+import { defaults } from '#app/config.js';
+import { LimitMonitor } from '#app/limits.js';
+
+const prompt = 'UserPromptSubmit', tool = 'PostToolUse';
+const payload = (event, turn = 'one', session = 'chat') => JSON.stringify({
+  hook_event_name: event, turn_id: turn, session_id: session, cwd: '/private-project',
+  prompt: 'private instruction', tool_output: 'private output',
+});
+
+function fixture(t) {
+  const home = mkdtempSync(join(tmpdir(), 'soft landing plugin '));
+  t.after(() => rmSync(home, { force: true, recursive: true }));
+  const env = { CODEX_HOME: home, PLUGIN_DATA: join(home, 'plugin data') };
+  let clock = Date.now(), reads = 0;
+  async function run(event, remaining, turn, session, raw = payload(event, turn, session)) {
+    const input = Readable.from([Buffer.from(raw)]);
+    return quotaHook(event, { env, input, now: () => clock, check: async config => {
+      reads++;
+      if (remaining === null) throw new Error('private account diagnostic');
+      const monitor = new LimitMonitor(config);
+      const data = typeof remaining === 'number' ? {
+        rateLimits: { limitId: 'private account', primary: { usedPercent: 100 - remaining, windowDurationMins: 300 } },
+      } : remaining;
+      return monitor.ingest(data, clock, true);
+    } });
+  }
+  return { run, home, env, reads: () => reads, advance: ms => { clock += ms; } };
+}
+
+test('the plugin checks each prompt, blocks before dispatch and reopens after a reset', async t => {
+  const { run, reads } = fixture(t);
+  const warning = await run(prompt, 20);
+  assert.match(warning.systemMessage, /20% remaining/);
+  assert.equal(warning.hookSpecificOutput.hookEventName, prompt);
+  assert.match(warning.hookSpecificOutput.additionalContext, /this turn only/);
+  assert.equal(warning.decision, undefined);
+  const held = await run(prompt, 10);
+  assert.equal(held.decision, 'block');
+  assert.match(held.reason, /again in this chat/);
+  assert.equal(held.hookSpecificOutput, undefined);
+  assert.deepEqual(await run(prompt, 90), {});
+  assert.equal(reads(), 3);
+});
+
+test('one tool boundary after a warning can escalate without a repeat warning loop', async t => {
+  const { run, reads, advance, env } = fixture(t);
+  await run(prompt, 19);
+  assert.deepEqual(await run(tool, 18), {});
+  assert.equal(reads(), 2);
+  advance(59999);
+  assert.deepEqual(await run(tool, 5), {});
+  assert.equal(reads(), 2);
+  advance(1);
+  const end = await run(tool, 5);
+  assert.equal(end.hookSpecificOutput.hookEventName, tool);
+  assert.match(end.hookSpecificOutput.additionalContext, /end this turn/);
+  assert.equal(end.decision, undefined);
+  assert.deepEqual(await run(tool, 5), {});
+  assert.equal(reads(), 3);
+  assert.match((await run(tool, 4, 'next')).systemMessage, /pause/);
+  assert.match((await run(tool, 2, 'next', 'different')).systemMessage, /pause/);
+  for (const file of readdirSync(env.PLUGIN_DATA)) {
+    const record = readFileSync(join(env.PLUGIN_DATA, file), 'utf8');
+    assert.doesNotMatch(record, /chat|private|different|next|(?:remaining|account|output|prompt)/);
+  }
+  assert.doesNotMatch(JSON.stringify(end), /private/);
+});
+
+test('a healthy prompt throttles after-tool reads only for this turn', async t => {
+  const { run, reads, advance } = fixture(t);
+  assert.deepEqual(await run(prompt, 80), {});
+  assert.deepEqual(await run(tool, 10), {});
+  assert.equal(reads(), 1);
+  advance(60001);
+  assert.match((await run(tool, 10)).systemMessage, /pause/);
+  assert.equal(reads(), 2);
+  advance(-120000);
+  assert.deepEqual(await run(tool, 70), {});
+  assert.equal(reads(), 3);
+});
+
+test('a temporary outage retries quickly, then one warning survives repeated polls', async t => {
+  const { run, reads, advance } = fixture(t);
+  assert.match((await run(prompt, null)).systemMessage, /could not/);
+  advance(1000);
+  assert.deepEqual(await run(tool, 70), {});
+  assert.equal(reads(), 1);
+  advance(3000);
+  assert.match((await run(tool, 15)).systemMessage, /15%/);
+  advance(61000);
+  assert.deepEqual(await run(tool, 12), {});
+  assert.equal(reads(), 3);
+  advance(61000);
+  assert.match((await run(tool, 5)).systemMessage, /pause/);
+});
+
+test('only one of four concurrent tools asks to pause, without losing other chats', async t => {
+  const { run, reads, env } = fixture(t);
+  await Promise.all(['one', 'two', 'three'].map(id => run(prompt, id === 'one' ? 18 : 95, id)));
+  const results = await Promise.all(Array.from({ length: 4 }, () => run(tool, 5)));
+  assert.equal(results.filter(r => r.hookSpecificOutput).length, 1);
+  assert.equal(reads(), 4);
+  for (const id of ['one', 'two', 'three']) assert.deepEqual(await run(tool, 50, id), {});
+  assert.equal(reads(), 4);
+  assert.deepEqual(readdirSync(env.PLUGIN_DATA), ['recent-checks.json']);
+});
+
+test('a stalled tool cannot block prompt reads or silence checks indefinitely', async t => {
+  const { run, reads, env } = fixture(t);
+  await run(prompt, 15);
+  const [{ key }] = JSON.parse(readFileSync(join(env.PLUGIN_DATA, 'recent-checks.json')));
+  const lock = join(env.PLUGIN_DATA, '.checking-' + key);
+  mkdirSync(lock);
+  assert.deepEqual(await run(tool, 1), {});
+  assert.equal(reads(), 1);
+  assert.equal((await run(prompt, 1)).decision, 'block');
+  await run(prompt, 15);
+  utimesSync(lock, 1, 1);
+  assert.match((await run(tool, 1)).systemMessage, /pause/);
+  assert.deepEqual(readdirSync(env.PLUGIN_DATA), ['recent-checks.json']);
+});
+
+test('the most depleted critical window wins even when other data is missing', async t => {
+  const { run } = fixture(t);
+  const windows = (p, s) => ({ rateLimitsByLimitId: { missing: {}, sensitive: {
+    primary: { usedPercent: p, windowDurationMins: 300 },
+    secondary: { usedPercent: s, windowDurationMins: 10080, resetsAt: 4102444800 },
+  } } });
+  const result = await run(prompt, windows(90, 99));
+  assert.equal(result.decision, 'block');
+  assert.match(result.systemMessage, /7d · 1% remaining.*2100-01-01 00:00 UTC/);
+  assert.doesNotMatch(result.systemMessage, /sensitive/);
+  assert.match((await run(prompt, windows(80, 89))).systemMessage, /7d · 11%/);
+  assert.match((await run(prompt, windows(85, 82))).systemMessage, /5h · 15%/);
+  assert.equal((await run(prompt, { rateLimits: { spendControlReached: true } })).decision, 'block');
+});
+
+test('a denial that arrives before a failed RPC still blocks the prompt', async t => {
+  const { env } = fixture(t);
+  for (const params of [{ ordinaryUsageAllowed: false }, { rateLimits: { spendControlReached: true } }, {}]) {
+    const rpc = Object.assign(new EventEmitter(), {
+      async initialize() { return {}; },
+      async request() {
+        this.emit('notification', { method: 'account/rateLimits/updated', params });
+        throw new Error('private failure');
+      },
+      close() { this.closed = true; },
+    });
+    const input = Readable.from([Buffer.from(payload(prompt))]);
+    const result = await quotaHook(prompt, { env, input, check: config => checkProfile(config, rpc) });
+    if (Object.keys(params).length) assert.equal(result.decision, 'block');
+    else assert.match(result.systemMessage, /could not check/);
+    assert.doesNotMatch(JSON.stringify(result), /private/);
+    assert.equal(rpc.closed, true);
+    assert.equal(rpc.listenerCount('notification'), 0);
+  }
+});
+
+test('a known denial holds a prompt, missing readings and broken input give private warnings', async t => {
+  const { run } = fixture(t);
+  assert.equal((await run(prompt, { ordinaryUsageAllowed: false })).decision, 'block');
+  for (const result of [await run(prompt, null), await run(prompt, {}), await run(prompt, 3, '', '', 'private {'),
+    await run(prompt, 3, '', '', payload(tool))]) {
+    assert.match(result.systemMessage, /could not check/);
+    assert.deepEqual(Object.keys(result), ['systemMessage']);
+    assert.doesNotMatch(result.systemMessage, /private/);
+  }
+});
+
+test('honor custom thresholds, fractional boundaries and an independent weekly window', async t => {
+  const { run, env, home } = fixture(t);
+  writeFileSync(join(home, 'soft-landing.json'), '{"warningRemaining":30,"handoffRemaining":15}');
+  assert.equal((await run(prompt, 15)).decision, 'block');
+  env.SOFT_LANDING_THRESHOLDS = '20/10.2';
+  assert.equal((await run(prompt, 15)).decision, undefined);
+  const data = { rateLimits: { limitId: 'private', primary: { usedPercent: 12 }, secondary: { usedPercent: 89.8 } } };
+  assert.equal((await run(prompt, data)).decision, 'block');
+  env.SOFT_LANDING_THRESHOLDS = 'private';
+  assert.match((await run(prompt, 1)).systemMessage, /thresholds/);
+  delete env.SOFT_LANDING_THRESHOLDS;
+  writeFileSync(join(home, 'soft-landing.json'), '{"model":"private"}');
+  const error = await run(prompt, 1);
+  assert.match(error.systemMessage, /thresholds/);
+  assert.doesNotMatch(JSON.stringify(error), /private/);
+});
+
+test('a missing cache identity, broken cache or large result cannot grant a prompt', async t => {
+  const { run, env } = fixture(t);
+  mkdirSync(env.PLUGIN_DATA);
+  const path = join(env.PLUGIN_DATA, 'recent-checks.json');
+  writeFileSync(path, 'private broken content');
+  assert.equal((await run(prompt, 7)).decision, 'block');
+  assert.equal((await run(prompt, 7, '', '')).decision, 'block');
+  assert.match((await run(tool, 8, '', '', 'x'.repeat(4 * 1024 * 1024 + 1))).systemMessage, /pause/);
+  assert.equal(readFileSync(path, 'utf8'), 'private broken content');
+});
+
+test('the CLI hook and installer never require Codex in a managed or disabled process', t => {
+  const { env } = fixture(t);
+  const file = fileURLToPath(new URL('../skills/hooks/quota.mjs', import.meta.url));
+  for (const flags of [{ SOFT_LANDING_INTERNAL: '1' }, { SOFT_LANDING_CODEX: 'off' }]) {
+    const result = spawnSync(process.execPath, [file, prompt], {
+      env: { ...env, ...flags, CODEX_BIN: 'absent', SystemRoot: process.env.SystemRoot || '' },
+      input: payload(prompt), encoding: 'utf8', windowsHide: true, timeout: 5000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    assert.deepEqual(JSON.parse(result.stdout), {});
+  }
+  assert.deepEqual(readdirSync(env.CODEX_HOME), []);
+});
+
+test('the native quota read omits reset details and preserves an overlapping critical update', async () => {
+  const rpc = Object.assign(new EventEmitter(), {
+    async initialize() { return {}; },
+    async request(method, params) {
+      assert.equal(method, 'account/rateLimits/read');
+      assert.deepEqual(params, { excludeResetCreditDetails: true });
+      const snapshot = usedPercent => ({ rateLimits: { limitId: 'codex', primary: { usedPercent } } });
+      this.emit('notification', { method: 'account/rateLimits/updated', params: snapshot(90) });
+      return snapshot(89);
+    },
+  });
+  const result = await readQuotaOnce(rpc, new LimitMonitor(defaults), { excludeResetCreditDetails: true });
+  assert.equal(result.canStart, false);
+  assert.equal(result.windows[0].remaining, 10);
+  assert.equal(rpc.listenerCount('notification'), 0);
+});
