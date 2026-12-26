@@ -6,15 +6,9 @@ uses a temporary folder and no quota.
 
 ## 1. Download your ZIP
 
-These steps are for **0.3.0-beta.1**. Check the [releases page](https://github.com/c0ntrix/soft-landing/releases)
-for that version. If the ZIPs aren't available yet, use
-`node src/menu.js` from the source checkout with Node.js 22+ or follow
-the [0.2.0-beta.2 instructions](https://github.com/c0ntrix/soft-landing/blob/v0.2.0-beta.2/INSTALLATION.md)
-for the older Codex-only release.
-
-Under **Assets**, choose your platform ZIP and the matching
-`.zip.sha256` file. [Verify the download](docs/PACKAGE-CHECK.md) before
-opening it.
+Find **0.3.0-beta.1** on the [releases page](https://github.com/c0ntrix/soft-landing/releases).
+Under **Assets**, choose the ZIP for your computer and the matching
+`.zip.sha256` file. [Verify the download](docs/PACKAGE-CHECK.md) before opening it.
 
 | Computer | Filename ends in |
 | --- | --- |
@@ -26,6 +20,9 @@ On a Mac, check **Apple menu → About This Mac**. The
 [bundled runtime](https://github.com/nodejs/node/blob/v24.24.0/BUILDING.md#supported-platforms)
 requires macOS 13.5+ or Windows 10+. Your agent may need a newer system.
 Windows ARM is unsupported. The source archives are for development.
+
+If you're reading ahead of a release, run `node src/menu.js` in a checkout
+with Node.js 22+ or follow the guide included in your downloaded ZIP.
 
 ## 2. Open the menu
 
@@ -54,11 +51,13 @@ profile, run the installer from a shell with the intended absolute
 **Claude Code or OpenCode?** [Connect your agent](docs/AGENT-SETUP.md).
 The next steps are for Codex.
 
+Enter a menu number and press **Enter** after each answer.
+
 1. Choose **1** to check [Codex](https://learn.chatgpt.com/docs/codex/cli)
    and your quota without starting a model turn. Use **5** if you need to
    sign in with ChatGPT.
-2. Choose **3** and paste the full path of a project you trust. Try a
-   small task first.
+2. Choose **3** and paste the full path of a project you trust. On Mac,
+   you can drag its folder into Terminal. Try a small task first.
 
    ```text
    Read the README and list the test commands.
@@ -69,14 +68,15 @@ The next steps are for Codex.
    Press Enter to warn at **20%** left and request a pause at **10%**.
    Type `30/15` to use **30%** and **15%** instead. You can also paste
    the path to a [settings file](docs/CLI.md#configuration).
-4. Check the project, settings and task. Type `y` to start a separate
+4. Check the project, settings and task. Enter `y` or `yes` to start a separate
    Codex task that uses your quota. Leave the window open. Press **Ctrl+C**
    once to request an early checkpoint and pause.
 
 To return, choose **4** and the same project. Select the task and check
-the recorded progress, changed files and uncertain actions. Press `q` for
-a live quota check, `y` to resume, or Enter to go back. A working setup
-can still be waiting for quota.
+the recorded progress, changed files and uncertain actions. Enter `q` for
+a live quota check, `y` to resume, or press Enter to go back. If a check
+takes too long, press **Ctrl+C** to cancel it. A working setup can still
+be waiting for quota.
 
 With the skill installed, you can also open a new Codex chat and ask
 `Use $soft-landing to review my saved tasks in this project.`
