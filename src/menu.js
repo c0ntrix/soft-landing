@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { dirname, delimiter, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { main } from './cli.js';
-import { listRuns } from './runs.js';
-import { findCodex } from './environment.js';
+import { formatRunFiles, formatRunSummary, listRuns } from './runs.js';
+import { localTime, plain, statusLabel } from './terminal.js';
+import { findCodex, version } from './environment.js';
 import { RunStore } from './store.js';
 
 const unsafeInput = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/;
@@ -84,11 +85,9 @@ async function project() {
   return cwd;
 }
 
-async function showCheckpoint(cwd, id) {
-  const status = ['status', '--cwd', cwd, '--run', id];
-  await main([...status, '--summary']);
-  console.log();
-  await main([...status, '--files']);
+function showCheckpoint(cwd, run) {
+  if (run.status === 'unreadable') throw new Error(run.error);
+  console.log(plain(formatRunSummary(run) + '\n\n' + formatRunFiles(cwd, run)));
 }
 
 async function showExample() {
@@ -115,23 +114,49 @@ async function showExample() {
     });
     writeFileSync(join(cwd, 'draft.md'), '# Edited draft');
     console.log('\nSimulated pause at 10% remaining. No account or model.');
-    await showCheckpoint(cwd, store.id);
+    showCheckpoint(cwd, store.load());
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
   await ask('\nPress Enter to return to the menu: ');
 }
 
-const labels = { paused: 'Paused', 'turn-completed': 'Turn completed', 'needs-attention': 'Needs attention', created: 'Prepared', blocked: 'Start blocked', unreadable: 'Cannot read saved state' };
-console.log('\nSOFT LANDING - Graceful checkpoints for Codex tasks\nOnly tasks started through Soft Landing are managed.');
+async function savedTasks(cwd) {
+  const runs = listRuns(cwd);
+  if (!runs.length) return console.log('No tasks in this project yet. Choose 3 to start one.');
+  console.log('\nSaved tasks   ·   Most recent first\n');
+  runs.forEach((run, i) => {
+    const goal = plain(run.goal || run.error || run.id).replace(/\s+/g, ' ').trim();
+    const date = localTime(run.createdAt);
+    console.log(`${i + 1}  ${statusLabel(run.status)} | ${goal.slice(0, 100)}${goal.length > 100 ? '…' : ''}`);
+    if (date) console.log('   ' + date);
+  });
+  const selected = Number(await ask('Task number (0 = back): '));
+  if (selected === 0) return;
+  const run = runs[selected - 1];
+  if (!Number.isInteger(selected) || !run) throw new Error('That number is not in the list.');
+  console.log();
+  showCheckpoint(cwd, run);
+  const options = ['--cwd', cwd, '--run', run.id];
+  const context = { menu: true, reviewed: run };
+  while (true) {
+    console.log();
+    const action = (await ask('Resume this task now? (y/N, q = check live quota only): '))?.toLowerCase();
+    if (action === 'q') await main(['limits', ...options], context);
+    else if (action === 'y') return main(['resume', ...options], context);
+    else return;
+  }
+}
+
+console.log(`\nSOFT LANDING   ${version}\nOnly tasks started through Soft Landing are managed.`);
 while (true) {
-  console.log('\n1  Check setup\n2  Show quota (live, default settings)\n3  Start a new task\n4  View or resume a saved task\n5  Sign in with ChatGPT\n6  View a paused example (offline)\n0  Exit\n');
+  console.log('\n  1  Check setup\n  2  Show live quota (defaults)\n\n  3  Start a new task\n  4  View or resume a saved task\n\n  5  Sign in with ChatGPT\n  6  View a paused example (offline)\n  0  Exit\n');
   const choice = await ask('Choose: ');
   if (choice === null || choice === '0') { process.exitCode = 0; break; }
   process.exitCode = 0;
   try {
-    if (choice === '1') await main(['doctor']);
-    else if (choice === '2') await main(['limits']);
+    if (choice === '1') await main(['doctor'], { menu: true });
+    else if (choice === '2') await main(['limits'], { menu: true });
     else if (choice === '3') {
       const cwd = await project();
       console.log('Type or paste one or more lines. Finish with . on its own line, or /cancel to go back.');
@@ -147,23 +172,7 @@ while (true) {
       if (config) args.push('--config', config);
       await main(args, { menu: true });
     } else if (choice === '4') {
-      const cwd = await project();
-      const runs = listRuns(cwd);
-      if (!runs.length) { console.log('There are no Soft Landing tasks in this project yet.'); continue; }
-      runs.forEach((r, i) => console.log(`${i + 1}  ${labels[r.status] || r.status} | ${(r.goal || r.error || r.id).replace(/[\r\n]/g, ' ').slice(0, 140)}`));
-      const selected = Number(await ask('Task number (0 = back): '));
-      if (selected === 0) continue;
-      if (!Number.isInteger(selected) || !runs[selected - 1]) throw new Error('That number is not in the list.');
-      const run = runs[selected - 1];
-      console.log();
-      await showCheckpoint(cwd, run.id);
-      console.log();
-      const action = (await ask('Resume this task now? (y/N, q = check live quota only): '))?.toLowerCase();
-      if (action === 'q') {
-        await main(['limits', '--cwd', cwd, '--run', run.id]);
-      } else if (action === 'y') {
-        await main(['resume', '--cwd', cwd, '--run', run.id]);
-      }
+      await savedTasks(await project());
     } else if (choice === '5') {
       const code = await new Promise((resolve, reject) => {
         const env = { ...process.env };
@@ -175,5 +184,5 @@ while (true) {
       await main(['doctor']);
     } else if (choice === '6') await showExample();
     else console.log('Please choose a number from the menu.');
-  } catch (error) { console.error(`\nNotice: ${error.message}`); }
+  } catch (error) { console.error(plain(`\nNotice: ${error.message}`)); }
 }

@@ -31,6 +31,7 @@ async function selectRun(t, prepare, canResume, answer = 'n', drive = offlineMen
     ['Project folder (paste its full path): ', cwd],
     ['Task number (0 = back): ', '1'],
     ...(canResume ? [[resumePrompt, answer]] : []),
+    ...(answer === 'q' ? [[resumePrompt, '']] : []),
   ];
   const result = await drive(root, cwd, steps);
   assert.deepEqual(contents(), before, 'Viewing a run must leave the workspace and saved state unchanged');
@@ -315,7 +316,8 @@ for (const [label, choice] of [
     assert.equal(runs[0].status, 'turn-completed');
     assert.deepEqual(runs[0].config.weekdayThresholds, profile);
     assert.equal(runs[0].warnings[0].warnings[0].severity, 'warning');
-    assert.match(stderr, /SOFT LANDING WARNING/);
+    assert.match(stderr, /5-hour window.*100% remaining.*Checkpoint requested/);
+    assert.doesNotMatch(stderr, /"severity"|SOFT LANDING WARNING/);
   });
 }
 

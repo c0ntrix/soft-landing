@@ -11,6 +11,7 @@ import { LimitMonitor, formatFiveHourPolicy } from './limits.js';
 import { RunStore, acquireLock, unlock } from './store.js';
 import { doctor, readQuotaOnce } from './doctor.js';
 import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns } from './runs.js';
+import { agentText, liveQuota, plain, quotaNotice, taskResult } from './terminal.js';
 
 const help = `Soft Landing ${version}
 Usage:
@@ -80,8 +81,8 @@ export function displayLimits(result) {
 
 function showStatus(cwd, values) {
   const state = values.run && new RunStore(cwd, values.run).load();
-  if (values.files) return console.log(formatRunFiles(cwd, state));
-  if (values.summary) return console.log(formatRunSummary(state));
+  if (values.files) return console.log(plain(formatRunFiles(cwd, state)));
+  if (values.summary) return console.log(plain(formatRunSummary(state)));
   const records = (state ? [state] : listRuns(cwd)).map(run => ({
     id: run.id, status: run.status, threadId: run.threadId, goal: run.goal,
     checkpoint: run.checkpointFile, nextStep: run.checkpoint?.nextStep,
@@ -111,7 +112,7 @@ function savedSettings(cwd, state, configFile) {
   return configFile ? loadConfig(configFile) : validateConfig(saved);
 }
 
-async function checkLimits(config, state) {
+async function checkLimits(config, state, menu) {
   // Keep the run's known windows and account denial without loading its warning history.
   const { expected, ordinaryUsageBlocked } = state?.monitor ?? {};
   const monitor = new LimitMonitor(config, { expected, ordinaryUsageBlocked });
@@ -120,9 +121,11 @@ async function checkLimits(config, state) {
     await rpc.initialize();
     const result = await readQuotaOnce(rpc, monitor);
     if (state) console.log('Live quota using saved task settings (default provider, thread not loaded)');
-    displayLimits(result);
+    if (menu) console.log(liveQuota(result));
+    else displayLimits(result);
     if (monitor.ordinaryUsageBlocked) console.log('Ordinary usage is blocked until Codex confirms recovery.');
     if (state) console.log(result.canStart ? 'Default provider check passed. Resume checks again.' : 'Quota blocks resume.');
+    else if (menu) console.log(result.canStart ? 'Enough quota to start with the defaults.' : 'New tasks are on hold. Check again later.');
     if (!result.canStart) process.exitCode = 2;
     return result;
   } finally { await rpc.close(); }
@@ -136,10 +139,11 @@ function readPrompt(values, resume) {
   return prompt;
 }
 
-async function runTask({ cwd, config, store, saved, prompt }) {
+async function runTask({ cwd, config, store, saved, prompt, menu }) {
   const resume = Boolean(saved);
   const lock = acquireLock(cwd);
   let controller;
+  let observed;
   let signals = 0;
   const onSignal = () => {
     const stopping = ++signals === 1 ? controller.pause() : controller.interrupt();
@@ -152,16 +156,31 @@ async function runTask({ cwd, config, store, saved, prompt }) {
     }
     controller = new Controller({ cwd, config, store });
     lock.update(controller.rpc.child.pid);
-    controller.on('message', text => console.log(text));
-    controller.on('notice', text => console.error(`[Soft Landing] ${text}`));
-    controller.on('checkpoint', name => console.log(`[Checkpoint saved] ${name}`));
-    console.log(`Run: ${store.id}\nState: ${store.dir}`);
+    controller.on('limits', limits => { observed = limits; });
+    controller.on('message', text => {
+      const message = agentText(text);
+      if (message) console.log(message);
+    });
+    controller.on('notice', (text, record) => {
+      const message = record ? quotaNotice(record, observed) : plain(text);
+      console.error(`[Soft Landing] ${message}`);
+    });
+    controller.on('checkpoint', name => console.log(menu ? '  Checkpoint saved' : `[Checkpoint saved] ${name}`));
+    if (menu) console.log('\nChecking quota before starting…');
+    else console.log(plain(`Run: ${store.id}\nState: ${store.dir}`));
     process.on('SIGINT', onSignal);
     await controller.prepare({ goal: prompt, resume });
     const state = await controller.run(resume ? { resumePrompt: prompt } : {});
-    console.log(`Run ${state.id}: ${state.status}. Resume manually with --run ${state.id}.`);
+    console.log(taskResult(state, menu));
     if (!['turn-completed', 'paused'].includes(state.status)) process.exitCode = 2;
     return state;
+  } catch (error) {
+    if (observed && !observed.canStart && controller.state.status === 'waiting-for-budget') {
+      console.log(liveQuota(observed));
+      console.log(menu ? 'Task saved. Choose 4, select the task and press q to check quota again.'
+        : `Task saved. Recheck with limits --run ${store.id} in this project.`);
+    }
+    throw error;
   } finally {
     process.off('SIGINT', onSignal);
     await controller?.close();
@@ -169,12 +188,13 @@ async function runTask({ cwd, config, store, saved, prompt }) {
   }
 }
 
-export async function main(args = process.argv.slice(2), { reviewed } = {}) {
+export async function main(args = process.argv.slice(2), { reviewed, menu = false } = {}) {
   const { command, values, info } = parseCommand(args);
   if (info) return console.log(info);
   if (command === 'doctor') {
     const result = await doctor();
-    console.log(values.json ? JSON.stringify(result) : [...result.checks, result.error || 'Setup is ready.'].join('\n'));
+    const outcome = result.error || (result.canStart ? 'Setup is ready.' : 'Setup is complete. New tasks are on hold.');
+    console.log(values.json ? JSON.stringify(result) : plain([...result.checks, outcome].join('\n')));
     if (!result.ok) process.exitCode = 2;
     return result;
   }
@@ -188,14 +208,14 @@ export async function main(args = process.argv.slice(2), { reviewed } = {}) {
   const store = values.run ? new RunStore(cwd, values.run) : null;
   const saved = store && (reviewed ?? store.load());
   const config = saved ? savedSettings(cwd, saved, values.config) : loadConfig(values.config);
-  if (command === 'limits') return checkLimits(config, saved);
+  if (command === 'limits') return checkLimits(config, saved, menu);
   const prompt = readPrompt(values, command === 'resume');
-  return runTask({ cwd, config, store: store || new RunStore(cwd), saved, prompt });
+  return runTask({ cwd, config, store: store || new RunStore(cwd), saved, prompt, menu });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(resolve(process.argv[1]))).href) {
   main().catch(error => {
-    console.error(`Soft Landing: ${error.message}`);
+    console.error(plain(`Soft Landing: ${error.message}`));
     process.exitCode = 1;
   });
 }

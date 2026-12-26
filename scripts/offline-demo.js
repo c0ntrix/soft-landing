@@ -45,8 +45,9 @@ try {
   const started = run('start', '--prompt', 'Draft a release note.');
   const paused = JSON.parse(run('status').stdout);
   assert.equal(paused.status, 'paused');
-  assert.match(started.stderr, /SOFT LANDING WARNING: .*"remaining":20/);
-  assert.match(started.stderr, /SOFT LANDING HANDOFF: .*"remaining":10/);
+  assert.match(started.stderr, /20% remaining.*Checkpoint requested/);
+  assert.match(started.stderr, /10% remaining.*Pause requested/);
+  assert.deepEqual(paused.warnings.map(w => w.handoff), [false, true]);
   assert.deepEqual(paused.warnings.map(warning => warning.status), ['accepted', 'accepted']);
   assert.ok(started.stdout.includes('[Checkpoint saved] ' + paused.checkpoint));
   console.log('20% remaining: budget warning accepted.');
