@@ -334,6 +334,38 @@ test('new run files and controller directories are private on POSIX', { skip: pr
   lock.release();
 });
 
+test('brief file sharing conflicts retry the same rename without removing the last good state', t => {
+  const cwd = workspace(t);
+  const file = join(cwd, 'state.json');
+  atomicJson(file, { version: 1 });
+  const replace = fs.renameSync;
+  const failures = ['EPERM', 'EBUSY', 'EACCES'];
+  let blocked, source;
+  const renames = t.mock.method(fs, 'renameSync', (from, to) => {
+    assert.equal(to, file);
+    source ??= from;
+    assert.equal(from, source);
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).version, blocked ? 2 : 1);
+    const code = blocked || failures.shift();
+    if (code) throw Object.assign(new Error('rename failed'), { code });
+    replace(from, to);
+  });
+  syncBuiltinESMExports();
+  try {
+    atomicJson(file, { version: 2 });
+    assert.equal(renames.mock.callCount(), 4);
+    for (const code of ['EPERM', 'ENOSPC']) {
+      blocked = code;
+      source = undefined;
+      const before = renames.mock.callCount();
+      assert.throws(() => atomicJson(file, { version: 3 }), { code });
+      assert.equal(renames.mock.callCount() - before, code === 'EPERM' ? 6 : 1);
+      assert.equal(JSON.parse(readFileSync(file, 'utf8')).version, 2);
+      assert.deepEqual(readdirSync(cwd), ['state.json']);
+    }
+  } finally { renames.mock.restore(); syncBuiltinESMExports(); }
+});
+
 test('atomic state survives reopen, immutable checkpoints and file change inspection', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'landing-store-'));
   try {
