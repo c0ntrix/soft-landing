@@ -56,7 +56,8 @@ async function offlineMenu(root, cwd, steps) {
 }
 
 async function driveMenu({ cwd, env, guard, steps }) {
-  steps = [...steps, ['Choose: ', '0']];
+  steps = [...steps];
+  if (steps.at(-1)?.[1] !== null) steps.push(['Choose: ', '0']);
   const child = spawn(process.execPath, guard ? ['--require', guard, menu] : [menu], { cwd, env, timeout: 10000, windowsHide: true });
   let stdout = '', stderr = '', offset = 0;
   child.stdout.setEncoding('utf8').on('data', chunk => {
@@ -67,7 +68,8 @@ async function driveMenu({ cwd, env, guard, steps }) {
     if (position === -1) return;
     offset = position + prompt.length;
     steps.shift();
-    child.stdin.write(answer + '\n');
+    if (answer === null) child.stdin.end();
+    else child.stdin.write(Buffer.isBuffer(answer) ? answer : answer + '\n');
   });
   child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
   const [code, signal] = await once(child, 'close');
@@ -205,8 +207,11 @@ test('Desktop live check uses the saved profile once and returns without resumin
   assert.match(live, /Quota blocks resume/);
 });
 
-async function startTask(t, configChoice) {
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'soft-landing-menu-start-')));
+const taskPrompt = 'What should Codex do in this project? ';
+const startPrompt = 'Start this task? (y/N): ';
+
+async function startTask(t, { configChoice = () => '', projectChoice = path => path, steps } = {}) {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "Editor's $ menu start ")));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   // A project config would warn immediately if it were implicitly loaded.
   writeFileSync(join(cwd, 'soft-landing.json'), JSON.stringify({ warningRemaining: 100, mode: 'pause' }));
@@ -237,16 +242,19 @@ async function startTask(t, configChoice) {
     env: { CODEX_BIN: process.execPath, SystemRoot: process.env.SystemRoot || '' },
     steps: [
       ['Choose: ', '3'],
-      ['Project folder (paste its full path): ', cwd],
-      ['What should Codex do in this project? ', 'Synthetic task'],
-      [configPrompt, configChoice({ cwd, selected, malformed, invalid })],
+      ['Project folder (paste its full path): ', projectChoice(cwd)],
+      ...(steps ?? [
+        [taskPrompt, 'Synthetic task\n.'],
+        [configPrompt, configChoice({ cwd, selected, malformed, invalid })],
+        [startPrompt, 'y'],
+      ]),
     ],
   });
   return { ...result, runs: listRuns(cwd), launched: existsSync(launchMarker) };
 }
 
 test('Desktop start with a blank config uses defaults even when a project config exists', async t => {
-  const { runs, stderr, launched } = await startTask(t, () => '');
+  const { runs, stderr, launched } = await startTask(t);
   assert.equal(launched, true);
   assert.equal(stderr, '');
   assert.equal(runs.length, 1);
@@ -255,12 +263,53 @@ test('Desktop start with a blank config uses defaults even when a project config
   assert.deepEqual(runs[0].warnings, []);
 });
 
-for (const [label, choice] of [
-  ['an unquoted', path => path],
-  ['a quoted', path => `"${path}"`],
+test('Desktop start previews and sends all pasted lines, including constraints and blank lines', async t => {
+  const task = '--review the draft\n\n  Compare versions\tA and B\nDo not change any files.';
+  const { stdout, stderr, runs, launched } = await startTask(t, { steps: [
+    [taskPrompt, task.replaceAll('\n', '\r\n') + '\r\n.'],
+    [configPrompt, ''],
+    [startPrompt, 'Y'],
+  ] });
+  assert.equal(stderr, '');
+  assert.equal(launched, true);
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].goal, task);
+  const [beforeConfirmation] = stdout.split(startPrompt);
+  assert.match(beforeConfirmation, /Finish with \. on its own line/);
+  assert.match(beforeConfirmation, /Configuration: defaults\nTask:\n  --review the draft\n  \n    Compare versions\tA and B\n  Do not change any files\.\n\nThis task uses your Codex quota and can edit project files\./);
+});
+
+for (const [label, steps, notice] of [
+  ['empty task', [[taskPrompt, '  \n\n.']], /Please enter a task/],
+  ['cancelled entry', [[taskPrompt, 'Draft\n/cancel']]],
+  ['EOF during entry', [[taskPrompt, null]]],
+  ['terminal controls', [[taskPrompt, 'Draft\n\x1b[2JDo not edit\n.']], /Unexpected input/],
+  ['extra lines after the terminator', [[taskPrompt, 'Draft\n.\n\ny']], /Unexpected input/],
+  ['unfinished text after the terminator', [[taskPrompt, Buffer.from('Draft\n.\nMore instructions')]], /Unexpected input/],
+  ['extra config lines', [[taskPrompt, 'Draft\n.'], [configPrompt, '\ny']], /Unexpected input/],
+  ['extra confirmation lines', [[taskPrompt, 'Draft\n.'], [configPrompt, ''], [startPrompt, 'y\n5']], /Unexpected input/],
+  ['declined confirmation', [[taskPrompt, 'Draft\n.'], [configPrompt, ''], [startPrompt, '']]],
+  ['EOF at confirmation', [[taskPrompt, 'Draft\n.'], [configPrompt, ''], [startPrompt, null]]],
 ]) {
-  test(`Desktop start loads a weekday profile from ${label} path with spaces`, async t => {
-    const { runs, stderr, launched } = await startTask(t, ({ selected }) => choice(selected));
+  test(`Desktop start leaves the project untouched on ${label}`, async t => {
+    const { stdout, stderr, runs, launched } = await startTask(t, { steps });
+    assert.equal(launched, false);
+    assert.deepEqual(runs, []);
+    if (notice) assert.match(stderr, notice);
+    else assert.equal(stderr, '');
+    assert.doesNotMatch(stdout, /\x1b|Run: /);
+  });
+}
+
+for (const [label, choice] of [
+  ['unquoted', path => path],
+  ['double quoted', path => `"${path}"`],
+  ['PowerShell quoted', path => `'${path.replaceAll("'", "''")}'`],
+  ['shell quoted', path => `'${path.replaceAll("'", "'\\''")}'`],
+  ...(process.platform === 'win32' ? [] : [['dragged into Terminal', path => path.replace(/[ '$]/g, '\\$&')]]),
+]) {
+  test(`Desktop start accepts project and profile paths with spaces and apostrophes (${label})`, async t => {
+    const { runs, stderr, launched } = await startTask(t, { projectChoice: choice, configChoice: ({ selected }) => choice(selected) });
     assert.equal(launched, true);
     assert.equal(runs.length, 1);
     assert.equal(runs[0].status, 'turn-completed');
@@ -276,7 +325,7 @@ for (const [label, choice, notice] of [
   ['an invalid profile', ({ invalid }) => invalid, /Notice: weekdayThresholds\.timeZone must be a named IANA time zone/],
 ]) {
   test(`Desktop start reports ${label} before launching the app-server`, async t => {
-    const { runs, stderr, launched } = await startTask(t, choice);
+    const { runs, stderr, launched } = await startTask(t, { configChoice: choice });
     assert.match(stderr, notice);
     assert.equal(launched, false);
     assert.deepEqual(runs, []);
