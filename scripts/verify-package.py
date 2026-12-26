@@ -170,6 +170,33 @@ def verify(target, codex_check=False):
         assert not (payload / 'app/runtime/codex-home.txt').exists() and not skill_root.exists()
         observed.unlink()
 
+        project = base / 'project with spaces'
+        project.mkdir()
+
+        def check_mcp_and_mixed_profile(app, extra_marker, contents):
+            node = app / 'runtime' / runtime
+            cli = app / 'src/cli.js'
+            request = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list', 'params': {'_meta': {
+                'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+                'io.modelcontextprotocol/clientCapabilities': {}}}}
+            response = offline([node, cli, 'mcp', '--cwd', project], input=json.dumps(request) + '\n')
+            tools = json.loads(response)['result']['tools']
+            assert {tool['name'] for tool in tools} == {'save_checkpoint', 'review_checkpoint', 'list_checkpoints'}
+
+            # Both markers are valid on their own and name no conflicting home.
+            # Their coexistence must stop setup before the app-server starts.
+            marker = app / 'runtime' / extra_marker
+            marker.write_bytes(contents)
+            try:
+                result = offline([node, cli, 'doctor', '--json'], expected=2, cwd=base,
+                                 env=dict(env, CODEX_BIN=str(node)))
+                assert 'profile path is missing or damaged' in json.loads(result)['error'], result
+                assert not observed.exists(), 'Mixed profile reached the app-server'
+            finally:
+                marker.unlink()
+
+        check_mcp_and_mixed_profile(payload / 'app', 'codex-home.txt', env['CODEX_HOME'].encode('utf-8'))
+
         def reject_damage():
             for entry in (open_menu, command):
                 output = offline(entry, expected=1, input='', stderr=subprocess.STDOUT)
@@ -244,15 +271,8 @@ def verify(target, codex_check=False):
         assert 'Replace --help with a command' in help_text
         assert '  status --run ID --files' in help_text.splitlines()
         assert offline([node, '--version']).strip() == json.loads((app / 'runtime/runtime.json').read_text())['version']
-        project = base / 'project with spaces'
-        project.mkdir()
         assert 'No Soft Landing tasks' in offline([node, cli, 'status', '--cwd', project])
-        request = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list', 'params': {'_meta': {
-            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-            'io.modelcontextprotocol/clientCapabilities': {}}}}
-        response = offline([node, cli, 'mcp', '--cwd', project], input=json.dumps(request) + '\n')
-        tools = json.loads(response)['result']['tools']
-        assert {tool['name'] for tool in tools} == {'save_checkpoint', 'review_checkpoint', 'list_checkpoints'}
+        check_mcp_and_mixed_profile(app, 'portable.txt', b'portable\n')
         assert 'SOFT LANDING' in offline([node, app / 'src/menu.js'], input='0\n')
         assert launcher.exists(), output
         if os.name == 'nt':
@@ -395,7 +415,7 @@ def verify(target, codex_check=False):
         assert 'Desktop launcher unavailable' in output and 'double-clicking' not in output
         assert launcher.read_text() == 'user shortcut'
         assert (backup / marker.name).read_text() == 'preserve me' and not marker.exists()
-        print(f'PASS {target}: manifest, damage rejection, portable menu, offline install, MCP tools, bundled runtime, launcher profile isolation, menu, status, safe manual update, doctor, simulated start/resume')
+        print(f'PASS {target}: manifest, damage rejection, portable menu, offline install, MCP tools, mixed profile rejection, bundled runtime, launcher profile isolation, menu, status, safe manual update, doctor, simulated start/resume')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
