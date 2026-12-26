@@ -111,12 +111,9 @@ async function showExample() {
       id: store.id, status: 'paused', goal: 'Draft release notes.', lastTurnCheckpointSaved: true,
       tools: { review: { type: 'commandExecution', status: 'outcome-unknown', command: 'Review request' } },
       checkpoint: {
-        at: new Date().toISOString(),
-        completed: ['Saved the draft and outline.'],
-        tests: ['Draft heading check passed.'],
-        open: ['Finish the review.'],
-        uncertain: ['The review request had no confirmation.'],
-        nextStep: 'Check for reviews.',
+        completed: ['Saved draft and outline.'],
+        tests: ['Draft heading passed.'],
+        nextStep: 'Check the review receipt.',
         files: ['draft.md', 'outline.md'],
         actualState: { files: {
           'draft.md': { sha256: hash('sha256', '# Draft') },
@@ -125,12 +122,12 @@ async function showExample() {
       },
     });
     writeFileSync(join(cwd, 'draft.md'), '# Edited draft');
-    console.log('\nSimulated pause at 10% remaining. No account or model.\n');
+    console.log('\nSimulated pause · 10% quota left');
     showCheckpoint(cwd, store.load());
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
-  await ask('\nPress Enter to return to the menu: ');
+  await ask('\nOffline example · Enter to return: ');
 }
 
 async function chooseTask(runs) {
@@ -274,15 +271,15 @@ const options = [
   '1  Check setup (Codex)', '2  Show live quota (defaults)', '',
   '3  Start a new task (Codex)', '4  View or resume a saved task', '',
   '5  Sign in with ChatGPT', '6  View a paused example (offline)',
-  '7  Connect Claude Code or OpenCode (MCP)',
-  ...(process.platform !== 'win32' ? ['8  Run Claude Code with quota monitoring (preview)'] : []),
+  '7  Connect Claude Code or OpenCode',
+  ...(process.platform !== 'win32' ? ['8  Run Claude Code (quota preview)'] : []),
   '', '0  Exit',
 ];
 const menu = options.map(line => line && '  ' + highlight(line[0], ['bold', 'cyan']) + line.slice(1));
-console.log(`\n  ${highlight('SOFT LANDING')}   ${version}\n  Start a Codex task or connect another coding agent.`);
-for (let first = true; ; first = false) {
+console.log(`\n  ${highlight('SOFT LANDING')}   ${version}\n  Ask Codex to pause as quota runs low.\n  Try 6 offline. No sign-in needed.`);
+while (true) {
   // Keep the last result or session ID visible when menu lines wrap or space is short.
-  const compact = !first && stdout.isTTY && (stdout.rows < 24 || options.some(line => line.length + 2 > stdout.columns));
+  const compact = stdout.isTTY && (stdout.rows < 24 || options.some(line => line.length + 2 > stdout.columns));
   console.log(compact ? menu.filter(Boolean).join('\n') : '\n' + menu.join('\n') + '\n');
   const choice = await ask('  Choose: ');
   if (choice === null || choice === '0') { process.exitCode = 0; break; }

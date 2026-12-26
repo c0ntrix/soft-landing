@@ -104,18 +104,24 @@ test('Desktop menu previews a paused example offline without opening a project o
   writeFileSync(join(cwd, 'draft.md'), 'private draft');
   const { stdout, stderr } = await offlineMenu(root, cwd, [
     ['Choose: ', '6'],
-    ['Press Enter to return to the menu', ''],
-  ]);
+    ['Offline example · Enter to return', ''],
+  ], 40, 16);
 
   assert.equal(stderr, '');
   assert.match(stdout, /6  View a paused example \(offline\)/);
-  assert.match(stdout, /Simulated pause at 10% remaining.*No account or model/);
+  assert.match(stdout, /Simulated pause · 10% quota left/);
+  const [first, example] = stdout.split('Choose: ');
+  assert.match(first, /Try 6 offline\. No sign-in needed/);
+  for (const screen of [first + 'Choose: ', example.split('Enter to return')[0] + 'Enter to return: ']) {
+    assert.ok(screen.trimStart().split('\n').length <= 16, screen);
+    for (const line of screen.split('\n')) assert.ok(line.length < 40, line);
+  }
   assert.match(stdout, /Paused +Draft release notes\./);
-  assert.match(stdout, /Done +Saved the draft and outline\./);
-  assert.match(stdout, /Tests +Draft heading check passed\./);
-  assert.match(stdout, /Unconfirmed +Review request/);
-  assert.match(stdout, /Next +Check for reviews\./);
-  assert.match(stdout, /Changed +draft.md\nMissing +outline.md/);
+  assert.match(stdout, /Saved notes\nDone +Saved draft and outline\./);
+  assert.match(stdout, /Tests +Draft heading passed\./);
+  assert.match(stdout, /Saved step +Check the review receipt\./);
+  assert.match(stdout, /Files now\nChanged +draft.md\nMissing +outline.md/);
+  assert.match(stdout, /Unconfirmed +Review request\nNext +Verify before retrying\./);
   assert.doesNotMatch(stdout, /Project folder|Resume this task|private draft/);
   assert.equal(readFileSync(join(cwd, 'draft.md'), 'utf8'), 'private draft');
   assert.deepEqual(readdirSync(cwd), ['draft.md']);
@@ -153,13 +159,16 @@ test('Desktop menu displays the checkpoint summary and file preview before askin
     'Paused      Review the draft',
     'Unconfirmed guidance Log the review once.',
     'Pending guidance Preserve the title.',
+    'Saved notes',
     'Done        Saved the draft',
     'Tests       Heading check passed',
+    'Saved step  Check the review receipt before repeating the action.',
+    'Files now',
     'Changed     draft.md',
     'Missing     outline.md',
     'Unchecked   attachments (no saved fingerprint)',
     'Unconfirmed record review receipt',
-    'Next        Check the review receipt before repeating the action.',
+    'Next        Verify before retrying.',
   ]) {
     const index = remaining.indexOf(expected);
     assert.ok(index >= 0, `Missing or out of order: ${expected}\n${beforeResume}`);
@@ -279,7 +288,7 @@ test('A small terminal keeps the empty-project instructions visible above the re
   ], 40, 18);
   assert.equal(stderr, '');
   const [first, returned] = stdout.split('Choose: ');
-  assert.match(first, /\n\n  3  Start/);
+  assert.match(first, /\n  3  Start/);
   const choices = text => text.match(/^  \d  .+$/gm);
   assert.deepEqual(choices(returned), choices(first));
   assert.match(returned, /No tasks in this project yet\. Choose 3/);

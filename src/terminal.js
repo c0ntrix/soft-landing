@@ -79,6 +79,13 @@ export function statusRow(run, columns) {
   return heading + '\n  ' + status + (space >= 12 ? '  ' + shortGoal(run, space) : '\n  ' + shortGoal(run, columns - 3));
 }
 
+// A saved plan can recommend a second attempt at a write that already landed.
+function verifyFirst(state, unknown) {
+  return Boolean(unknown > 0 || state.checkpoint?.uncertain?.length || state.unconfirmedResumePrompt ||
+    state.pendingResumePrompt || state.needsAttention ||
+    state.warnings?.some(warning => warning.status === 'delivery-outcome-unknown'));
+}
+
 export function taskPreview(state, files) {
   const { checkpoint } = state;
   const { actions, unknownDeliveries, checkpointStatus, notes, policy } = reviewDetails(state);
@@ -100,12 +107,16 @@ export function taskPreview(state, files) {
   row('Check', checkpointStatus, 'yellow');
   row('Error', state.error, 'yellow');
   row('Check', state.needsAttention, 'yellow');
-  lines.push('');
+  const verify = verifyFirst(state, actions?.length);
+  const savedStep = checkpointStatus || verify;
+  const firstNote = lines.length;
   for (const [label, values] of [['Done', checkpoint?.completed], ['Tests', checkpoint?.tests],
     ['Open', checkpoint?.open], ['Uncertain', checkpoint?.uncertain]]) {
     if (Array.isArray(values)) for (const value of values) row(label, value);
   }
-  if (files?.length) lines.push('');
+  if (savedStep) row('Saved step', checkpoint?.nextStep);
+  if (lines.length > firstNote) lines.splice(firstNote, 0, '', highlight('Saved notes'));
+  if (files?.length) lines.push('', highlight('Files now'));
   else row('Files', files ? 'No files listed.' : 'File list not recorded.');
   for (const { file, status, reason } of files ?? []) {
     const path = /[\s\x00-\x1f]/.test(file) ? JSON.stringify(file) : file;
@@ -118,7 +129,8 @@ export function taskPreview(state, files) {
     row('Unconfirmed', (text || type || 'Action') + suffix, 'yellow');
   }
   for (const delivery of unknownDeliveries) row('Unconfirmed', 'Warning delivery for ' + delivery, 'yellow');
-  row(checkpointStatus ? 'Saved step' : 'Next', checkpoint?.nextStep, checkpointStatus ? 'bold' : 'cyan');
+  if (verify) row('Next', 'Verify before retrying.', 'cyan');
+  else if (!savedStep) row('Next', checkpoint?.nextStep, 'cyan');
   return lines.join('\n').trimEnd();
 }
 
@@ -175,7 +187,9 @@ export function taskResult(state, menu) {
   const unknown = Object.values(state.tools || {}).filter(needsVerification).length;
   if (unknown) lines.push('Unconfirmed actions: ' + unknown + '. Check their outcomes before continuing.');
   if (state.status === 'paused') {
-    if (state.checkpoint?.nextStep && !warning) lines.push('Next step: ' + state.checkpoint.nextStep);
+    if (state.checkpoint?.nextStep && !warning && !verifyFirst(state, unknown)) {
+      lines.push('Next step: ' + state.checkpoint.nextStep);
+    }
     lines.push(menu ? 'Choose 4 to review this task and resume when ready.'
       : 'Review with status --run ' + state.id + ' --summary before using resume --run ' + state.id + '.');
   } else if (state.status !== 'turn-completed' || warning || unknown) {

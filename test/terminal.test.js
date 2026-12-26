@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { parseAgentMessage } from '../src/checkpoints.js';
-import { agentText, liveQuota, plain, quotaNotice, shortGoal, statusRow, taskResult } from '../src/terminal.js';
+import { agentText, liveQuota, plain, quotaNotice, shortGoal, statusRow, taskPreview, taskResult } from '../src/terminal.js';
 
 test('only trusted menu labels get color and plain terminals keep the same text', () => {
   const moduleUrl = new URL('../src/terminal.js', import.meta.url);
@@ -96,4 +96,21 @@ test('completed turns do not suggest a restart and an outdated checkpoint is nev
   state.tools = { a: { status: 'outcome-unknown' } };
   assert.match(taskResult(state, true), /Tools ran after.*\nUnconfirmed actions: 1/);
   assert.doesNotMatch(taskResult(state, true), /Review the draft/);
+});
+
+test('a saved retry is never the recommended next step while the outcome is uncertain', () => {
+  const checkpoint = { nextStep: 'Run issue.cjs again.' };
+  for (const observation of [
+    { tools: { first: { type: 'commandExecution', command: 'issue.cjs', status: 'failed', exitCode: 124 } } },
+    { tools: { first: { type: 'commandExecution', status: 'outcome-unknown' } } },
+    { unconfirmedResumePrompt: 'Already requested.' },
+    { warnings: [{ status: 'delivery-outcome-unknown' }] },
+    { checkpoint: { ...checkpoint, uncertain: ['Check for a receipt.'] } },
+  ]) {
+    const state = { status: 'paused', lastTurnCheckpointSaved: true, checkpoint, ...observation };
+    const preview = taskPreview(state, []);
+    assert.match(preview, /Saved step +Run issue\.cjs again\./);
+    assert.match(preview, /Next +Verify before retrying\.$/);
+    for (const menu of [false, true]) assert.doesNotMatch(taskResult(state, menu), /Run issue\.cjs again/);
+  }
 });
