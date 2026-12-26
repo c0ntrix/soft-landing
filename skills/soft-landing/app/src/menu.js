@@ -104,8 +104,8 @@ function showCheckpoint(cwd, run, files = inspectCheckpointFiles(cwd, run.checkp
 }
 
 async function showExample() {
-  const { preview, result } = offlineExample();
-  console.log('\nSimulated pause · 10% quota left');
+  const { preview, result, pause } = offlineExample();
+  console.log(`\nSimulated pause · ${pause}% quota left`);
   console.log(preview);
   const choice = await ask('\nOffline demo · r receipt / Enter back: ');
   if (choice?.toLowerCase() === 'r') {

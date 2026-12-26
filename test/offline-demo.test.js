@@ -31,7 +31,7 @@ test('demo compares real temporary files without using the current project, acco
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, '');
-  assert.match(result.stdout, /Simulated pause/);
+  assert.match(result.stdout, /Simulated warning · 20% quota left · Saved progress\nSimulated pause · 10% quota left/);
   assert.match(result.stdout, /Changed +draft\.md\nMissing +outline\.md\nCreated +receipt\.json/);
   assert.match(result.stdout, /Unconfirmed +Review request[\s\S]*#42 · Review queued[\s\S]*v2\.3.*v2\.4/);
   assert.doesNotMatch(result.stdout, /private|portable-|\.soft-landing|\x1b/i);

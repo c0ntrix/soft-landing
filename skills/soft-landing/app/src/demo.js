@@ -1,11 +1,21 @@
 import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { defaults } from './config.js';
+import { LimitMonitor } from './limits.js';
+import { assess } from './plugin-quota.js';
 import { checkpointTools } from './portable.js';
 import { taskPreview } from './terminal.js';
 
-// Quota and the interrupted command are simulated. Both file observations go
-// through the same local save and review operations that agents use.
+// Feed synthetic readings to the plugin's decision logic without contacting
+// an account, starting a model or loading a local profile.
+function check(monitor, remaining, expected) {
+  const rateLimits = { primary: { windowDurationMins: 300, usedPercent: 100 - remaining } };
+  const decision = assess(monitor.ingest({ rateLimits }, Date.now(), true));
+  if (decision.level !== expected) throw new Error('The offline quota example could not reproduce the expected decision.');
+  return decision.window.remaining;
+}
+
 export function offlineExample() {
   const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-example-'));
   try {
@@ -14,6 +24,8 @@ export function offlineExample() {
     const receipt = join(cwd, 'receipt.json');
     writeFileSync(draft, 'Release notes v2.3');
     writeFileSync(outline, 'Upgrade steps');
+    const monitor = new LimitMonitor(defaults);
+    const warning = check(monitor, defaults.warningRemaining, 'warning');
     const save = checkpointTools(cwd).call('save_checkpoint', {
       goal: 'Draft release notes.', completed: ['Saved draft and outline.'],
       nextStep: 'Request a review.', files: ['draft.md', 'outline.md', 'receipt.json'],
@@ -22,6 +34,7 @@ export function offlineExample() {
 
     // The local service queued the review but its reply never reached the agent.
     writeFileSync(receipt, JSON.stringify({ number: 42, version: 'v2.3', status: 'queued' }));
+    const pause = check(monitor, defaults.handoffRemaining, 'pause');
     writeFileSync(draft, 'Release notes v2.4');
     unlinkSync(outline);
     const { checkpoint, files } = JSON.parse(checkpointTools(cwd).call('review_checkpoint', { id }));
@@ -31,7 +44,7 @@ export function offlineExample() {
     }, files);
     const queued = JSON.parse(readFileSync(receipt, 'utf8'));
     return {
-      preview,
+      warning, pause, preview,
       result: [
         `Simulated receipt #${queued.number} · Review ${queued.status}.`,
         `It covers ${queued.version}. The draft is now v2.4.`,
