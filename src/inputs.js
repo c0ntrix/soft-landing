@@ -10,7 +10,8 @@ function pathError(error, label, path) {
 
 export function projectFolder(path) {
   try {
-    const cwd = realpathSync(path);
+    // Let the filesystem resolve nested symlinks before evaluating '..'.
+    const cwd = realpathSync.native(path);
     if (!statSync(cwd).isDirectory()) throw new Error('Choose a project folder instead of an individual file.');
     return cwd;
   } catch (error) { throw pathError(error, 'Project folder', path); }

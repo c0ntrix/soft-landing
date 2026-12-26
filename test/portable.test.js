@@ -126,6 +126,25 @@ test('older portable records with a separate checkpoint file remain readable', t
   assert.ok(existsSync(join(store.dir, state.checkpointFile)));
 });
 
+test('the project follows nested links before parent segments', { skip: process.platform === 'win32' }, t => {
+  const { cwd, run } = project(t);
+  const actual = join(cwd, 'actual');
+  mkdirSync(join(actual, 'src'), { recursive: true });
+  mkdirSync(join(actual, 'doc'));
+  mkdirSync(join(cwd, 'doc'));
+  symlinkSync('actual/src', join(cwd, 'work'));
+  symlinkSync('work/../doc', join(cwd, 'from-link'));
+  const request = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+    name: 'save_checkpoint', arguments: notes,
+    _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} },
+  } });
+  const result = run(['mcp', '--cwd', join(cwd, 'from-link')], request + '\n');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).result.isError, false);
+  assert.deepEqual(readdirSync(join(cwd, 'doc')), []);
+  assert.ok(existsSync(join(actual, 'doc', '.soft-landing')));
+});
+
 test('portable file comparisons stay inside the project and preserve missing evidence', t => {
   const { cwd, temp, call } = project(t);
   const external = join(temp, 'external');

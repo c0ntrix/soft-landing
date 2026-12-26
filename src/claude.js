@@ -30,7 +30,7 @@ export async function launchClaude(cwd, { warningRemaining, handoffRemaining }, 
   const executable = findClaude();
   const config = mcpConfig('claude', cwd);
   const sessionId = resume ?? randomUUID();
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), 'soft-landing-claude-'));
+  const dir = mkdtempSync(join(realpathSync.native(tmpdir()), 'soft-landing-claude-'));
   function write(name, value) {
     const file = join(dir, name + '.json');
     writeFileSync(file, JSON.stringify(value), { flag: 'wx', mode: 0o600 });
