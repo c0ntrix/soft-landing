@@ -107,8 +107,8 @@ external outcome. Verify it before retrying.
 
 The review flags failed remote calls, multi-file edits and moves that
 may have taken effect in part. For failed commands, a reported interruption,
-a missing or contradictory exit code, or a conventional signal exit can
-also mean a partial write. A normal failure can have side effects too.
+a timeout exit (124), a missing or contradictory exit code, or a signal
+exit can also mean a partial write. Other failures can have side effects too.
 Check the command log and the destination before trying again.
 
 A quota hold or rejected start preserves new instructions. A lost start

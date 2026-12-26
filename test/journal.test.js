@@ -177,6 +177,7 @@ test('interrupted writes survive a later checkpoint without warning on reads or 
     { ...shell, id: 'stopped' },
     { ...shell, id: 'missing', exitCode: undefined },
     { ...shell, id: 'conflict', exitCode: 0 },
+    { ...shell, id: 'timeout', command: 'timeout 5 node issue.cjs', exitCode: 124 },
     { ...shell, id: 'ordinary', exitCode: 1 },
     { ...shell, id: 'declined', status: 'declined' },
     { ...patch, id: 'batch' },
@@ -190,14 +191,15 @@ test('interrupted writes survive a later checkpoint without warning on reads or 
   const saved = store.load();
   assert.equal(saved.toolActivitySinceCheckpoint, false);
   const { uncertainTools } = JSON.parse(continuationPrompt(saved).split('\n')[1]);
-  assert.deepEqual(Object.keys(uncertainTools), ['stopped', 'missing', 'conflict', 'batch', 'remote']);
+  assert.deepEqual(Object.keys(uncertainTools), ['stopped', 'missing', 'conflict', 'timeout', 'batch', 'remote']);
   for (const tool of Object.values(uncertainTools)) {
     assert.equal(tool.status, 'failed');
     assert.equal(tool.possiblePartialEffects, true);
   }
   const summary = formatRunSummary(saved);
   assert.match(summary, /partial effects.*issue receipt/);
+  assert.match(summary, /exit 124.*partial effects.*timeout 5 node issue/);
   assert.match(summary, /partial effects.*first\.txt, second\.txt/);
   assert.match(summary, /reviews \/ submit/);
-  assert.equal(sharePreview(cwd, store.id).review.managed.unconfirmedActions, 5);
+  assert.equal(sharePreview(cwd, store.id).review.managed.unconfirmedActions, 6);
 });

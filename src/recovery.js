@@ -347,8 +347,8 @@ export function recoverActions(state, history) {
   return recovered;
 }
 
-// Beta 2 saves have no interrupt marker. Conventional shell exits for
-// HUP, INT, QUIT, KILL and TERM are clues, never proof of a signal or a write.
+// Older saves have no interrupt marker. A timeout (124) or a conventional
+// signal exit is a reason to check for writes, not proof of one.
 export function possiblePartialEffects(tool) {
   if (!tool) return false;
   // Beta 2 defaulted missing statuses to "completed" regardless of the exit
@@ -363,7 +363,7 @@ export function possiblePartialEffects(tool) {
   if (tool.type !== 'commandExecution') return false;
   const { exitCode } = tool;
   return tool.interruptRequested === true || !Number.isInteger(exitCode) || exitCode <= 0 ||
-    [129, 130, 131, 137, 143].includes(exitCode);
+    [124, 129, 130, 131, 137, 143].includes(exitCode);
 }
 
 export function needsVerification(tool) {
