@@ -129,6 +129,56 @@ test('another Codex home cannot read quota for or resume a saved task', t => {
   }
 });
 
+test('switching ChatGPT users or workspaces in one profile cannot unlock a saved task', t => {
+  const { cwd, run } = project(t);
+  const log = join(cwd, 'requests');
+  const fixture = new URL('./fixtures/task-server.js', import.meta.url);
+  writeFileSync(join(cwd, 'app-server'), 'import(' + JSON.stringify(fixture.href) + ');\n');
+  const original = { TEST_USER_ID: 'person-one', TEST_ACCOUNT_ID: 'workspace-one' };
+  function invoke(args, identity) {
+    writeFileSync(log, '');
+    const result = spawnSync(process.execPath, [cli, ...args], {
+      cwd, windowsHide: true, timeout: 10000, encoding: 'utf8',
+      env: { CODEX_BIN: process.execPath, TEST_QUOTA_LOG: log, ...identity, SystemRoot: process.env.SystemRoot || '' },
+    });
+    assert.ifError(result.error);
+    return result;
+  }
+  const start = () => invoke(['start', '--prompt', 'Inspect the draft.'], original);
+  assert.equal(start().status, 0);
+  const [task] = JSON.parse(run('status', '--json'));
+  const store = new RunStore(cwd, task.id);
+  const state = store.load();
+  assert.doesNotMatch(JSON.stringify(state), /person-one|workspace-one/);
+  assert.equal(start().status, 0);
+  const other = JSON.parse(run('status', '--json')).find(row => row.id !== task.id);
+  const second = new RunStore(cwd, other.id).load();
+  assert.notEqual(state.loginOwner, second.loginOwner);
+  assert.notEqual(state.quotaOwner, second.quotaOwner);
+  state.monitor.ordinaryUsageBlocked = true;
+  store.save(state);
+  for (const command of ['limits', 'resume']) {
+    const args = [command, '--run', task.id];
+    for (const changed of [{ TEST_USER_ID: 'person-two' }, { TEST_ACCOUNT_ID: 'workspace-two' },
+      { TEST_USER_ID: undefined }, { TEST_ACCOUNT_ID: undefined }]) {
+      const result = invoke(args, { ...original, ...changed });
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /original ChatGPT account/);
+      assert.doesNotMatch(result.stdout + result.stderr, /person-one|workspace-one|person-two|workspace-two/);
+      assert.doesNotMatch(readFileSync(log, 'utf8'), /thread\/|turn\//);
+      assert.deepEqual(store.load(), state);
+    }
+    state.monitor.ordinaryUsageBlocked = false;
+    store.save(state);
+    assert.equal(invoke(args, original).status, 0);
+    if (command === 'limits') {
+      assert.doesNotMatch(readFileSync(log, 'utf8'), /thread\/|turn\//);
+      state.monitor.ordinaryUsageBlocked = true;
+      store.save(state);
+    }
+  }
+});
+
 test('a different reported Codex profile blocks setup, quota and a first task before any account request', t => {
   const { cwd } = project(t);
   const log = join(cwd, 'requests');

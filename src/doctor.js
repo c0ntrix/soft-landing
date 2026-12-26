@@ -2,16 +2,22 @@ import { AppServer } from './rpc.js';
 import { LimitMonitor } from './limits.js';
 import { defaults } from './config.js';
 import { findCodex } from './environment.js';
+import { checkedOwner } from './profile.js';
 
 // A newer event can arrive before an older account read finishes.
-export async function readQuotaOnce(rpc, monitor) {
+export async function readQuotaOnce(rpc, monitor, state) {
   const updates = new Map();
   const onUpdate = ({ method, params }) => {
     if (method === 'account/rateLimits/updated') monitor.ingest(params, Date.now(), false, updates);
   };
   rpc.on('notification', onUpdate);
   try {
+    if (state?.loginOwner !== undefined) {
+      const auth = await rpc.request('account/read', { refreshToken: false });
+      checkedOwner(state, 'loginOwner', auth.account?.type === 'chatgpt' ? auth.userId : null);
+    }
     const data = await rpc.request('account/rateLimits/read');
+    if (state) checkedOwner(state, 'quotaOwner', data?.accountId);
     return monitor.ingest(data, Date.now(), true, updates);
   } finally {
     rpc.off('notification', onUpdate);

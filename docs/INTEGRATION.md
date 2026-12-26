@@ -52,6 +52,13 @@ keep the default read. A failed scoped read never retries against the default
 provider. Use a first-party ChatGPT default. A gateway can report different
 windows and missing known windows still block a turn.
 
+The [account protocol](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/app-server-protocol/src/protocol/v2/account.rs)
+can identify the signed-in user and the account that owns a quota reading.
+Soft Landing checks these separately. Once a task has seen either ID, a
+missing or different value on the corresponding read blocks the task.
+The controller stores only per-task fingerprints of these fields. A profile
+directory alone cannot distinguish multiple accounts sharing one sign-in path.
+
 Agent checkpoint blocks arrive through ordinary text; validation and storage make
 no extra model call. Agent claims about checks are distinct from observed tool
 outcomes. The controller replaces state with a synchronized temporary file and

@@ -1,3 +1,4 @@
+import { hash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, relative } from 'node:path';
 
@@ -24,6 +25,17 @@ export function assertSameHome(expected, actual) {
   if (expected && !sameDirectory(expected, actual)) {
     throw new Error('Codex could not confirm the original profile for this task. Reopen it with the same CODEX_HOME.');
   }
+}
+
+// A profile can be signed into a different ChatGPT user or workspace.
+// Older servers omit these IDs. Once supplied, require the same one.
+export function checkedOwner(state, field, id) {
+  if (id == null && state[field] === undefined) return;
+  if (typeof id === 'string' && id.trim()) {
+    const fingerprint = hash('sha256', JSON.stringify([state.id, field, id]));
+    if (state[field] === undefined || state[field] === fingerprint) return fingerprint;
+  }
+  throw new Error('Codex could not confirm the original ChatGPT account. Check your sign-in and workspace before continuing.');
 }
 
 // Read only when starting Codex. Offline status and examples need no profile.

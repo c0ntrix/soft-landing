@@ -531,6 +531,49 @@ test('ordinary usage denial during active polling requests one handoff despite h
   assert.equal(rpc.calls.filter(call => call.method === 'turn/steer').length, 1);
 });
 
+test('a failed account check retains an overlapping denial without trusting the other measurements', async t => {
+  const { c, rpc, store } = create();
+  t.after(() => c.close());
+  const read = holdRequest(rpc, 'account/rateLimits/read');
+  const preparing = c.prepare({ goal: 'test' });
+  await read.started;
+  rpc.emit('notification', { method: 'account/rateLimits/updated', params: { ...quota(1), ordinaryUsageAllowed: false } });
+  read.reject(new Error('offline'));
+  await assert.rejects(preparing, /offline/);
+  assert.equal(store.state.monitor.ordinaryUsageBlocked, true);
+  assert.equal(store.state.limits, undefined);
+  assert.equal(rpc.calls.some(call => call.method === 'thread/start'), false);
+});
+
+test('a different billing account on the scoped read or an active poll stops the task', async t => {
+  for (const stage of ['start', 'poll']) {
+    const { c, rpc, store } = create();
+    t.after(() => c.close());
+    rpc.initialize = async () => ({ userAgent: 'fixture/0.178.0' });
+    const request = rpc.request.bind(rpc);
+    let accountId = 'original-private';
+    rpc.request = async (method, params) => method === 'account/rateLimits/read'
+      ? { ...quota(10), accountId } : request(method, params);
+    await c.prepare({ goal: 'test' });
+    const original = store.state.quotaOwner;
+    if (stage === 'start') {
+      accountId = 'other-private';
+      await assert.rejects(c.run(), /original ChatGPT account/);
+      assert.equal(rpc.calls.some(call => call.method === 'turn/start'), false);
+    } else {
+      const running = c.run();
+      await settle();
+      accountId = 'other-private';
+      await c.poll();
+      await running;
+    }
+    assert.equal(rpc.closed, true);
+    assert.equal(store.state.status, 'needs-attention');
+    assert.equal(store.state.quotaOwner, original);
+    assert.doesNotMatch(JSON.stringify(store.state), /original-private|other-private/);
+  }
+});
+
 test('only loaded threads use provider-specific reads, including after resume and on poll failure', async t => {
   const { c, rpc, store } = create();
   rpc.initialize = async () => ({ userAgent: 'codex_soft_landing/0.180.0 (fixture)' });

@@ -3,7 +3,7 @@ import { AppServer } from './rpc.js';
 import { journalItem } from './journal.js';
 import { LimitMonitor } from './limits.js';
 import { continuationPrompt, observeTool, recoverActions, withGuidance } from './recovery.js';
-import { assertSameHome, mismatchedSetting } from './profile.js';
+import { assertSameHome, checkedOwner, mismatchedSetting } from './profile.js';
 import { RunStore, snapshot, parseCheckpoints } from './store.js';
 
 export const checkpointInstructions = `You are working in a Codex Soft Landing managed session.
@@ -61,21 +61,43 @@ export class Controller extends EventEmitter {
     // Loss of durable recording or transport must not leave a run continuing unmanaged.
     this.rpc.close();
   }
+  async requestLimits() {
+    const params = this.quotaThreadId ? { threadId: this.quotaThreadId, excludeResetCreditDetails: true } : undefined;
+    try { return await this.rpc.request('account/rateLimits/read', params); }
+    catch (error) {
+      if (!this.finished && this.initialUpdates) {
+        // A failed read cannot establish a new allowance. Keep a denial
+        // and any new user instructions for the next manual attempt.
+        const denied = this.initialUpdates.some(({ message }) => message.params?.ordinaryUsageAllowed === false);
+        if (denied) this.monitor.ordinaryUsageBlocked = true;
+        if (denied || this.state.pendingResumePrompt) this.persist();
+      }
+      throw error;
+    }
+  }
   async readLimits() {
     // Keep only fields updated while this request is outstanding.
     this.readUpdates = new Map();
     try {
-      const params = this.quotaThreadId ? { threadId: this.quotaThreadId, excludeResetCreditDetails: true } : undefined;
-      const data = await this.rpc.request('account/rateLimits/read', params);
-      if (!this.finished) {
-        // A recording failure must not be handled as a transient read outage.
-        try { this.acceptLimits(data, true); }
-        catch (error) { this.fail(error); throw error; }
+      const data = await this.requestLimits();
+      if (this.finished) return;
+      try {
+        this.state.quotaOwner = checkedOwner(this.state, 'quotaOwner', data?.accountId);
+        const early = this.initialUpdates;
+        this.initialUpdates = null;
+        const received = this.now();
+        for (const { message, at, updates } of early || []) this.onNotification(message, at, updates);
+        this.acceptLimits(data, true, received);
+      } catch (error) {
+        // A mismatch on first connection leaves the reviewed task alone.
+        // Later mismatches and recording errors must stop a running turn.
+        if (!this.initialUpdates) this.fail(error);
+        throw error;
       }
     } finally { this.readUpdates = null; }
   }
-  acceptLimits(payload, full = false) {
-    const result = this.monitor.ingest(payload, this.now(), full, this.readUpdates);
+  acceptLimits(payload, full = false, at = this.now(), updates = this.readUpdates) {
+    const result = this.monitor.ingest(payload, at, full, updates);
     this.applyEvaluation(result);
     return result;
   }
@@ -134,12 +156,9 @@ export class Controller extends EventEmitter {
     const server = await this.preflight(this.rpc.initialize());
     assertSameHome(this.state.server?.codexHome, server?.codexHome);
     this.state.server = server;
-    const updates = this.initialUpdates;
-    this.initialUpdates = null;
-    for (const update of updates) this.onNotification(update);
     const auth = await this.preflight(this.rpc.request('account/read', { refreshToken: false }));
     if (auth.account?.type !== 'chatgpt') throw new Error('ChatGPT login required. Run codex login. API-key and other billing modes are not supported.');
-    if (this.state.pendingResumePrompt) this.persist();
+    this.state.loginOwner = checkedOwner(this.state, 'loginOwner', auth.userId);
     await this.preflight(this.readLimits());
   }
   async prepare({ goal, resume = false, resumePrompt } = {}) {
@@ -348,17 +367,19 @@ export class Controller extends EventEmitter {
     if (this.interruptReason) this.interrupt(this.interruptReason).catch(e => this.fail(e));
     else this.scheduleWarnings();
   }
-  onNotification({ method, params: p }) {
+  onNotification({ method, params: p }, at, updates) {
     if (this.finished || !this.recording) return;
     // Keep early denials, but never mix another profile's data into this run.
     if (this.initialUpdates) {
-      if (method === 'account/rateLimits/updated' || method === 'account/updated') this.initialUpdates.push({ method, params: p });
+      if (method === 'account/rateLimits/updated' || method === 'account/updated') {
+        this.initialUpdates.push({ message: { method, params: p }, at: this.now(), updates: this.readUpdates ?? null });
+      }
       return;
     }
     if (method === 'account/updated' && p?.authMode != null && !['chatgpt', 'chatgptAuthTokens'].includes(p.authMode)) {
       throw new Error('Codex switched away from ChatGPT billing. Check your login before resuming.');
     }
-    if (method === 'account/rateLimits/updated') { this.acceptLimits(p); return; }
+    if (method === 'account/rateLimits/updated') { this.acceptLimits(p, false, at, updates); return; }
     if (!this.turnRequested || p?.threadId !== this.state.threadId) return;
     // Only the turn/start reply identifies our turn. Even turn/started may
     // announce a different one. Keep its ID for older, untagged item events.

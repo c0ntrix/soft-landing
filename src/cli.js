@@ -127,7 +127,7 @@ async function checkLimits(config, state, menu) {
   try {
     const server = await rpc.initialize();
     assertSameHome(state?.server?.codexHome, server?.codexHome);
-    const result = await readQuotaOnce(rpc, monitor);
+    const result = await readQuotaOnce(rpc, monitor, state);
     if (state) console.log('Live quota using saved task settings (default provider, thread not loaded)');
     if (menu) console.log(liveQuota(result));
     else displayLimits(result);

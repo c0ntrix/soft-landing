@@ -6,7 +6,10 @@ edit its selected project in the configured sandbox and uses your existing allow
 - Codex handles authentication; the controller does not parse login-token files.
 - The installer works offline and records the local Codex home directory in
   `app/runtime/codex-home.txt`. A conflicting `CODEX_HOME` blocks live use.
-  Verify the signed-in account yourself if you share one profile between accounts.
+  When Codex reports a user or billing account ID, the controller saves a
+  fingerprint specific to that task. Live checks and resume require the same
+  reported identity. Verify your sign-in on older servers and for tasks
+  created before this check was available.
 - Model API-key environment variables are removed from its app-server subprocess.
 - Checkpoints, prompts and tool output can contain private project text.
   At startup the controller creates `.soft-landing/.gitignore` with a `*`
