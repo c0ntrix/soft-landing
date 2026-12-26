@@ -18,8 +18,15 @@ export function assess(status) {
 class ProfileMonitor extends LimitMonitor {
   critical = new Map();
   denied = new Map();
+  reading = false;
 
   ingest(data, now, full, updates) {
+    if (updates && !this.reading) {
+      // The reply can correct initialization. Never stamp an earlier peak
+      // or reset time onto a notification received during the actual read.
+      this.buckets.clear();
+      this.reading = true;
+    }
     const result = super.ingest(data, now, full, updates);
     if (full && result.health !== 'unknown' && !this.denied.size) return result;
 
@@ -30,13 +37,16 @@ class ProfileMonitor extends LimitMonitor {
     const measured = new Set(windows.map(w => w.key));
     for (const [id, pool] of sample.buckets) {
       if (!this.config.limitIds.includes('*') && !this.config.limitIds.includes(id)) continue;
+      const prior = this.denied.get(id);
       if (pool.spendControlReached || pool.rateLimitReachedType) {
-        this.denied.set(id, updates ? 'during' : 'before');
-      } else if (full && this.denied.get(id) === 'before') {
+        // A later spending update cannot clear a separate rate limit.
+        const rateLimited = pool.rateLimitReachedType || prior === 'rate';
+        this.denied.set(id, updates ? 'overlap' : rateLimited ? 'rate' : 'spend');
+      } else if (full && prior && prior !== 'overlap') {
         // Only a read requested after the denial can confirm recovery.
         const names = Object.keys(pool.windows);
         const clean = names.length && names.every(name => measured.has(`${id}/${name}`));
-        if (pool.spendControlReached === false || clean) this.denied.delete(id);
+        if (clean || (prior === 'spend' && pool.spendControlReached === false)) this.denied.delete(id);
       }
     }
     for (const w of [...windows, ...result.windows]) {
@@ -47,22 +57,23 @@ class ProfileMonitor extends LimitMonitor {
       } else if (prior && w.remaining >= prior.remaining) continue;
       if (w.severity === 'handoff') this.critical.set(w.key, w);
     }
-    return full ? this.withEvidence(result, now) : result;
+    return full ? this.withEvidence(result, now, true) : result;
   }
 
-  withEvidence(result, now) {
+  withEvidence(result, now, full = false) {
     if (this.denied.size) {
       result.blocked = true;
       if (result.health === 'fresh') result.health = 'blocked';
       result.canStart = false;
     }
-    // A usable merged window wins. A full uncapped read retires a spend cap.
-    const confirmed = new Set(result.windows.map(w => w.key));
+    // Only a completed read can resolve a conflicting initial observation.
     for (const w of this.critical.values()) {
-      if (confirmed.has(w.key) || !this.expected[w.key]) continue;
+      const index = result.windows.findIndex(current => current.key === w.key);
+      if ((full && index >= 0) || !this.expected[w.key]) continue;
       if (w.resetsAt != null && w.resetsAt * 1000 <= now) continue;
       if (now < w.at || now - w.at > this.config.staleSeconds * 1000) continue;
-      result.windows.push(w);
+      if (index < 0) result.windows.push(w);
+      else if (result.windows[index].remaining > w.remaining) result.windows[index] = w;
       result.canStart = false;
     }
     return result;

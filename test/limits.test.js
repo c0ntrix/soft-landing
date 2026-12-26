@@ -221,7 +221,7 @@ test('pause mode blocks new turns at warning and rearms after even a small recov
 });
 
 test('malformed reset timestamps and backwards clocks cannot make a reading usable', () => {
-  for (const stamp of [String(reset), {}, 1e15, Infinity]) {
+  for (const stamp of [String(reset), {}, Date.parse('2026-12-26T14:00:00Z'), 1e15, Infinity]) {
     assert.equal(make().ingest(payload(5, 5, stamp), now, true).canStart, false);
   }
   const m = make();

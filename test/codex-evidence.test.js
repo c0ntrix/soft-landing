@@ -43,6 +43,16 @@ test('initial quota evidence survives a missing or damaged pool and unrelated va
   assert.match((await run({ before: [weekly], reply: healthy })).reason, /7d · 1% remaining/);
 });
 
+test('spend recovery alone cannot revoke an independent rate denial', async () => {
+  const rate = { rateLimits: { rateLimitReachedType: 'rate_limit_reached' } };
+  const reply = { rateLimits: { spendControlReached: false, primary: { usedPercent: null } } };
+  for (const before of [[rate], [rate, denied], [denied, rate]]) {
+    assert.equal((await run({ before, reply })).decision, 'block');
+    assert.deepEqual(await run({ before, reply: healthy }), {});
+  }
+  assert.match((await run({ before: [denied], reply })).systemMessage, /could not check/);
+});
+
 test('a malformed overlap cannot erase a measured pause in either direction', async () => {
   for (const bad of invalid) {
     for (const scenario of [
@@ -54,6 +64,18 @@ test('a malformed overlap cannot erase a measured pause in either direction', as
       assert.match((await run(scenario, 'PostToolUse')).hookSpecificOutput.additionalContext, /end this turn/);
     }
     assert.match((await run({ during: [bad], reply: healthy })).systemMessage, /could not check/);
+  }
+});
+
+test('a millisecond timestamp cannot masquerade as a new period', async () => {
+  const stale = Date.parse('2026-12-26T14:00:00Z');
+  for (const name of ['primary', 'secondary', 'individualLimit']) {
+    const reading = (remaining, resetsAt) => ({ rateLimits: { [name]: {
+      usedPercent: 100 - remaining, remainingPercent: remaining, resetsAt,
+    } } });
+    const result = await run({ during: [reading(1, reset)], reply: reading(95, stale) });
+    assert.match(result.reason, /1% remaining/);
+    assert.match((await run({ reply: reading(1, stale) })).systemMessage, /could not check/);
   }
 });
 
@@ -69,6 +91,20 @@ test('a fresh read can correct initialization, while overlapping evidence needs 
   assert.equal((await run({ during: [critical], reply: healthy })).decision, 'block');
   assert.deepEqual(await run({ during: [critical], reply: usage(12, reset + 1) }), {});
   assert.match((await run({ before: [usage(99, 1)] })).systemMessage, /could not check/);
+});
+
+test('initialization cannot change what an event actually measured during the read', async () => {
+  const before = [usage(89, reset + 1)];
+  const during = [usage(90)];
+  for (const reply of [{}, ...invalid, new Error('private failure')]) {
+    assert.match((await run({ before, during, reply })).reason, /10% remaining/);
+  }
+  assert.match((await run({ before, during, reply: usage(89) })).reason, /10% remaining/);
+  assert.equal((await run({ before, during, reply: usage(89, reset + 1) })).decision, undefined);
+  // The peak before the read must not be copied into an overlapping update.
+  const lower = { before: [usage(90)], during: [usage(89)], reply: usage(89) };
+  assert.match((await run(lower)).systemMessage, /11% remaining/);
+  assert.equal((await run({ ...lower, reply: new Error('private failure') })).decision, 'block');
 });
 
 test('unlimited individual credit retires an initial pause only after a full read', async () => {

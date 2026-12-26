@@ -16,9 +16,12 @@ export function validateSavedMonitor(saved = {}) {
   }
 }
 
+// Codex reports Unix seconds. Date alone also accepts a millisecond value
+// misread as a reset tens of thousands of years in the future.
+const year10000 = Date.UTC(10000, 0, 1) / 1000;
 function validReading({ usedPercent, resetsAt }) {
   return Number.isFinite(usedPercent) && usedPercent >= 0 && usedPercent <= 100 &&
-    (resetsAt == null || (Number.isFinite(resetsAt) && Number.isFinite(new Date(resetsAt * 1000).getTime())));
+    (resetsAt == null || (Number.isFinite(resetsAt) && resetsAt >= 0 && resetsAt < year10000));
 }
 
 // Broken data cannot establish a reset or change the age of an observation.
