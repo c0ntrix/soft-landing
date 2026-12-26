@@ -70,17 +70,21 @@ export function windowLabel(w) {
   return Number.isFinite(w.windowDurationMins) ? `${w.windowDurationMins}-minute window` : 'Quota window';
 }
 
-function quotaBlockSummary({ limits, monitor, pendingWarnings = [] }) {
+function quotaBlockSummary({ limits, monitor, config, pendingWarnings = [] }) {
   // Use the saved decision, even if today's thresholds or reset times differ.
   const reasons = [];
   if (monitor?.ordinaryUsageBlocked === true) reasons.push('Codex blocked ordinary usage. Recovery was unconfirmed.');
-  else if (limits?.health === 'blocked') reasons.push('The account had reached a limit.');
+  else if (limits?.health === 'fresh' && limits.canStart === true) {
+    return ['A later saved quota check passed. Resume checks again before starting.'];
+  } else if (limits?.health === 'blocked') reasons.push('The account had reached a limit.');
   for (const w of Array.isArray(limits?.windows) ? limits.windows : []) {
     if (!Number.isFinite(w?.remaining) || w.remaining < 0 || w.remaining > 100) continue;
-    // Beta 1 kept the decision in the pending warning, separate from the window.
+    // Beta 1 queued the first handoff only. Subsequent holds in the same
+    // period still used its saved threshold, even in early pause mode.
     const legacy = !Object.hasOwn(w, 'severity') && limits.canStart === false &&
-      pendingWarnings?.some(p => p.severity === 'handoff' && p.key === w.key &&
-        p.remaining === w.remaining && p.resetsAt === (w.resetsAt ?? null));
+      ((limits.health === 'fresh' && Number.isFinite(config?.handoffRemaining) && w.remaining <= config.handoffRemaining) ||
+       pendingWarnings?.some(p => p.severity === 'handoff' && p.key === w.key &&
+         p.remaining === w.remaining && p.resetsAt === (w.resetsAt ?? null)));
     if (w.severity !== 'handoff' && !legacy) continue;
     const reason = w.remaining === 0 ? 'exhausted' : 'handoff threshold reached';
     reasons.push(`${windowLabel(w)}: ${percentage(w.remaining)} remaining (${reason}).`);

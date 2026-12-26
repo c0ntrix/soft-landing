@@ -1382,6 +1382,8 @@ test('a saved ready status cannot bypass an unconfirmed thread resume', async t 
     await assert.rejects(resumed.run(), /not ready/);
     assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false);
     assert.equal(store.state.threadId, 'thread');
+    assert.equal(store.state.status, 'needs-attention');
+    assert.match(store.state.error, /did not resume|unresolved turn/);
   }
 });
 

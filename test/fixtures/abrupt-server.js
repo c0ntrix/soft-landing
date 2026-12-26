@@ -51,6 +51,7 @@ input.on('line', line => {
   else if (method === 'thread/resume') {
     resumed = true;
     assert.equal(params.threadId, threadId);
+    if (process.env.ARCHIVED) return send({ id, error: { code: -32000, message: 'Restore the archived thread first.' } });
     const previous = ['reject', 'complete', 'late-denial'].includes(scenario)
       ? { id: 'one', status: 'completed', items: [message] }
       : { id: 'one', status: 'interrupted', items: [message, action] };

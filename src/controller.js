@@ -55,7 +55,7 @@ export class Controller extends EventEmitter {
     this.state.monitor = this.monitor.saved();
     this.store.save(this.state);
   }
-  fail(error, { saveAfterFinish = false } = {}) {
+  fail(error, { saveAfterFinish = false, notify = true } = {}) {
     // Completion stops the turn, but pending replies still need to
     // reach disk. A later acknowledgment must never clear a recording error.
     if (this.finished && !saveAfterFinish) return;
@@ -69,7 +69,8 @@ export class Controller extends EventEmitter {
       try { this.store.event('failure', { message: error.message }); } catch { /* Still attempt to save state. */ }
       try { this.persist(); } catch { /* A disk failure must still stop execution. */ }
     }
-    this.emit('notice', error.message); this.finish();
+    if (notify) this.emit('notice', error.message);
+    this.finish();
     // Loss of durable recording or transport must not leave a run continuing unmanaged.
     this.rpc.close();
   }
@@ -116,6 +117,9 @@ export class Controller extends EventEmitter {
   }
   applyEvaluation(result) {
     this.state.limits = { at: new Date(this.now()).toISOString(), ...result, actions: undefined };
+    if (result.canStart && this.state.status === 'waiting-for-budget') {
+      this.state.status = this.state.threadId ? 'ready' : 'created';
+    }
     const updated = new Set(result.actions.map(action => action.key));
     this.state.pendingWarnings = this.state.pendingWarnings.flatMap(w => {
       if (w.key === 'user') return [w];
@@ -181,6 +185,23 @@ export class Controller extends EventEmitter {
     }
     await this.preflight(this.readLimits(profile));
   }
+  async loadThread(options) {
+    const threadId = this.state.threadId;
+    try {
+      const session = await this.preflight(this.rpc.request('thread/resume', { ...options, threadId }));
+      const thread = session?.thread;
+      if (thread?.id !== threadId) throw new Error('Codex did not resume the saved thread.');
+      if (thread.status?.type !== 'idle' || thread.turns?.some(t => t.status === 'inProgress')) {
+        throw new Error('Saved thread is still active or has an unresolved turn. Inspect it in Codex before resuming.');
+      }
+      return session;
+    } catch (error) {
+      // The quota check may already have cleared a hold. Make the actual
+      // reason for stopping available offline. The caller reports it once.
+      this.fail(error, { notify: false });
+      throw error;
+    }
+  }
   async prepare({ goal, resume = false, resumePrompt } = {}) {
     if (this.recording || this.finished) throw new Error('Controller already started or stopped');
     this.resuming = resume;
@@ -218,10 +239,7 @@ export class Controller extends EventEmitter {
       this.state.resumeInspection = snapshot(this.cwd, this.state.checkpoint?.files || []);
       this.store.event('resume-inspection', this.state.resumeInspection);
       this.persist();
-      session = await this.preflight(this.rpc.request('thread/resume', { ...options, threadId: resumeId }));
-      const { thread } = session;
-      if (thread?.id !== resumeId) throw new Error('Codex did not resume the saved thread.');
-      if (thread.status?.type !== 'idle' || thread.turns?.some(t => t.status === 'inProgress')) throw new Error('Saved thread is still active or has an unresolved turn. Inspect it in Codex before resuming.');
+      session = await this.loadThread(options);
     } else {
       this.state.status = 'creating-thread';
       this.store.event('thread-start-requested', { cwd: this.cwd }); this.persist();
@@ -251,7 +269,7 @@ export class Controller extends EventEmitter {
     const mismatch = mismatchedSetting(session, options);
     if (mismatch) {
       const error = new Error(`Codex did not confirm the requested ${mismatch}. Check the saved task and Codex settings.`);
-      this.fail(error);
+      this.fail(error, { notify: false });
       throw error;
     }
     if (resumeId) {

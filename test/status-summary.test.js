@@ -286,6 +286,25 @@ test('a beta 1 quota block uses its saved handoff only for the matching window',
   assert.deepEqual(contents(), saved);
 });
 
+test('a repeated legacy hold uses the saved threshold and a later successful check is not a block', t => {
+  const { cwd, status } = workspace(t);
+  const store = new RunStore(cwd, 'older');
+  for (const canStart of [false, true]) {
+    store.save({
+      cwd, status: 'waiting-for-budget', config: { handoffRemaining: 10 },
+      limits: { health: 'fresh', canStart, windows: [
+        { key: 'codex/primary', remaining: canStart ? 86 : 4, windowDurationMins: 300 },
+        { key: 'codex/secondary', remaining: 65, windowDurationMins: 10080 },
+      ] },
+      pendingWarnings: [],
+    });
+    const summary = status('--run', store.id, '--summary');
+    assert.equal(summary.status, 0, summary.stderr);
+    assert.match(summary.stdout, canStart ? /saved quota check passed/ : /5-hour window: 4% remaining/);
+    assert.doesNotMatch(summary.stdout, /Quota unknown|Weekly window/);
+  }
+});
+
 test('a beta 1 save cannot carry a previous beta 2 checkpoint approval past a later command', t => {
   const { cwd, status, contents } = workspace(t);
   const store = new RunStore(cwd, 'older');

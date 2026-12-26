@@ -77,6 +77,27 @@ test('a denial after completion in the same server write blocks resume until a f
   checkRecovery(task);
 });
 
+test('a load error after quota recovery replaces the old budget hold in offline review', async t => {
+  const { closed, env, id, run, state, resume } = await start(t, 'late-denial');
+  assert.deepEqual(await closed, [0, null]);
+  const held = run('resume', '--run', id, '--prompt', 'Preserve my edit.');
+  assert.equal(held.status, 1, held.stderr);
+  assert.equal(state().status, 'waiting-for-budget');
+  env.RECOVERED = env.ARCHIVED = '1';
+  const failed = run('resume', '--run', id);
+  assert.equal(failed.status, 1);
+  assert.equal(failed.stderr.split('Restore the archived thread first.').length, 2);
+  const summary = run('status', '--run', id, '--summary');
+  assert.match(summary.stdout, /Status: needs-attention/);
+  assert.match(summary.stdout, /Error: Restore the archived thread first/);
+  assert.doesNotMatch(summary.stdout, /Blocked at that check|Quota unknown/);
+  assert.equal(state().threadId, 'saved');
+  assert.equal(state().pendingResumePrompt, 'Preserve my edit.');
+  delete env.ARCHIVED;
+  resume();
+  assert.equal(state().error, null);
+});
+
 test('Ctrl+C during the first resume quota read preserves both the denial and pending guidance', posix, async t => {
   const task = await start(t, 'complete');
   assert.deepEqual(await task.closed, [0, null]);
