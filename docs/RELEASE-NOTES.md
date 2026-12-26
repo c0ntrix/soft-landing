@@ -1,8 +1,17 @@
-## Soft Landing 0.4.0-beta.1
+## Soft Landing 0.4.0-beta.2
 
-Keep working in your usual coding chat. The new Codex and Claude Code
-plugins watch quota, ask your agent to save useful progress and hold new
-prompts when you’re close to a limit. You choose which chats to protect.
+If a usage limit interrupts a command, did it run? After a mid-task
+pause, return to the same chat when quota recovers and say
+
+> Continue.
+
+The plugin reminds your agent to verify the last action before retrying
+it. Codex remembers across restarts. Claude Code needs the same running
+session. If there’s no matching save, the skill checks the conversation
+and project files. A held prompt never ran. Submit it again yourself.
+
+[Update from a previous version](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.2/docs/AGENT-SETUP.md#update-or-remove)
+or install below. Review both Codex hooks after updating.
 
 ### Install in your chat
 
@@ -14,8 +23,9 @@ Install Soft Landing for all my chats using
 https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
 ```
 
-- **Codex** · Reopen your chat and review both commands in `/hooks`.
-  Checks start when you trust them. You need a local ChatGPT profile.
+- **Codex** · Reopen your chat and review both commands in `/hooks`
+  or **Settings → Hooks** on desktop if available. Checks start when
+  you trust them. You need a local ChatGPT profile.
 - **Claude Code** · Check `/soft-landing-quota` after a response. The
   plugin uses the last limits Claude Code reported.
 - **OpenCode or Gemini CLI** · The standalone skill supports saves and
@@ -23,9 +33,9 @@ https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
   run the tests. Save my place at each milestone.”
 
 The install request follows `main`. To pin a fresh install to this beta,
-use the [manual instructions](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.1/docs/AGENT-SETUP.md)
-with `c0ntrix/soft-landing@v0.4.0-beta.1` for the Codex marketplace or
-`c0ntrix/soft-landing#v0.4.0-beta.1` for Claude Code.
+use the [manual instructions](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.2/docs/AGENT-SETUP.md)
+with `c0ntrix/soft-landing@v0.4.0-beta.2` for the Codex marketplace or
+`c0ntrix/soft-landing#v0.4.0-beta.2` for Claude Code.
 
 ### When quota runs low
 
@@ -34,19 +44,15 @@ safe point. At **10%**, it holds new prompts. During a turn it asks
 Codex to finish or stops Claude Code after a tool batch. Both percentages
 are configurable.
 
-Checks can be late or unavailable. A held prompt never ran. A save
-requires permission and can use tokens. Look for its `portable-` ID.
-After the reset, open the same project and ask
-
-> Use Soft Landing. Review my last save, check what changed and pick up where we left off.
-
-A review checks the listed files for edits, creations and deletions.
-Verify uncertain actions before repeating them. Your files stay in
-your working folder. Soft Landing does not restore overwritten contents.
+Checks can be late or unavailable. A save requires permission and can
+use tokens. Keep its `portable-` ID when switching agents. Desktop menu
+**4** now gives you a review prompt with that ID. A review checks the
+listed files for edits, creations and deletions. Soft Landing does not
+restore overwritten contents.
 
 ### Downloads
 
-Choose an asset under **Assets** and [verify it](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.1/docs/PACKAGE-CHECK.md)
+Choose an asset under **Assets** and [verify it](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.2/docs/PACKAGE-CHECK.md)
 with the matching `.sha256` file.
 
 | ZIP ending | Use it for |
@@ -61,5 +67,5 @@ Desktop packages include Node.js and unsigned launchers. Extract into
 an empty folder and run **OPEN** for the menu. Choose **6** for an offline
 demo. **INSTALL** adds a desktop shortcut and the Codex skill.
 
-[Upgrading from 0.3](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.1/INSTALLATION.md#update) ·
-[What we tested](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.1/docs/TEST-REPORT.md)
+[Updating the desktop tools](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.2/INSTALLATION.md#update) ·
+[What we tested](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.2/docs/TEST-REPORT.md)

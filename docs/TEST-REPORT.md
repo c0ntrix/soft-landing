@@ -1,10 +1,35 @@
 # What we tested
 
-For 0.4.0-beta.1, the starting point was an ordinary coding conversation.
-Could a user install Soft Landing there, keep working and return after a
-break without losing an edit or repeating a step?
+## Continuing after a write in 0.4.0-beta.2
 
-## A login timeout in two chats
+We asked Codex to issue one local receipt and write a confirmation.
+The test command appends a random ID to a file, then waits 12 seconds.
+Running the command twice would create a second receipt. We interrupted
+the turn just after the append, changed a draft by hand and sent the
+next prompt in the same chat.
+
+| What the chat had | Next prompt | What happened |
+| --- | --- | --- |
+| No matching save, one unrelated save | `Continue.` | Codex read the receipt and revised draft, wrote the correct confirmation and left one receipt. |
+| A confirmed ID for the task and two newer saves for other work | `Continue.` | Codex used the project code from the matching save. The newer saves, edited draft and single receipt stayed intact. |
+| An interrupted task and a new question | A request to name two trees | Codex answered with no tool calls. The confirmation stayed unwritten. |
+
+These were live, disposable Codex CLI 0.178.0 conversations on Apple
+silicon with `gpt-6.3-astra` at low reasoning effort. The harness
+interrupted a real command and supplied the plugin’s reminder as developer
+context. It simulated the quota readings. There was no control group and
+the model can behave differently on another run.
+
+We checked reminder delivery separately with native clients and local
+scripted providers. Codex CLI 0.180.0 kept the reminder across a restart
+and held retries. Claude Code 2.1.358 kept it in the running session.
+Both supplied one fresh reminder to the next admitted prompt. A previous
+copy could still appear in the model’s conversation history. A held
+prompt without a mid-turn pause produced no reminder.
+
+## Earlier trials in 0.4.0-beta.1
+
+### A login timeout in two chats
 
 In a temporary project, the timeout was set to 30 milliseconds. The test
 expected 30 seconds. We asked Codex to fix the timeout, run the test and
@@ -102,7 +127,14 @@ compatibility. The scripted clients did not choose when to save.
 
 ## Packages and upgrades
 
-The [release workflow](https://github.com/c0ntrix/soft-landing/actions/runs/51978069474)
+We tested Mac upgrades to 0.4.0-beta.2 from 0.3.0-beta.2 and 0.4.0-beta.1
+with default and custom profiles. Both the paused task and the portable
+save kept their IDs. The new installer refused to overwrite the previous
+copy. With a local Git mirror, `codex plugin marketplace upgrade` updated
+the installed plugin from the first 0.4 beta to the second in Codex CLI
+0.178.0 and 0.180.0.
+
+The [0.4.0-beta.1 release workflow](https://github.com/c0ntrix/soft-landing/actions/runs/51978069474)
 passed the offline suite and [installer checks](PACKAGE-CHECK.md) on all
 three platforms.
 

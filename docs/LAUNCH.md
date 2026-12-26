@@ -2,13 +2,14 @@
 
 ## Show the normal chat first
 
-In a disposable project, install the plugin in a local Codex or Claude
-Code profile. Show which hooks are active. Use an ordinary request to
-edit a draft, then ask for a save. Only show a quota warning if you have
-a real reading or clearly label it as simulated.
+In a disposable project, use the [install prompt](../README.md#install)
+in Codex or Claude Code. Choose **Only when I ask** and show which hooks
+are active. Only show a quota warning if you have a real reading or
+clearly label it as simulated.
 
-1. Ask the agent to draft an upgrade note and leave the example untested.
-2. Say `Soft Landing, save my place.` Confirm the ID and the files checked.
+1. Start with `Use Soft Landing. Draft an upgrade note and save progress
+   before testing the example. Stop there.`
+2. Confirm the save ID and the files checked.
 3. Edit the draft by hand and move one listed file aside.
 4. Ask `Soft Landing, what changed and what should I check first?`
    Look for the changed draft, the missing file and the untested example.
