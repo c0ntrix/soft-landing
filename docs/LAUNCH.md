@@ -8,7 +8,9 @@ checking. Show that moment first.
 
 Use a disposable project and label the demo **Simulated quota** throughout.
 The [offline demo](../README.md#watch-a-simulated-resume) runs from a checkout
-without an account. Menu option **6** shows the file comparison on its own.
+without an account. For a shorter example, choose **6** and press `r`
+to check the simulated receipt. On a real task, check the destination
+yourself and use `a` in **4** to tell Codex what you found.
 
 | Time | Show | Explain |
 | --- | --- | --- |

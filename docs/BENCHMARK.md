@@ -86,17 +86,18 @@ write raised the same warning as a lost result **after** a write. A command
 that reported success live stayed off both verification lists. Check the
 actual receipt before deciding whether to retry.
 
-### What changed since the previous beta?
+### What changed since 0.2?
 
-We ran the same seven cases against both versions. The only difference was
-the command that wrote a receipt and then exited with code 130. The new
-version flags a possible partial write, both offline and on resume.
+We ran the same seven cases against three releases. Both 0.3 versions
+also flagged one command that the 0.2 release missed. It wrote a receipt
+and then exited with code 130. The warning appeared offline and on resume.
 An exit code alone cannot establish what changed.
 
 | Version | Named the command offline | Named it on resume |
 | --- | ---: | ---: |
 | [0.2.0-beta.2](https://github.com/c0ntrix/soft-landing/tree/v0.2.0-beta.2) | 2 of 5 | 3 of 5 |
-| 0.3.0-beta.1 | 3 of 5 | 4 of 5 |
+| [0.3.0-beta.1](https://github.com/c0ntrix/soft-landing/tree/v0.3.0-beta.1) | 3 of 5 | 4 of 5 |
+| [0.3.0-beta.2](https://github.com/c0ntrix/soft-landing/tree/v0.3.0-beta.2) | 3 of 5 | 4 of 5 |
 
 ### Run the offline benchmark
 
@@ -106,7 +107,7 @@ Run the benchmark from a source checkout with Node.js 22 or later.
 node scripts/benchmark.js
 ```
 
-To compare with the previous beta, point the same script at a second
+To compare with 0.2, point the same script at a second
 checkout. Run this from a clone with the release tag and an unused path
 for the temporary worktree.
 

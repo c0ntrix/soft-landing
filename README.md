@@ -10,9 +10,9 @@ Start a **new Codex task** through Soft Landing. It watches your quota
 and asks Codex to save progress before pausing. It can't attach to an
 existing chat.
 
-After the reset, see which files in the checkpoint changed and which
-commands still need checking. **Resume the same thread** or
-[pass the checkpoint to Claude Code or OpenCode](docs/AGENT-SETUP.md#share-one-managed-codex-checkpoint).
+After the reset, check which files changed and which commands might
+have run. Tell Codex what you verified and **resume the same thread**,
+or [pass the checkpoint to Claude Code or OpenCode](docs/AGENT-SETUP.md#share-one-managed-codex-checkpoint).
 
 > **5 interrupted sessions. 5 edits preserved. 0 duplicate receipts.**<br>
 > We repeated [one local crash test](docs/BENCHMARK.md) in five signed-in
@@ -38,7 +38,7 @@ computer. It includes Node.js. The launchers are unsigned.
 
 Extract the folder, run **OPEN.command** on Mac or **OPEN.cmd** on Windows
 and choose **6**. You'll see a paused example without installing anything
-or signing in. The review request might already have gone through.
+or signing in.
 
 ```text
 Changed     draft.md
@@ -46,6 +46,8 @@ Missing     outline.md
 
 Unconfirmed Review request
 ```
+
+Would you request another review? Press `r` to check the simulated receipt.
 
 ## Install
 
@@ -84,8 +86,9 @@ INSTALLATION.md.
    Finish with a single `.` on its own line. Set your thresholds, then enter
    `y` to start. Leave the window open. Press **Ctrl+C** once to request an early pause.
 3. **Resume.** Choose **4** and the same project. Review the saved task,
-   changed files and unconfirmed actions. Enter `q` to check quota or `y`
-   to resume. If Codex saved a checkpoint, enter `s` to preview sharing it.
+   changed files and unconfirmed actions. Press `q` to check quota.
+   Use `a` to add a note like “I checked the changelog. Skip the entry.”
+   Press `y` to resume.
 
 With the skill installed, you can also ask in a new Codex chat.
 

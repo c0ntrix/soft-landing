@@ -2,21 +2,19 @@
 
 You can open the desktop menu without installing anything. The Mac and
 Windows ZIPs include Node.js. Choose **6** for an offline example that
-uses a temporary folder and no quota. In **0.3.0-beta.2**, press `r`
-to check the simulated receipt.
+uses a temporary folder and no quota. Press `r` to check the simulated receipt.
 
 ## 1. Download your ZIP
 
-Open the [releases page](https://github.com/c0ntrix/soft-landing/releases)
-and choose the newest **0.3 beta**. Under **Assets**, save the ZIP for
-your computer and its matching `.zip.sha256` file.
-[Verify the download](docs/PACKAGE-CHECK.md) before opening it.
+Choose the [0.3.0-beta.2 ZIP](https://github.com/c0ntrix/soft-landing/releases/tag/v0.3.0-beta.2)
+for your computer. Save the matching SHA-256 file to
+[verify the download](docs/PACKAGE-CHECK.md).
 
-| Computer | Filename ends in |
+| Platform ZIP | Checksum |
 | --- | --- |
-| Mac with Apple silicon | `macos-arm64.zip` |
-| Mac with Intel | `macos-x64.zip` |
-| Windows with 64-bit Intel or AMD | `windows-x64.zip` |
+| [Apple silicon Mac](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.2/soft-landing-0.3.0-beta.2-macos-arm64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.2/soft-landing-0.3.0-beta.2-macos-arm64.zip.sha256) |
+| [Intel Mac](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.2/soft-landing-0.3.0-beta.2-macos-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.2/soft-landing-0.3.0-beta.2-macos-x64.zip.sha256) |
+| [Windows x64](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.2/soft-landing-0.3.0-beta.2-windows-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.3.0-beta.2/soft-landing-0.3.0-beta.2-windows-x64.zip.sha256) |
 
 On a Mac, check **Apple menu → About This Mac**. On Windows, choose x64
 for a 64-bit Intel or AMD processor. The
@@ -77,11 +75,10 @@ Enter a menu number and press **Enter** after each answer.
 
 To return, choose **4** and the same project. Select the task and check
 the recorded progress, changed files and uncertain actions. Press `q` for
-a live quota check. Starting in **0.3.0-beta.2**, press `a` to tell
-Codex what you verified. For example, “The review is already queued.
-Don't send it again.” Enter `y` to resume with your note, or press
-Enter to discard it and go back. If a quota check takes too long,
-press **Ctrl+C** to cancel it.
+a live quota check. Press `a` to tell Codex what you verified.
+For example, “The review is already queued. Don't send it again.”
+Enter `y` to resume with your note, or press Enter to discard it and go
+back. If a quota check takes too long, press **Ctrl+C** to cancel it.
 
 With the skill installed, you can also open a new Codex chat and ask
 `Use $soft-landing to review my saved tasks in this project.`
