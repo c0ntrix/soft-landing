@@ -1,6 +1,6 @@
 // Local stdio server. All files belong to the test's disposable project.
 import assert from 'node:assert/strict';
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const scenario = process.env.TEST_SCENARIO;
@@ -22,7 +22,16 @@ const receipt = () => appendFileSync('receipt.txt', 'recorded\n');
 let resumed = false;
 let steerId;
 const input = createInterface({ input: process.stdin });
+if (scenario === 'shutdown') process.on('SIGTERM', () => {});
 input.on('close', () => {
+  if (scenario === 'shutdown') {
+    writeFileSync('closing', '');
+    const waiting = setInterval(() => {
+      if (existsSync('allow-exit')) clearInterval(waiting);
+    }, 10);
+    // Bound the fixture's lifetime even if the controller was killed.
+    setTimeout(() => clearInterval(waiting), 5000).unref();
+  }
   // A command already in flight can act after the controller dies, without
   // an item notification reaching its journal. Only thread history has it.
   if (!resumed && scenario === 'crash') receipt();
@@ -57,6 +66,7 @@ input.on('line', line => {
     writeFileSync('draft.md', 'original\n', { flag: 'wx' });
     reply({ turn: { id: 'one' } });
     notify('item/completed', { item: message });
+    if (scenario === 'shutdown') notify('turn/completed', { turn: { id: 'one', status: 'completed' } });
     if (scenario === 'reject') notify('account/rateLimits/updated', quota(95));
     if (scenario === 'interrupt') {
       receipt();

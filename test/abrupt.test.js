@@ -113,6 +113,21 @@ test('after a hard kill, resume reports an unfinished command found only in the 
   assert.equal(read('receipt.txt'), 'recorded\n');
 });
 
+test('Ctrl+C during shutdown keeps the workspace locked until the app-server exits, then releases it', posix, async t => {
+  const { child, closed, state, file, read } = await start(t, 'shutdown');
+  await until(() => existsSync(file('closing')));
+  const lock = '.soft-landing/controller.lock';
+  const { childPid } = JSON.parse(read(lock));
+  assert.equal(child.kill('SIGINT'), true);
+  assert.equal(alive(childPid), true);
+  assert.equal(existsSync(file(lock)), true);
+  writeFileSync(file('allow-exit'), '');
+  assert.deepEqual(await closed, [0, null]);
+  assert.equal(alive(childPid), false);
+  assert.equal(existsSync(file(lock)), false);
+  assert.equal(state().status, 'turn-completed');
+});
+
 test('a second Ctrl+C interrupts a pending pause and releases the workspace for a checked continuation', posix, async t => {
   const { child, closed, state, file, read, resume } = await start(t, 'interrupt');
   await until(() => state().tools.review);

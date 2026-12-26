@@ -149,15 +149,18 @@ function readPrompt(values, resume) {
 
 async function runTask({ cwd, config, store, saved, prompt, menu }) {
   const resume = Boolean(saved);
-  const lock = acquireLock(cwd);
+  let lock;
   let controller;
   let observed;
   let signals = 0;
   const onSignal = () => {
+    if (!controller || controller.finished) return;
     const stopping = ++signals === 1 ? controller.pause() : controller.interrupt();
     stopping.catch(error => controller.fail(error));
   };
+  process.on('SIGINT', onSignal);
   try {
+    lock = acquireLock(cwd);
     // The preview and configuration may predate another controller's last write.
     if (resume && !isDeepStrictEqual(store.load(), saved)) {
       throw new Error('This task changed. Review the saved task again before resuming.');
@@ -176,7 +179,6 @@ async function runTask({ cwd, config, store, saved, prompt, menu }) {
     controller.on('checkpoint', name => console.log(menu ? '  Checkpoint saved' : `[Checkpoint saved] ${name}`));
     if (menu) console.log('\nChecking quota before starting…');
     else console.log(plain(`Run: ${store.id}\nState: ${store.dir}`));
-    process.on('SIGINT', onSignal);
     await controller.prepare(resume ? { resume, resumePrompt: prompt } : { goal: prompt });
     const state = await controller.run();
     console.log(taskResult(state, menu));
@@ -190,9 +192,12 @@ async function runTask({ cwd, config, store, saved, prompt, menu }) {
     }
     throw error;
   } finally {
-    process.off('SIGINT', onSignal);
-    await controller?.close();
-    lock.release();
+    // A terminal interrupt can arrive after the result is printed while
+    // the server is still exiting. Keep the lock if shutdown fails.
+    try {
+      await controller?.close();
+      lock?.release();
+    } finally { process.off('SIGINT', onSignal); }
   }
 }
 
