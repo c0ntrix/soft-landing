@@ -1,15 +1,21 @@
 <h1 align="center"><img src="docs/banner.svg" alt="Soft Landing" width="100%"></h1>
 
-<p align="center"><strong>Save your place before your coding agent hits a usage limit.</strong></p>
-<p align="center"><a href="#install">Install</a> · <a href="#when-should-it-pause">Set your limits</a> · <a href="docs/AGENT-SETUP.md">Agent setup</a> · <a href="INSTALLATION.md#1-download-your-zip">Downloads</a></p>
+<p align="center"><strong>See what changed and what to verify before your coding agent continues.</strong></p>
 
-**Soft Landing watches your quota in Codex and Claude Code.** As you
-run low, it asks your agent to save progress and pause. After the reset,
-your agent can check what ran and continue in the same chat.
+<p align="center"><a href="#install">Install</a> · <a href="#try-the-offline-demo">Try the offline demo</a> · <a href="INSTALLATION.md#1-download-your-zip">Downloads</a> · <a href="#when-should-it-pause">Set your limits</a> · <a href="docs/AGENT-SETUP.md">Agent setup</a></p>
+
+Your agent requests a review. The chat stops before the command reports
+back. The plan still says *request a review*. **Did it go through?**
+
+As quota runs low, Soft Landing asks **Codex or Claude Code** to save
+progress. Even in a new chat, you can check which listed files changed
+and see any uncertainties your agent recorded. In this case, check the
+review queue before sending a second request.
 
 ## Install
 
-Paste this into Codex or Claude Code. For selected chats, change
+With Git and Node.js 22+ available, paste this into Codex or Claude Code.
+For selected chats, change
 `for all my chats` to `only when I ask`.
 
 ```text
@@ -27,7 +33,8 @@ With **all chats** enabled, work as usual. For [selected chats](docs/AGENT-SETUP
 begin your first prompt with `Use Soft Landing.` This also works
 mid-conversation.
 
-> Use Soft Landing. Fix the login timeout and run the tests.
+> Use Soft Landing. Draft a release note in draft.md. Save my place
+> with draft.md listed. Leave the review open and stop there.
 
 [Read the instructions](INSTALL.md) · [Install manually](#manual-installation) · [OpenCode and Gemini CLI](#opencode-gemini-cli-and-manual-saves)
 
@@ -51,29 +58,46 @@ again when quota recovers.
 
 ## Pick up where you left off
 
-If Soft Landing asked your agent to pause mid-task, come back to
-the same chat after the reset and say
+**Same chat.** After a mid-task quota pause, wait for quota to recover
+and say `Continue.` The [plugin](docs/AGENT-SETUP.md#after-a-pause)
+uses the first prompt it lets through to remind your agent to verify
+the last action. Codex can keep that reminder across restarts. Claude
+Code needs the same running session.
 
-> Continue.
+**New chat or different agent.** Try the release note example above in
+a test project. Look for a `portable-` ID and one fingerprinted file.
+Edit the draft yourself. Open another chat with Soft Landing in the
+same project folder and include the ID at the end of this request.
 
-The [plugin](docs/AGENT-SETUP.md#after-a-pause) reminds your agent to
-verify the last action. Codex remembers across restarts. Claude Code
-needs the same running session.
+> Use Soft Landing. Review this save. What changed and what should I
+> check first? Leave the files alone.
 
-**Switching chats or agents?** Open the same project folder and give
-your agent the `portable-` ID from the original chat. If there was no
-save, check the original chat and files first.
-
-Your agent can spot a second edit to a file that Git still marks as
-modified. It checks the files listed in the save.
-
-```text
-changed     draft.md
-missing     outline.md
-unchanged   check.txt
-```
+Look for **changed** next to `draft.md`. The fingerprint can reveal a
+second edit even if Git still marks the file as modified. Only listed
+paths are checked. If there’s no matching save, check the original
+chat and files first.
 
 Taking a break early? Say `Soft Landing, save my place.`
+
+## Try the offline demo
+
+See the opening example without an account or a project. [Download and verify a desktop ZIP](INSTALLATION.md#1-download-your-zip),
+extract it and [open the menu](INSTALLATION.md#2-open-the-menu) with
+**OPEN.command** on Mac or **OPEN.cmd** on Windows. From a source
+checkout with Node.js 22+, run `node src/menu.js`.
+
+Choose **6** to see a simulated pause.
+
+```text
+Changed     draft.md
+Missing     outline.md
+
+Unconfirmed Review request
+Next        Verify before retrying.
+```
+
+Press **r** to reveal the simulated receipt. The review is already
+queued. In a real task, verify the receipt yourself before retrying.
 
 ## Manual installation
 
@@ -125,7 +149,7 @@ You can ask for saves in your first prompt, even without quota data.
 Soft Landing keeps notes and file fingerprints in `.soft-landing/` in
 your project. It can’t restore overwritten files. Keep using version control.
 
-Project MCP clients can read saves. Your agent may send notes to its
+Connected project MCP clients can read portable saves. Your agent may send notes to its
 model provider. A save can use tokens. Soft Landing has no telemetry
 or background service. [Privacy and permissions](SECURITY.md)
 
@@ -134,6 +158,10 @@ or background service. [Privacy and permissions](SECURITY.md)
 The [Mac and Windows downloads](INSTALLATION.md#1-download-your-zip)
 include Node.js and an offline demo. The menu can also supervise a
 separate Codex task, track interrupted commands and resume its original
-thread. [How recovery works](docs/INTEGRATION.md)
+thread. [How recovery works](docs/INTEGRATION.md) · [Which interruptions it caught](docs/BENCHMARK.md#five-offline-failure-cases)
+
+For a full simulated pause and resume in a temporary project, run
+`node scripts/offline-demo.js` from a source checkout. See the
+[local development guide](CONTRIBUTING.md#run-locally) for tests.
 
 [CLI](docs/CLI.md) · [MCP](docs/AGENT-SETUP.md#other-local-mcp-clients) · [Tests](docs/TEST-REPORT.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
