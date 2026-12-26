@@ -1,6 +1,7 @@
 import { weekdayFormatter } from './config.js';
 
 const windowNames = ['primary', 'secondary', 'individual'];
+const afterExpiry = Symbol('undated usage after expiry');
 
 export function validateSavedMonitor(saved = {}) {
   const record = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -20,8 +21,8 @@ function mergeWindow(previous, incoming, now, full, reported) {
   if (full && previous?.invalid) return previous;
   // The new period clears dated usage from the expired window. Undated
   // events received after expiry may already describe the new period.
-  if (full && reported?.afterExpiry && Number.isFinite(incoming.resetsAt) && incoming.resetsAt > previous.resetsAt) {
-    previous = reported.afterExpiry;
+  if (previous?.[afterExpiry] && Number.isFinite(incoming.resetsAt) && incoming.resetsAt > previous.resetsAt) {
+    previous = previous[afterExpiry];
     reported = { windowDurationMins: previous.windowDurationMins != null };
   }
   // Metadata inherited from before the request cannot date a sparse event
@@ -42,10 +43,17 @@ function mergeWindow(previous, incoming, now, full, reported) {
   // Out-of-order observations cannot replenish a window without a confirmed reset.
   const usedPercent = Math.max(previous.usedPercent, used);
   const metadata = key => full && reported?.[key] ? previous[key] ?? incoming[key] : incoming[key] ?? previous[key];
-  return {
+  const reading = {
     ...(full ? previous : incoming), usedPercent, remaining: 100 - usedPercent, at: full ? previous.at : now,
     resetsAt: metadata('resetsAt'), windowDurationMins: metadata('windowDurationMins'),
   };
+  // The next dated observation may be an event or a full reply. Keep the
+  // undated peak on this expired reading, independent of any pending read.
+  if (!full && Number.isFinite(previous.resetsAt) && previous.resetsAt * 1000 <= now) {
+    if (reset == null) reading[afterExpiry] = mergeWindow(previous[afterExpiry], incoming, now, false);
+    else if (previous[afterExpiry]) reading[afterExpiry] = previous[afterExpiry];
+  }
+  return reading;
 }
 
 // Pure quota policy. No model calls, clocks, network or filesystem access.
@@ -119,11 +127,6 @@ export class LimitMonitor {
           const reported = changed.reported[key] ??= {};
           reported.resetsAt ||= w.resetsAt != null;
           reported.windowDurationMins ||= w.windowDurationMins != null;
-          if (reported.resetsAt && w.resetsAt == null && reading.resetsAt * 1000 <= now) {
-            reported.afterExpiry = mergeWindow(reported.afterExpiry, w, now, false);
-          } else if (w.resetsAt > previous?.resetsAt) {
-            delete reported.afterExpiry;
-          }
         }
       }
       for (const key of ['spendControlReached', 'rateLimitReachedType']) {

@@ -280,6 +280,25 @@ test('an expired reset cannot date a later usage-only event during a pending rea
   }
 });
 
+test('a dated update and a following reply retain undated usage received after expiry', () => {
+  for (const overlap of [false, true]) {
+    for (const slot of ['primary', 'secondary', 'individualLimit']) {
+      const m = make(), updates = overlap ? new Map() : undefined;
+      const data = (usedPercent, resetsAt) => ({ rateLimits: { [slot]: slot === 'individualLimit'
+        ? { remainingPercent: 100 - usedPercent, resetsAt } : { usedPercent, resetsAt, windowDurationMins: 300 } } });
+      const expires = now / 1000 + 1;
+      m.ingest(data(5, expires), now, false, updates);
+      m.ingest(data(99), now + 1001, false, updates);
+      m.ingest(data(5, expires), now + 1002, false, updates);
+      const fresh = m.ingest(data(5, reset), now + 1003, false, updates);
+      assert.equal(fresh.windows[0].remaining, 1);
+      assert.equal(fresh.canStart, false);
+      if (overlap) assert.equal(m.ingest(data(5, reset), now + 1004, true, updates).canStart, false);
+      assert.equal(m.ingest(data(5, reset), now + 1005, true).canStart, true, 'a later clean read can confirm recovery');
+    }
+  }
+});
+
 test('a late event explicitly tied to the old period cannot block a confirmed reset', () => {
   const m = make(), updates = new Map(), expires = now / 1000 + 1;
   m.ingest(payload(5, 5, expires), now, false, updates);
