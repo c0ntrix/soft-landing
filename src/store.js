@@ -1,6 +1,6 @@
 import {
   mkdirSync, writeFileSync, readFileSync, renameSync, linkSync, copyFileSync, openSync, closeSync,
-  fsyncSync, appendFileSync, unlinkSync, statSync, lstatSync, realpathSync, constants,
+  fsyncSync, appendFileSync, fstatSync, readSync, unlinkSync, statSync, lstatSync, realpathSync, constants,
 } from 'node:fs';
 import { resolve, relative, isAbsolute, join, dirname, sep } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -218,6 +218,10 @@ export function parseCheckpoints(text, onInvalid = error => { throw error; }) {
   }
   return found;
 }
+function checkJournal(info) {
+  if (info && (!info.isFile() || info.nlink > 1)) throw new Error('Expected a local, unlinked events.jsonl file.');
+}
+
 export class RunStore {
   constructor(cwd, id = randomUUID()) {
     if (typeof id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(id)) throw new Error('Invalid run ID');
@@ -261,10 +265,26 @@ export class RunStore {
     const dir = this.dir;
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const file = join(dir, 'events.jsonl');
-    const info = lstatSync(file, { throwIfNoEntry: false });
-    if (info && (!info.isFile() || info.nlink > 1)) throw new Error('Expected a local, unlinked events.jsonl file.');
-    const fd = openSync(file, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
-    try { appendFileSync(fd, JSON.stringify({ at: new Date().toISOString(), type, data }) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }
+    checkJournal(lstatSync(file, { throwIfNoEntry: false }));
+    const fd = openSync(file, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+    try {
+      const info = fstatSync(fd);
+      checkJournal(info);
+      const at = new Date().toISOString();
+      let prefix = '';
+      // A crash or full disk may have cut a record short. Preserve its bytes
+      // and isolate it from the next event without scanning the journal.
+      if (info.size) {
+        const last = Buffer.alloc(1);
+        if (readSync(fd, last, 0, 1, info.size - 1) !== 1) throw new Error('Cannot verify the end of events.jsonl.');
+        if (last[0] !== 0x0a) {
+          const message = 'The previous journal entry may be incomplete. Verify its outcome before continuing.';
+          prefix = '\n' + JSON.stringify({ at, type: 'journal-recovery', data: { previousBytes: info.size, message } }) + '\n';
+        }
+      }
+      appendFileSync(fd, prefix + JSON.stringify({ at, type, data }) + '\n');
+      fsyncSync(fd);
+    } finally { closeSync(fd); }
   }
   checkpoint(value, state) {
     const record = { ...value, at: new Date().toISOString(), actualState: snapshot(state.cwd, value.files) };

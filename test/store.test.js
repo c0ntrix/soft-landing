@@ -215,6 +215,62 @@ test('failed state publication leaves the committed checkpoint selected and clea
   assert.ok(readdirSync(store.dir).every(file => !file.endsWith('.tmp')));
 });
 
+test('a torn journal retains every byte and isolates the next events with one recovery notice', t => {
+  const cwd = workspace(t);
+  const store = new RunStore(cwd);
+  const file = join(store.dir, 'events.jsonl');
+  store.event('item/started', { id: 'tool' });
+  // An interrupted write can stop partway through a UTF-8 character.
+  fs.appendFileSync(file, Buffer.from('{"type":"item/completed","data":"€').subarray(0, -1));
+  const before = readFileSync(file);
+  const reopened = new RunStore(cwd, store.id);
+  const reads = t.mock.method(fs, 'readSync');
+  const wholeFile = t.mock.method(fs, 'readFileSync', () => assert.fail('Read the entire journal'));
+  syncBuiltinESMExports();
+  try {
+    reopened.event('resume-inspection', { head: null });
+    assert.equal(reads.mock.callCount(), 1);
+    assert.deepEqual(reads.mock.calls[0].arguments.slice(2), [0, 1, before.length - 1]);
+  } finally { reads.mock.restore(); wholeFile.mock.restore(); syncBuiltinESMExports(); }
+  reopened.event('thread-resumed', { threadId: 'old' });
+  const after = readFileSync(file);
+  assert.deepEqual(after.subarray(0, before.length), before);
+  const lines = after.subarray(before.length).toString().split('\n');
+  assert.equal(lines.shift(), '');
+  assert.equal(lines.pop(), '');
+  const events = lines.map(line => JSON.parse(line));
+  assert.deepEqual(events.map(event => event.type), ['journal-recovery', 'resume-inspection', 'thread-resumed']);
+  assert.equal(events[0].data.previousBytes, before.length);
+  assert.match(events[0].data.message, /incomplete/);
+  assert.deepEqual(events[1].data, { head: null });
+});
+
+test('journal recovery refuses linked files without changing their targets', { skip: process.platform === 'win32' }, t => {
+  const cwd = workspace(t);
+  const store = new RunStore(cwd);
+  mkdirSync(store.dir, { recursive: true });
+  const original = join(cwd, 'original');
+  const file = join(store.dir, 'events.jsonl');
+  writeFileSync(original, 'untouched');
+  for (const link of [symlinkSync, fs.linkSync]) {
+    link(original, file);
+    assert.throws(() => store.event('resume-inspection', {}), /unlinked events\.jsonl/);
+    assert.equal(readFileSync(original, 'utf8'), 'untouched');
+    rmSync(file);
+  }
+});
+
+test('journal recovery never rewrites read-only files', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, t => {
+  const cwd = workspace(t);
+  const store = new RunStore(cwd);
+  mkdirSync(store.dir, { recursive: true });
+  const file = join(store.dir, 'events.jsonl');
+  writeFileSync(file, 'torn', { mode: 0o400 });
+  assert.throws(() => store.event('resume-inspection', {}), { code: 'EACCES' });
+  assert.equal(readFileSync(file, 'utf8'), 'torn');
+  assert.equal(statSync(file).mode & 0o777, 0o400);
+});
+
 test('invalid saved records stay isolated and cannot select another run', t => {
   const cwd = workspace(t);
   new RunStore(cwd, 'good').save({ id: 'good', goal: 'keep', status: 'paused', cwd: 'prior project path' });
