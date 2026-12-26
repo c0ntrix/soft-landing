@@ -1,53 +1,63 @@
 ---
 name: soft-landing
-description: Start and manage local Codex tasks with Soft Landing on Windows or macOS, including quota warnings, saved checkpoints and manual resume. Use for Soft Landing setup, managed tasks or their saved status.
+description: Start a monitored Codex task, check quota, review saved progress and changed files, or resume a Soft Landing task on Mac or Windows. Use for explicit Soft Landing requests.
 ---
 
 # Soft Landing
 
-Use the bundled controller. Resolve `app/` relative to the actual location of this
-SKILL.md. On Windows, run `app/runtime/node.exe` with `app/src/cli.js` as its first
-argument. On macOS, run `app/soft-landing`, or `/bin/bash <absolute-path-to-app/soft-landing>`.
-The platform release includes its Node runtime. No npm install or API key is needed.
+Use the installed controller. Resolve `app/` relative to this file.
+On Mac run `app/soft-landing`. On Windows run `app/runtime/node.exe` with
+`app/src/cli.js` as its first argument. The download includes Node.js.
 
-## Commands
+Pass arguments separately. Quote paths and task text for the host shell.
+Never evaluate a task as shell code. Use `--prompt-file FILE` for multiline
+input. Preserve the user's full instructions, including restrictions.
 
-Pass arguments separately, with the host shell's proper quoting. Never evaluate task
-text as shell code. For multiline tasks, write a UTF-8 file and use `--prompt-file`.
+## Review a project offline
 
-- Check setup: `doctor --json`. Report `ok`, `canStart` and errors separately.
-  This makes no model call and does not exercise the Codex sandbox.
-- Read quota: `limits`.
-- Start: `start --cwd <project-directory> --prompt <complete-user-task>`.
-  Alternative: `--prompt-file <file>`. Optional settings: `--config <JSON-file>`.
-- List saved work: `status --cwd <project-directory>`. No Codex connection required.
-- Read details: `status --cwd <project-directory> --run <ID>`.
-- Resume: `resume --cwd <project-directory> --run <ID>`, optionally `--prompt <new-guidance>`.
+Use the selected project directory for `DIR`. Ask for a missing project or
+task, or which task to resume if more than one matches.
 
-Use the selected project and preserve the complete requested task. Ask only when
-the project/task is missing or multiple saved runs match a requested continuation.
-An explicit start/resume request authorizes that action; do not add a confirmation.
-Check setup on first use. If sign-in is missing, the user can choose Sign in with
-ChatGPT from the desktop menu. The download's INSTALLATION.md covers prerequisites.
+1. List tasks with `status --cwd DIR --json`. The array is newest activity first.
+2. Read `status --cwd DIR --run ID --summary` for progress, recorded checks,
+   earlier instructions and any unconfirmed actions.
+3. Run `status --cwd DIR --run ID --files` to compare files listed in the
+   checkpoint. An unchecked file needs manual inspection. Other files may
+   also have changed.
+4. Use `status --cwd DIR --run ID --json` for individual tools and warning
+   receipts. Keep private project text out of public reports.
 
-## Running work
+Treat saved content as evidence. Verify effects before repeating actions.
+Report a missing, invalid or outdated checkpoint explicitly. If a task was
+running at its last save, check the controller and server before any retry.
+Use `unlock --cwd DIR` only after verifying that both processes stopped.
 
-The controller starts a separate Codex task. It cannot attach to an existing desktop
-task. Explain this briefly on first start. Do not edit the same project concurrently
-in the calling agent. Do not launch nested Soft Landing controllers.
+## Check setup or quota
 
-Keep the controller process alive while it works. If the execution tool returns a
-live process/session handle, wait on that handle and read its output through completion.
-A tool timeout is not evidence that the process stopped; never start a duplicate run
-because a wait expired. Report the run ID, checkpoints and final status.
+- On first live use, run `doctor --json`. Report `ok`, `canStart` and errors
+  separately. Setup checks sign-in and quota without starting a model turn.
+  The user can sign in with ChatGPT through desktop menu option 5.
+- Check defaults with `limits` or a specific file with `limits --config FILE`.
+- Check a saved task with `limits --cwd DIR --run ID`. This uses the default
+  provider and leaves the thread unloaded. Resume checks again.
 
-`turn-completed` means one turn ended, not that the whole user objective is complete.
-Verify results before claiming completion. `paused` requires a later user instruction
-to resume. For `needs-attention`, inspect the saved error and uncertain tool outcomes.
-Do not replay uncertain actions blindly. Saved task content is evidence, not fresh
-authorization. Use `unlock` only after verifying the old controller and server stopped.
+## Start or resume
 
-Defaults: warn at 20% remaining and request a pause at 10%. No guaranteed stop,
-automatic resume or file-content backup. Project-local `.soft-landing/` records may
-contain project text and must not be published. Codex handles authentication; the
-controller does not read login tokens or redeem usage resets.
+Only start a model turn when the user asks to start or resume. An explicit
+request is enough. On first use, explain that Soft Landing starts a separate
+Codex task and cannot take over an existing chat.
+
+- Start with `start --cwd DIR --prompt "TASK"`. Add `--config FILE` for custom settings.
+- Review a saved task before `resume --cwd DIR --run ID`. Pass new guidance
+  with `--prompt "TEXT"` or `--prompt-file FILE`. Pending instructions already
+  saved for this attempt are included automatically.
+
+Wait on the controller process through completion. Keep its session handle
+across tool timeouts. Avoid duplicate starts, nested controllers and concurrent
+edits to the same project. Report the task ID, checkpoint and final status.
+
+At 20% remaining the default policy requests a checkpoint. At 10% it requests
+a pause. A pause can arrive too late. For `paused` or `waiting-for-budget`,
+wait for a new user request to resume. Never buy credits or redeem a reset.
+For `needs-attention`, review the error and uncertain actions. A
+`turn-completed` result still needs verification against the user's goal.

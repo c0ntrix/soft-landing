@@ -1,18 +1,18 @@
 {
   "name": "soft-landing",
-  "version": "0.2.0-beta.1",
-  "description": "A skill to help Codex save its place before your quota runs out.",
+  "version": "0.2.0-beta.2",
+  "description": "Save progress and resume a Codex task when your quota renews.",
   "author": {
     "name": "c0ntrix"
   },
   "skills": "./skills/",
   "interface": {
     "displayName": "Soft Landing",
-    "shortDescription": "Less lost context. Easier restarts.",
-    "longDescription": "Start Codex tasks with quota warnings, local checkpoints and manual resume. Only tasks started through Soft Landing are managed.",
+    "shortDescription": "Pause and resume Codex tasks as quota runs low",
+    "longDescription": "Start a task in Soft Landing. As quota runs low, it asks Codex to save progress and pause. Review changed files and resume the same thread when you are ready.",
     "developerName": "c0ntrix",
     "category": "Productivity",
     "capabilities": [],
-    "defaultPrompt": "Help me use Soft Landing."
+    "defaultPrompt": "Check my Soft Landing setup and quota."
   }
 }

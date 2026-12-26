@@ -1,7 +1,7 @@
 {
   "name": "codex-soft-landing",
-  "version": "0.2.0-beta.1",
-  "description": "Local quota-aware Codex session controller with durable handoffs",
+  "version": "0.2.0-beta.2",
+  "description": "Save progress and resume a Codex task when your quota renews",
   "type": "module",
   "private": true,
   "engines": { "node": ">=22" },
