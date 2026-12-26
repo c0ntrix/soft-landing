@@ -6,7 +6,8 @@
     {
       "name": "soft-landing",
       "source": "./skills",
-      "description": "Watch reported quota in Claude Code and ask Claude to save progress before pausing."
+      "description": "Ask Claude to save progress as quota runs low. See which files changed and what to verify before you resume or switch agents.",
+      "tags": ["quota", "usage limits", "save progress", "resume", "handoff", "checkpoints"]
     }
   ]
 }

@@ -1,9 +1,11 @@
 {
   "name": "soft-landing",
+  "displayName": "Soft Landing",
   "version": "0.4.0-beta.2",
-  "description": "Ask Claude to save your progress in this chat as quota runs low. Hold new prompts at your pause threshold.",
+  "description": "Ask Claude to save progress as quota runs low. See which files changed and what to verify before you resume or switch agents.",
   "author": { "name": "c0ntrix" },
   "license": "MIT",
+  "keywords": ["quota", "usage limits", "save progress", "resume", "handoff", "checkpoints"],
   "skills": ["./soft-landing/"],
   "hooks": "./claude/hooks.json",
   "userConfig": {
