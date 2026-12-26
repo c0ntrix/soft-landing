@@ -21,6 +21,7 @@ const send = (...messages) => process.stdout.write(messages.map(data => JSON.str
 const notify = (method, params) => send({ method, params: { threadId, turnId: 'one', ...params } });
 const denial = { method: 'account/rateLimits/updated', params: { ordinaryUsageAllowed: false } };
 const completed = { method: 'turn/completed', params: { threadId, turn: { id: 'one', status: 'completed' } } };
+const finalAction = scenario === 'interrupt-failed' ? { ...action, status: 'failed', exitCode: 130 } : action;
 const receipt = () => appendFileSync('receipt.txt', 'recorded\n');
 let resumed = false;
 let steerId;
@@ -54,7 +55,7 @@ input.on('line', line => {
     if (process.env.ARCHIVED) return send({ id, error: { code: -32000, message: 'Restore the archived thread first.' } });
     const previous = ['reject', 'complete', 'late-denial'].includes(scenario)
       ? { id: 'one', status: 'completed', items: [message] }
-      : { id: 'one', status: 'interrupted', items: [message, action] };
+      : { id: 'one', status: 'interrupted', items: [message, finalAction] };
     reply({ thread: { id: threadId, status: { type: 'idle' }, turns: [previous] } });
   } else if (method === 'turn/start' && resumed) {
     if (process.env.LOSE_RECEIPT) {
@@ -77,7 +78,7 @@ input.on('line', line => {
     if (scenario === 'shutdown' || scenario === 'complete') send(completed);
     if (scenario === 'late-denial') notify('account/rateLimits/updated', quota(85));
     if (scenario === 'reject') notify('account/rateLimits/updated', quota(95));
-    if (scenario === 'interrupt') {
+    if (scenario === 'interrupt' || scenario === 'interrupt-failed') {
       receipt();
       notify('item/started', { item: action });
     }
@@ -98,6 +99,7 @@ input.on('line', line => {
     // Keep the first receipt pending until the second signal reaches us.
     send({ id: steerId, result: { turnId: 'one' } });
     reply({});
-    notify('turn/completed', { turn: { id: 'one', status: 'interrupted' } });
+    if (scenario === 'interrupt-failed') notify('item/completed', { item: finalAction });
+    notify('turn/completed', { turn: { id: 'one', status: 'interrupted', items: [message, finalAction] } });
   } else if (id !== undefined) throw new Error('Unexpected request: ' + method);
 });

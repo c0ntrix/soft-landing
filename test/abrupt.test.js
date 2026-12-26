@@ -223,21 +223,39 @@ test('Ctrl+C during shutdown keeps the workspace locked until the app-server exi
   assert.equal(state().status, 'turn-completed');
 });
 
-test('a second Ctrl+C interrupts a pending pause and releases the workspace for a checked continuation', posix, async t => {
-  const { child, closed, state, file, read, resume } = await start(t, 'interrupt');
-  await until(() => state().tools.review);
-  assert.equal(child.kill('SIGINT'), true);
-  await until(() => existsSync(file('steering')));
-  assert.equal(child.kill('SIGINT'), true);
-  assert.deepEqual(await closed, [2, null]);
-  const stopped = state();
-  assert.equal(stopped.status, 'interrupted');
-  assert.equal(stopped.tools.review.status, 'outcome-unknown');
-  assert.deepEqual(stopped.warnings.map(w => w.status), ['accepted']);
-  assert.equal(existsSync(file('.soft-landing/controller.lock')), false);
-  writeFileSync(file('draft.md'), 'edited\n');
-  const handoff = resume();
-  assert.equal(handoff.uncertainTools.review.command, 'record receipt');
-  assert.notEqual(handoff.inspection.files['draft.md'].sha256, stopped.checkpoint.actualState.files['draft.md'].sha256);
-  assert.equal(read('receipt.txt'), 'recorded\n');
-});
+for (const scenario of ['interrupt', 'interrupt-failed']) {
+  test('a second Ctrl+C preserves uncertain effects on resume: ' + scenario, posix, async t => {
+    const { child, closed, state, file, read, run, id, resume } = await start(t, scenario);
+    await until(() => state().tools.review);
+    assert.equal(child.kill('SIGINT'), true);
+    await until(() => existsSync(file('steering')));
+    assert.equal(child.kill('SIGINT'), true);
+    assert.deepEqual(await closed, [2, null]);
+    const stopped = state();
+    assert.equal(stopped.status, 'interrupted');
+    if (scenario === 'interrupt-failed') {
+      assert.equal(stopped.tools.review.status, 'failed');
+      assert.equal(stopped.tools.review.exitCode, 130);
+      assert.equal(stopped.tools.review.interruptRequested, true);
+      assert.equal(read('receipt.txt'), 'recorded\n');
+      const summary = run('status', '--run', id, '--summary');
+      assert.equal(summary.status, 0, summary.stderr);
+      assert.match(summary.stdout, /Failed .*130.*possible partial effects.*verify before repeating.*record receipt/i);
+      assert.deepEqual(state(), stopped);
+    } else assert.equal(stopped.tools.review.status, 'outcome-unknown');
+    assert.deepEqual(stopped.warnings.map(w => w.status), ['accepted']);
+    assert.equal(existsSync(file('.soft-landing/controller.lock')), false);
+    writeFileSync(file('draft.md'), 'edited\n');
+    const handoff = resume();
+    assert.equal(handoff.uncertainTools.review.command, 'record receipt');
+    if (scenario === 'interrupt-failed') {
+      assert.equal(handoff.uncertainTools.review.status, 'failed');
+      assert.equal(handoff.uncertainTools.review.exitCode, 130);
+      assert.equal(handoff.uncertainTools.review.possiblePartialEffects, true);
+      assert.match(read('resume-input.txt'), /verify .*before repeating/i);
+      assert.deepEqual(state().tools.review, stopped.tools.review);
+    }
+    assert.notEqual(handoff.inspection.files['draft.md'].sha256, stopped.checkpoint.actualState.files['draft.md'].sha256);
+    assert.equal(read('receipt.txt'), 'recorded\n');
+  });
+}

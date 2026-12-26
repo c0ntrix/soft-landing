@@ -455,6 +455,9 @@ export class Controller extends EventEmitter {
       if (method === 'item/completed') {
         this.store.event(method, record);
         if (tool) tool.status = item.status || 'completed';
+        if (this.interruptSent && tool?.type === 'commandExecution' && tool.status === 'failed') {
+          tool.interruptRequested = true;
+        }
       }
       if (method === 'item/completed' && item.type === 'agentMessage') {
         const { text, blocks } = parseAgentMessage(item.text);

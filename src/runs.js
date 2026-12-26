@@ -1,3 +1,4 @@
+import { needsVerification, possiblePartialEffects } from './recovery.js';
 import { existsSync, readdirSync } from 'node:fs';
 import { RunStore, runsRoot, compareCheckpointFiles } from './store.js';
 import { formatFiveHourPolicy, percentage } from './limits.js';
@@ -106,11 +107,13 @@ function quotaBlockSummary({ limits, monitor, config, pendingWarnings = [] }) {
 }
 
 export function reviewDetails(state) {
-  const pending = state.tools && Object.entries(state.tools).filter(([, tool]) => tool?.status === 'outcome-unknown');
+  const pending = state.tools && Object.entries(state.tools).filter(([, tool]) => needsVerification(tool));
   const actions = pending?.slice(0, 8).map(([id, tool]) => {
     const text = String(tool.command || tool.target || '');
     const shortened = text.length > 240;
-    return { id, type: tool.type, text: shortened ? text.slice(0, 240) + '…' : text, shortened };
+    const exit = Number.isInteger(tool.exitCode) ? ' (exit ' + tool.exitCode + ')' : '';
+    const warning = possiblePartialEffects(tool) ? 'Failed' + exit + ', possible partial effects. Verify before repeating: ' : '';
+    return { id, type: tool.type, partial: !!warning, text: warning + (shortened ? text.slice(0, 240) + '…' : text), shortened };
   });
   const unknownDeliveries = (state.warnings || [])
     .filter(warning => warning.status === 'delivery-outcome-unknown')
@@ -134,8 +137,8 @@ export function reviewDetails(state) {
 export function formatRunSummary(state) {
   const { checkpoint } = state;
   const { actions, unknownDeliveries, checkpointStatus, notes, policy } = reviewDetails(state);
-  const unknownActions = actions?.map(({ id, type, text }) =>
-    `${id} (${type || 'tool'}, outcome-unknown)${text ? `: ${text}` : ''}`);
+  const unknownActions = actions?.map(({ id, type, partial, text }) =>
+    `${id} (${type || 'tool'}${partial ? '' : ', outcome-unknown'})${text ? `: ${text}` : ''}`);
   const initial = checkpoint?.source === 'controller-initial' ? ' (controller initial)' : '';
   const lines = [
     `Run: ${state.id || missing}`,

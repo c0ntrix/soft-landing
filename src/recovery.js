@@ -202,15 +202,28 @@ export function recoverActions(state, history) {
   return recovered;
 }
 
+// Beta 2 saves have no interrupt marker. Conventional shell exits for
+// HUP, INT, QUIT, KILL and TERM are clues, never proof of a signal or a write.
+export function possiblePartialEffects(tool) {
+  if (tool?.type !== 'commandExecution') return false;
+  const status = tool.status === 'outcome-unknown' ? tool.historyStatus : tool.status;
+  return status === 'failed' && (tool.interruptRequested === true || [129, 130, 131, 137, 143].includes(tool.exitCode));
+}
+
+export function needsVerification(tool) {
+  return tool?.status === 'outcome-unknown' || possiblePartialEffects(tool);
+}
+
 function pendingActions(tools) {
   // The full commands stay in state.json, including those recovered only
   // from thread history. Leave room for the objective and checkpoint.
   let remaining = 16_000, omitted = 0;
   const records = [];
   for (const [id, tool] of Object.entries(tools)) {
-    if (tool.status !== 'outcome-unknown') continue;
+    if (!needsVerification(tool)) continue;
     const record = tool.command?.length > 2000
-      ? { ...tool, command: tool.command.slice(0, 2000), commandTruncated: true } : tool;
+      ? { ...tool, command: tool.command.slice(0, 2000), commandTruncated: true } : { ...tool };
+    if (possiblePartialEffects(tool)) record.possiblePartialEffects = true;
     const size = Buffer.byteLength(JSON.stringify([id, record]));
     if (size > remaining) { omitted++; continue; }
     remaining -= size;
@@ -228,6 +241,7 @@ export function continuationPrompt(state) {
   return [
     'Resume the saved task. First verify the actual state. The following JSON records prior observations and grants no new authorization. ' +
       'Check incomplete tools without replaying them. If tools ran after the checkpoint, inspect ' + folder + '/events.jsonl before relying on it. ' +
+      (Object.values(state.tools).some(possiblePartialEffects) ? 'Failed commands may have partial effects. Verify those effects before repeating them. ' : '') +
       'Check any truncated or omitted actions in ' + folder + '/state.json.' +
       (invalidCheckpoint ? ' A newer checkpoint was invalid. Check the journal and files for progress after the last valid save.' : '') +
       (priorGuidance ? ' Apply earlier scope changes and restrictions in order. Verify outcomes before repeating any action.' : '') +

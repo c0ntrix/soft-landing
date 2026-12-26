@@ -1,3 +1,4 @@
+import { needsVerification } from './recovery.js';
 import { stripVTControlCharacters, styleText } from 'node:util';
 import { checkpointWarning, reviewDetails, windowLabel } from './runs.js';
 import { formatFiveHourPolicy, percentage } from './limits.js';
@@ -131,7 +132,7 @@ export function taskResult(state, menu) {
   if (warning) lines.push(warning);
   if (state.needsAttention) lines.push(state.needsAttention);
   if (state.error) lines.push(state.error);
-  const unknown = Object.values(state.tools || {}).filter(item => item.status === 'outcome-unknown').length;
+  const unknown = Object.values(state.tools || {}).filter(needsVerification).length;
   if (unknown) lines.push('Unconfirmed actions: ' + unknown + '. Check their outcomes before continuing.');
   if (state.status === 'paused') {
     if (state.checkpoint?.nextStep && !warning) lines.push('Next step: ' + state.checkpoint.nextStep);

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { needsVerification } from './recovery.js';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -111,7 +112,7 @@ function showStatus(cwd, values) {
     checkpoint: run.checkpointFile, nextStep: run.checkpoint?.nextStep,
     checkpointWarning: checkpointWarning(run), error: run.error, needsAttention: run.needsAttention,
     ...(values.json && !state ? {
-      unknownActions: run.tools && Object.values(run.tools).filter(tool => tool.status === 'outcome-unknown').length,
+      unknownActions: run.tools && Object.values(run.tools).filter(needsVerification).length,
       unknownDeliveries: run.warnings?.filter(w => w.status === 'delivery-outcome-unknown').length,
     } : { tools: run.tools, warnings: run.warnings, priorGuidance: run.priorGuidance }),
   }));

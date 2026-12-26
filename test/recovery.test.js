@@ -184,3 +184,40 @@ test('a later beta 1 quota hold cannot hide an unconfirmed pause', () => {
     assert.equal(retry(records).needsAttention, undefined);
   }
 });
+
+test('saved interruption clues survive review without rewriting command outcomes', () => {
+  const failed = { type: 'commandExecution', status: 'failed', command: 'record receipt' };
+  for (const clue of [{ exitCode: 130 }, { exitCode: 137 }, { exitCode: 143 }, { interruptRequested: true, exitCode: null }]) {
+    const state = { id: 'draft', status: 'waiting-for-budget', tools: { review: { ...failed, ...clue } } };
+    const saved = structuredClone(state);
+    for (const text of [formatRunSummary(state), taskPreview(state)]) {
+      assert.match(text, /Failed.*possible partial effects.*Verify before repeating.*record receipt/);
+    }
+    const facts = JSON.parse(continuationPrompt(state).split('\n')[1]);
+    assert.deepEqual(facts.uncertainTools.review, { ...saved.tools.review, possiblePartialEffects: true });
+    assert.deepEqual(state, saved);
+  }
+
+  const state = { id: 'draft', tools: {
+    success: { ...failed, status: 'completed', exitCode: 0 },
+    ordinary: { ...failed, exitCode: 1 },
+    read: { type: 'imageView', status: 'failed', exitCode: 130 },
+    declined: { ...failed, status: 'declined' },
+  } };
+  assert.deepEqual(JSON.parse(continuationPrompt(state).split('\n')[1]).uncertainTools, {});
+  for (const text of [formatRunSummary(state), taskPreview(state), continuationPrompt(state)]) {
+    assert.doesNotMatch(text, /partial effects|record receipt/);
+  }
+});
+
+test('history-only failures retain their source and possible partial effects', () => {
+  const state = { id: 'draft', lastTurnId: 'old', tools: {} };
+  const item = { id: 'write', type: 'commandExecution', status: 'failed', exitCode: 143, command: 'record receipt' };
+  recoverActions(state, [{ id: 'old', status: 'interrupted', items: [item] }]);
+  const { write } = JSON.parse(continuationPrompt(state).split('\n')[1]).uncertainTools;
+  assert.equal(write.status, 'outcome-unknown');
+  assert.equal(write.historyStatus, 'failed');
+  assert.equal(write.recoveredFromTurn, 'old');
+  assert.equal(write.possiblePartialEffects, true);
+  assert.match(formatRunSummary(state), /Failed .*143.*possible partial effects.*record receipt/);
+});
