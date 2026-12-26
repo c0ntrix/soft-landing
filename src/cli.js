@@ -5,7 +5,7 @@ import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
-import { Controller } from './controller.js';
+import { Controller, SignInRequired } from './controller.js';
 import { launchClaude } from './claude.js';
 import { serveMcp } from './mcp.js';
 import { checkpointTools, sharePreview } from './portable.js';
@@ -230,14 +230,19 @@ async function runTask({ cwd, config, store, saved, prompt, menu, reviewedFiles 
       console.error(`[Soft Landing] ${message}`);
     });
     controller.on('checkpoint', name => console.log(menu ? '  Checkpoint saved' : `[Checkpoint saved] ${name}`));
-    if (menu) console.log('\nChecking quota before starting…');
-    else console.log(plain(`Run: ${store.id}\nState: ${store.dir}`));
+    if (menu) {
+      controller.once('running', () => console.log('Codex is running. Press Ctrl+C once to request a pause.'));
+      console.log('\nChecking quota before starting…');
+    } else console.log(plain(`Run: ${store.id}\nState: ${store.dir}`));
     await controller.prepare(resume ? { resume, resumePrompt: prompt } : { goal: prompt });
     const state = await controller.run();
     console.log(taskResult(state, menu));
     if (!['turn-completed', 'paused'].includes(state.status)) process.exitCode = 2;
     return state;
   } catch (error) {
+    if (menu && error instanceof SignInRequired) {
+      throw new Error('Task saved. Choose 5 to sign in with ChatGPT, then 4 to return to this task.', { cause: error });
+    }
     if (observed && !observed.canStart && controller.state.status === 'waiting-for-budget') {
       console.log(liveQuota(observed));
       console.log(menu ? 'Task saved. Choose 4, select the task and press q to check quota again.'

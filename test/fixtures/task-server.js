@@ -12,7 +12,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     if ('TEST_SERVER_HOME' in process.env) emit('account/rateLimits/updated', { ordinaryUsageAllowed: false });
     reply({ userAgent: 'package-test', codexHome: process.env.TEST_SERVER_HOME || undefined });
   }
-  else if (m.method === 'account/read') reply({ account: { type: 'chatgpt' }, userId: process.env.TEST_USER_ID });
+  else if (m.method === 'account/read') reply({ account: process.env.TEST_SIGNED_OUT ? null : { type: 'chatgpt' }, userId: process.env.TEST_USER_ID });
   else if (m.method === 'account/rateLimits/read' && process.env.TEST_DISCONNECT_ON_DENIAL) {
     const denial = { method: 'account/rateLimits/updated', params: { ordinaryUsageAllowed: false } };
     process.stdout.write(JSON.stringify(denial) + '\n', () => process.exit(17));

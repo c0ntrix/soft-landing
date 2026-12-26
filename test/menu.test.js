@@ -305,7 +305,7 @@ const taskPrompt = 'What should Codex do in this project? ';
 const startPrompt = 'Start this task? (y/N): ';
 
 async function startTask(t, { configChoice = () => '', projectChoice = path => path,
-  afterConfig = [[startPrompt, 'y']], steps, terminal = false } = {}) {
+  afterConfig = [[startPrompt, 'y']], steps, terminal = false, signedOut = false } = {}) {
   const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "Editor's $ menu start ")));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   // A project config would warn immediately if it were implicitly loaded.
@@ -335,7 +335,7 @@ async function startTask(t, { configChoice = () => '', projectChoice = path => p
   `);
   const result = await driveMenu({
     cwd, guard,
-    env: { CODEX_BIN: process.execPath, SystemRoot: process.env.SystemRoot || '' },
+    env: { CODEX_BIN: process.execPath, SystemRoot: process.env.SystemRoot || '', TEST_SIGNED_OUT: signedOut ? '1' : '' },
     steps: [
       ['Choose: ', '3'],
       ['Project folder (paste its full path): ', projectChoice(cwd)],
@@ -359,8 +359,18 @@ test('Desktop start with a blank config uses defaults even when a project config
   assert.equal(stderr, '');
   assert.equal(runs.length, 1);
   assert.equal(runs[0].status, 'turn-completed');
+  assert.match(stdout, /Checking quota before starting…\nCodex is running\. Press Ctrl\+C once to request a pause\.[\s\S]*Turn completed/);
   assert.equal(Object.hasOwn(runs[0].config, 'weekdayThresholds'), false);
   assert.deepEqual(runs[0].warnings, []);
+});
+
+test('a saved but signed-out task points back to the menu without claiming it ran', async t => {
+  const { runs, stdout, stderr } = await startTask(t, { signedOut: true });
+  assert.match(stderr, /Task saved\. Choose 5 to sign in with ChatGPT, then 4 to return/);
+  assert.doesNotMatch(stdout, /Codex is running|Turn completed/);
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].goal, 'Synthetic task');
+  assert.equal(runs[0].threadId, null);
 });
 
 test('Desktop start previews and saves a threshold pair without a config file', async t => {

@@ -31,6 +31,8 @@ function containsDenial(updates) {
   return updates?.some(({ message }) => message.params?.ordinaryUsageAllowed === false);
 }
 
+export class SignInRequired extends Error {}
+
 export class Controller extends EventEmitter {
   constructor({ cwd, config, rpc = new AppServer(), store, now = () => Date.now() }) {
     super();
@@ -190,7 +192,7 @@ export class Controller extends EventEmitter {
       }
       throw error;
     }
-    if (auth.account?.type !== 'chatgpt') throw new Error('ChatGPT login required. Run codex login. API-key and other billing modes are not supported.');
+    if (auth.account?.type !== 'chatgpt') throw new SignInRequired('ChatGPT login required. Run codex login. API-key and other billing modes are not supported.');
     const loginOwner = checkedOwner(this.state, 'loginOwner', auth.userId);
     const profile = { server, loginOwner };
     // A failed quota request can still save pending guidance. Do not bind a
@@ -432,6 +434,7 @@ export class Controller extends EventEmitter {
     this.earlyEvents = null;
     this.persist();
     if (this.finished) return;
+    if (!this.pauseRequested && !this.interruptReason) this.emit('running');
     for (const event of early) this.onNotification(event);
     if (this.finished) return;
     this.timer = setInterval(() => this.poll().catch(e => this.fail(e)), this.config.pollSeconds * 1000);
