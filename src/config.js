@@ -1,6 +1,29 @@
 import { readInputFile } from './inputs.js';
 
-export const defaults = Object.freeze({ warningRemaining: 20, handoffRemaining: 10, mode: 'finish', pollSeconds: 60, staleSeconds: 180, graceSeconds: 120, limitIds: ['*'], sandbox: 'workspace-write', model: null, effort: null, weekdayThresholds: null });
+/**
+ * @typedef {{warningRemaining: number, handoffRemaining: number}} Thresholds
+ * @typedef {Thresholds & {
+ *   mode: 'finish' | 'pause', pollSeconds: number, staleSeconds: number, graceSeconds: number,
+ *   limitIds: string[], sandbox: 'workspace-write' | 'read-only', model: string | null,
+ *   effort: 'low' | 'medium' | 'high' | 'xhigh' | null,
+ *   weekdayThresholds: {timeZone: string, days: Partial<Record<'mon'|'tue'|'wed'|'thu'|'fri'|'sat'|'sun', Thresholds>>} | null
+ * }} Config
+ */
+
+/** @type {Readonly<Config>} */
+export const defaults = Object.freeze({
+  warningRemaining: 20,
+  handoffRemaining: 10,
+  mode: 'finish',
+  pollSeconds: 60,
+  staleSeconds: 180,
+  graceSeconds: 120,
+  limitIds: ['*'],
+  sandbox: 'workspace-write',
+  model: null,
+  effort: null,
+  weekdayThresholds: null,
+});
 const weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 function validateThresholds({ warningRemaining, handoffRemaining }, label = '') {
@@ -43,6 +66,10 @@ function validateWeekdayThresholds(profile) {
   }
 }
 
+/**
+ * @param {Partial<Config>} [input]
+ * @returns {Config}
+ */
 export function validateConfig(input = {}) {
   checkKeys(input, Object.keys(defaults), 'configuration');
   const c = { ...defaults, ...input };

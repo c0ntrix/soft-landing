@@ -1,6 +1,16 @@
 const open = '<soft-landing-checkpoint>';
 const close = '</soft-landing-checkpoint>';
 
+/**
+ * @typedef {{goal: string, nextStep: string, completed: string[], files: string[],
+ *   tests: string[], open: string[], uncertain: string[]}} AgentCheckpoint
+ * @typedef {{checkpoint: AgentCheckpoint, error?: never} | {error: string, checkpoint?: never}} CheckpointBlock
+ */
+
+/**
+ * @param {string} body
+ * @returns {CheckpointBlock}
+ */
 function decode(body) {
   let value;
   try { value = JSON.parse(body); }
@@ -16,8 +26,12 @@ function decode(body) {
   return { checkpoint: value };
 }
 
-// Keep valid and invalid attempts in message order. The same boundaries
-// determine what the terminal displays and what the controller saves.
+/**
+ * Keep valid and invalid attempts in message order. The same boundaries
+ * determine what the terminal displays and what the controller saves.
+ * @param {unknown} message
+ * @returns {{text: string, blocks: CheckpointBlock[]}}
+ */
 export function parseAgentMessage(message) {
   if (typeof message !== 'string') return { text: '', blocks: [{ error: 'Checkpoint message must be text' }] };
   const blocks = [];
