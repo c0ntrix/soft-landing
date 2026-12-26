@@ -26,6 +26,7 @@ function terminal(t) {
   t.after(() => rmSync(root, { force: true, recursive: true }));
   const bin = join(root, '.local', 'bin');
   mkdirSync(bin, { recursive: true });
+  writeFileSync(join(root, 'package.json'), '{}');
   const executable = join(bin, 'claude');
   writeFileSync(executable, fake, { mode: 0o700 });
   const cwd = join(root, "project ' & $HOME");
@@ -65,6 +66,13 @@ test('Claude launches once with temporary hooks and a scoped MCP server, leaving
   assert.ok(result.stdout.includes("' claude --cwd '"));
   assert.ok(result.stdout.includes("project '\\'' & $HOME' --resume " + id + ' --thresholds 30/15'));
   assert.equal(existsSync(dir), false);
+});
+
+test('a Claude launcher can find the bundled Node even when Finder omits it from PATH', posix, t => {
+  const { run, read, executable } = terminal(t);
+  const result = run([], { CLAUDE_BIN: executable, PATH: dirname(executable) });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(read().args[0], '--session-id');
 });
 
 test('Claude resumes the requested session and cleans up on failure without suggesting it was saved', posix, t => {

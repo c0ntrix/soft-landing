@@ -739,3 +739,17 @@ test('Claude preview shows the selected policy and requires explicit confirmatio
   assert.doesNotMatch(stdout, /JSON file path/);
   assert.deepEqual(readdirSync(root), ['guard.cjs']);
 });
+
+test('a checkpoint ID can be corrected before confirming a Claude session', { skip: process.platform === 'win32' }, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft landing Claude '));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const id = '1cbd091d-3714-45f6-b510-5d2fd2b19981';
+  const { stdout, stderr } = await offlineMenu(root, root, [
+    ['Choose: ', '8'], ['Project folder (paste its full path): ', root],
+    ['Claude session ID', 'portable-' + id], ['Claude session ID', id],
+    ['Warn/pause', '30/15'], ['Open Claude Code? (y/N): ', 'No'],
+  ]);
+  assert.match(stderr, /session UUID.*menu 4/);
+  assert.equal(stdout.split('Warn/pause').length, 2);
+  assert.deepEqual(readdirSync(root), ['guard.cjs']);
+});

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { ask, confirm, discardInputWhile, unsafeInput } from './menu-input.js';
-import { launchClaude } from './claude.js';
+import { isClaudeSessionId, launchClaude } from './claude.js';
 import { mcpConfig } from './mcp-config.js';
 import { main, PreviewChanged, printSharePreview } from './cli.js';
 import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
@@ -231,15 +231,20 @@ async function showMcpConfig({ cwd, args, id } = {}) {
 
 async function openClaude() {
   const cwd = await project();
-  const session = await ask('Claude session ID to resume (Enter = new session): ');
-  if (session === null || session === '/cancel') return;
+  let session;
+  while (true) {
+    session = await ask('Claude session ID to resume (Enter = new session): ');
+    if (session === null || session === '/cancel') return;
+    if (!session || isClaudeSessionId(session)) break;
+    console.error('Use the session UUID printed at launch. Review portable- IDs in menu 4. Type /cancel to go back.');
+  }
   const settings = await taskSettings({ allowFile: false });
   if (!settings) return;
   console.log(`\nProject: ${cwd}\n${quotaPreview(settings.config)}`);
   console.log('Claude uses your account and can read portable checkpoints here.');
   console.log('Soft Landing replaces the status line for this session. No automatic pause without recent quota data.');
   if (!await confirm('Open Claude Code? (y/N): ')) return;
-  await launchClaude(cwd, settings.config, session || undefined);
+  await launchClaude(cwd, settings.config, { resume: session || undefined, menu: true });
 }
 
 const options = [
