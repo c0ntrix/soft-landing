@@ -105,6 +105,20 @@ test('pool IDs are independent of built-in property names', () => {
     assert.equal(m.ingest({ rateLimits: { limitId: id, primary: window(95) } }, now + 1).canStart, false);
   }
 });
+
+test('a malformed update cannot erase high usage from the same pending read', () => {
+  for (const invalid of [window(50, String(reset)), window(-1)]) {
+    const m = make(), updates = new Map();
+    m.ingest(payload(99), now, false, updates);
+    const bad = m.ingest({ rateLimits: { primary: invalid } }, now + 1, false, updates);
+    assert.equal(bad.health, 'unknown');
+    m.ingest(payload(5), now + 2, false, updates);
+    const decision = m.ingest(payload(5), now + 3, true, updates);
+    assert.equal(decision.canStart, false);
+    assert.equal(decision.windows[0].remaining, 1);
+    assert.equal(m.ingest(payload(5, 0, reset + 3600), now + 4).canStart, true);
+  }
+});
 test('default monitors all buckets including member spend window', () => {
   const m = make();
   const r = m.ingest({ rateLimitsByLimitId: { codex: { primary: window(5) }, special: { primary: window(10), individualLimit: { remainingPercent: 8, resetsAt: reset, limit: '100', used: '92' } } } }, now, true);

@@ -6,15 +6,18 @@ const windowNames = ['primary', 'secondary', 'individual'];
 // received during that request. Never refresh their age with an older reply.
 function mergeWindow(previous, incoming, now, full) {
   if (full && previous?.invalid) return previous;
-  if (incoming.resetsAt != null && (!Number.isFinite(incoming.resetsAt) || Number.isNaN(new Date(incoming.resetsAt * 1000).getTime()))) {
-    return { invalid: true, at: now };
-  }
   const comparable = Number.isFinite(previous?.resetsAt) && Number.isFinite(incoming.resetsAt);
   if (comparable && incoming.resetsAt < previous.resetsAt) return previous;
   const used = incoming.usedPercent;
-  if (!Number.isFinite(used) || used < 0 || used > 100) return { invalid: true, at: now };
+  const reset = incoming.resetsAt;
+  const badReset = reset != null && (!Number.isFinite(reset) || Number.isNaN(new Date(reset * 1000).getTime()));
+  if (badReset || !Number.isFinite(used) || used < 0 || used > 100) {
+    // Keep the last valid usage and period. A later sparse reading in the
+    // same period must not look like a fresh allowance after bad data.
+    return { ...previous, invalid: true, at: now };
+  }
   const newPeriod = comparable && incoming.resetsAt > previous.resetsAt;
-  if (!previous || previous.invalid || newPeriod) return { ...incoming, remaining: 100 - used, at: now };
+  if (!Number.isFinite(previous?.usedPercent) || newPeriod) return { ...incoming, remaining: 100 - used, at: now };
 
   // Out-of-order observations cannot replenish a window without a confirmed reset.
   const usedPercent = Math.max(previous.usedPercent, used);
