@@ -11,7 +11,7 @@ import { serveMcp } from './mcp.js';
 import { checkpointTools, sharePreview } from './portable.js';
 import { version } from './environment.js';
 import { projectFolder, readInputFile } from './inputs.js';
-import { assertSameHome, sameWorkspace } from './profile.js';
+import { sameWorkspace } from './profile.js';
 import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy, percentage, validateSavedMonitor } from './limits.js';
 import { RunStore, acquireLock, inspectCheckpointFiles, unlock } from './store.js';
@@ -164,9 +164,7 @@ async function checkLimits(config, state, menu) {
   const monitor = new LimitMonitor(config, { expected, ordinaryUsageBlocked });
   const rpc = new AppServer();
   try {
-    const server = await rpc.initialize();
-    assertSameHome(state?.server?.codexHome, server?.codexHome);
-    const result = await readQuotaOnce(rpc, monitor, state);
+    const result = await readQuotaOnce(rpc, monitor, { state });
     if (state) console.log('Live quota using saved task settings (default provider, thread not loaded)');
     if (menu) console.log(liveQuota(result));
     else displayLimits(result);

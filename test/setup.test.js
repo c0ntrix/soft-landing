@@ -62,6 +62,30 @@ test('setup separates installation readiness from quota and never starts a turn'
   }
 });
 
+test('setup listens from initialization and only trusts recovery requested after a denial', async () => {
+  for (const phase of ['initialize', 'account/read', 'account/rateLimits/read']) {
+    for (const allowed of [undefined, true]) {
+      const rpc = new EventEmitter();
+      const notify = method => {
+        if (phase === method) rpc.emit('notification', { method: 'account/rateLimits/updated', params: { ordinaryUsageAllowed: false } });
+      };
+      rpc.initialize = async () => notify('initialize');
+      rpc.request = async method => {
+        notify(method);
+        if (method === 'account/read') return { account: { type: 'chatgpt' } };
+        assert.equal(method, 'account/rateLimits/read');
+        return { ordinaryUsageAllowed: allowed, rateLimits: { primary: {
+          usedPercent: 0, windowDurationMins: 300, resetsAt: Date.now() / 1000 + 300,
+        } } };
+      };
+      rpc.close = async () => assert.equal(rpc.listenerCount('notification'), 0);
+      const result = await doctor({ rpcFactory: () => rpc, executable: () => 'fixture' });
+      assert.equal(result.ok, true, result.error);
+      assert.equal(result.canStart, allowed === true && phase !== 'account/rateLimits/read', phase);
+    }
+  }
+});
+
 test('saved-task listing handles empty projects and keeps damaged entries visible', () => {
   const root = mkdtempSync(join(tmpdir(), 'landing-list-'));
   try {

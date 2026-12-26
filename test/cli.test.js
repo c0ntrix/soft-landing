@@ -221,6 +221,27 @@ function accountFixture(t) {
   return { cwd, run, log, original, invoke };
 }
 
+test('live quota previews see a denial during initialization without modifying the saved task', t => {
+  const { cwd, run, log, original, invoke } = accountFixture(t);
+  const start = invoke(['start', '--prompt', 'Review the draft.'], original);
+  assert.equal(start.status, 0, start.stderr);
+  const [task] = JSON.parse(run('status', '--json'));
+  const store = new RunStore(cwd, task.id);
+  const saved = store.load();
+  const denied = { ...original, TEST_SERVER_HOME: cwd };
+  for (const args of [['limits'], ['limits', '--run', task.id]]) {
+    const preview = invoke(args, denied);
+    assert.equal(preview.status, 2, preview.stderr);
+    assert.match(preview.stdout, /Ordinary usage is blocked/);
+    assert.doesNotMatch(preview.stdout, /check passed/);
+    assert.doesNotMatch(readFileSync(log, 'utf8'), /thread\/|turn\//);
+    assert.deepEqual(store.load(), saved);
+  }
+  const setup = JSON.parse(invoke(['doctor', '--json'], denied).stdout);
+  assert.equal(setup.ok, true);
+  assert.equal(setup.canStart, false);
+});
+
 test('a process exit during the first quota read preserves both user and denial across restarts', t => {
   const { cwd, run, log, original, invoke } = accountFixture(t);
   const start = invoke(['start', '--prompt', 'Review the draft.'], { ...original, TEST_DISCONNECT_ON_DENIAL: '1' });

@@ -2,20 +2,28 @@ import { AppServer } from './rpc.js';
 import { LimitMonitor } from './limits.js';
 import { defaults } from './config.js';
 import { findCodex } from './environment.js';
-import { checkedOwner } from './profile.js';
+import { assertSameHome, checkedOwner } from './profile.js';
 
-// A newer event can arrive before an older account read finishes.
-export async function readQuotaOnce(rpc, monitor, state) {
-  const updates = new Map();
+// Listen before initialization. Only updates that overlap the actual
+// quota request can supersede an explicit recovery in its reply.
+export async function readQuotaOnce(rpc, monitor, { state, checks } = {}) {
+  let updates;
   const onUpdate = ({ method, params }) => {
     if (method === 'account/rateLimits/updated') monitor.ingest(params, Date.now(), false, updates);
   };
   rpc.on('notification', onUpdate);
   try {
-    if (state?.loginOwner !== undefined) {
+    const server = await rpc.initialize();
+    assertSameHome(state?.server?.codexHome, server?.codexHome);
+    checks?.push('Connected to Codex.');
+    if (checks || state?.loginOwner !== undefined) {
       const auth = await rpc.request('account/read', { refreshToken: false });
-      checkedOwner(state, 'loginOwner', auth.account?.type === 'chatgpt' ? auth.userId : null);
+      const signedIn = auth.account?.type === 'chatgpt';
+      if (state) checkedOwner(state, 'loginOwner', signedIn ? auth.userId : null);
+      if (checks && !signedIn) throw new Error('ChatGPT sign-in is missing. Choose option 5 in the Soft Landing menu to sign in.');
+      checks?.push('Signed in with ChatGPT.');
     }
+    updates = new Map();
     const data = await rpc.request('account/rateLimits/read');
     if (state) checkedOwner(state, 'quotaOwner', data?.accountId);
     return monitor.ingest(data, Date.now(), true, updates);
@@ -31,12 +39,7 @@ export async function doctor({ rpcFactory = () => new AppServer(), executable = 
     if (Number(process.versions.node.split('.')[0]) < 22) throw new Error('Node.js 22 or later is required. Use the complete download for your operating system.');
     result.codex = executable();
     rpc = rpcFactory();
-    await rpc.initialize();
-    result.checks.push('Connected to Codex.');
-    const auth = await rpc.request('account/read', { refreshToken: false });
-    if (auth.account?.type !== 'chatgpt') throw new Error('ChatGPT sign-in is missing. Choose option 5 in the Soft Landing menu to sign in.');
-    result.checks.push('Signed in with ChatGPT.');
-    const limits = await readQuotaOnce(rpc, new LimitMonitor(defaults));
+    const limits = await readQuotaOnce(rpc, new LimitMonitor(defaults), { checks: result.checks });
     result.canStart = limits.canStart;
     result.limitHealth = limits.health;
     if (limits.health === 'unknown') throw new Error('Limit data is missing or incomplete. Check your connection and run Check setup again.');
