@@ -322,11 +322,15 @@ function latestTurnEvent(dir) {
   } catch { /* Missing or torn evidence stays unverified until resume. */ }
 }
 
+export function validRunId(id) {
+  return typeof id === 'string' && /^[a-zA-Z0-9-]+$/.test(id);
+}
+
 export class RunStore {
   #location;
   #lock;
   constructor(cwd, id = randomUUID()) {
-    if (typeof id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(id)) throw new Error('Invalid run ID');
+    if (!validRunId(id)) throw new Error('Invalid run ID');
     this.cwd = cwd;
     this.id = id;
   }

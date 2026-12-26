@@ -14,10 +14,10 @@ import { projectFolder, readInputFile } from './inputs.js';
 import { sameWorkspace } from './profile.js';
 import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy, percentage, validateSavedMonitor } from './limits.js';
-import { RunStore, acquireLock, inspectCheckpointFiles, unlock } from './store.js';
+import { RunStore, acquireLock, inspectCheckpointFiles, unlock, validRunId } from './store.js';
 import { doctor, readQuotaOnce } from './doctor.js';
 import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns, taskHeading } from './runs.js';
-import { agentText, liveQuota, plain, quotaNotice, statusRow, taskResult } from './terminal.js';
+import { agentText, liveQuota, plain, quotaNotice, statusLabel, statusRow, taskResult } from './terminal.js';
 
 const help = `Soft Landing ${version}
 Usage:
@@ -29,6 +29,7 @@ Usage:
   start --prompt "TASK" [--thresholds WARN/PAUSE | --config FILE]
   start --prompt-file FILE [--thresholds WARN/PAUSE | --config FILE]
   status [--run ID] [--json]
+  status --list
   status --run ID --summary
   status --run ID --files
   status --run ID --share-preview
@@ -42,7 +43,8 @@ Use --thresholds 30/15 to warn at 30% and request a pause at 15%.
 Use --cwd DIRECTORY to select a project. The current folder is the default except for mcp.
 The MCP server shares portable checkpoints. Use --share-preview to review one managed checkpoint offline.
 The experimental claude command opens an interactive POSIX session. Quota appears only when reported.
-Status works offline. Use --version to check your installation.
+Status works offline. Use status --list for IDs, dates and statuses without task text.
+Use --version to check your installation.
 Start and resume need Codex signed in with ChatGPT.
 For managed Codex tasks, press Ctrl+C once to request a checkpoint and pause, twice to interrupt.
 Only tasks started through Soft Landing are managed. Resume is manual.`;
@@ -51,12 +53,12 @@ const string = { type: 'string' };
 const flag = { type: 'boolean' };
 const options = {
   cwd: string, config: string, thresholds: string, run: string, resume: string, prompt: string, 'prompt-file': string,
-  summary: flag, files: flag, 'share-preview': flag, share: string, json: flag,
+  list: flag, summary: flag, files: flag, 'share-preview': flag, share: string, json: flag,
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
 };
 const taskOptions = ['config', 'prompt', 'prompt-file'];
 const commands = {
-  doctor: ['json'], status: ['run', 'summary', 'files', 'share-preview', 'json'], limits: ['config', 'thresholds', 'run'],
+  doctor: ['json'], status: ['run', 'list', 'summary', 'files', 'share-preview', 'json'], limits: ['config', 'thresholds', 'run'],
   start: [...taskOptions, 'thresholds'], resume: [...taskOptions, 'run'], unlock: [], mcp: ['share'],
   claude: ['thresholds', 'resume'],
 };
@@ -66,6 +68,9 @@ function parseCommand(args) {
   const [command] = positionals;
   if (values.version || values.help || !args.length) return { info: values.version ? version : help };
   if (positionals.length !== 1 || !Object.hasOwn(commands, command)) throw new Error(help);
+  if (values.list && (values.run !== undefined || values.summary || values.files || values.json || values['share-preview'])) {
+    throw new Error('Use status --list on its own.');
+  }
   if (values.summary && values.files) throw new Error('Use either --summary or --files');
   if (values['share-preview'] && (!values.run || values.summary || values.files || values.json)) {
     throw new Error('Use status --run ID --share-preview on its own.');
@@ -117,6 +122,12 @@ export function printSharePreview(cwd, id) {
   return args;
 }
 
+// Corrupt saves can include invalid IDs, free-form statuses or annotated dates.
+function listEntry({ id, status }, at) {
+  const name = validRunId(id) ? id : '[invalid run ID]';
+  return `${name}  ${at ? new Date(at).toISOString() : 'No date'}  ${statusLabel(status)}`;
+}
+
 function showStatus(cwd, values) {
   if (values['share-preview']) {
     const args = printSharePreview(cwd, values.run);
@@ -126,9 +137,10 @@ function showStatus(cwd, values) {
   const state = values.run && new RunStore(cwd, values.run).load();
   if (values.files) return console.log(plain(formatRunFiles(cwd, state)));
   if (values.summary) return console.log(plain(formatRunSummary(state)));
-  if (!state && !values.json && process.stdout.isTTY) {
-    const runs = listRuns(cwd, { select: taskHeading });
+  if (values.list || (!state && !values.json && process.stdout.isTTY)) {
+    const runs = listRuns(cwd, { select: values.list ? listEntry : taskHeading });
     if (!runs.length) return console.log('No Soft Landing tasks in this project yet.');
+    if (values.list) return console.log(runs.join('\n'));
     for (const run of runs) console.log(statusRow(run, process.stdout.columns || 100));
     return console.log('Review a task with status --run ID --summary.');
   }

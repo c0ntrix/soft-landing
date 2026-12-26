@@ -50,6 +50,40 @@ function workspace(t) {
   return { cwd, status, contents };
 }
 
+test('status --list shows saved activity without task text, even when captured by an agent', t => {
+  const { cwd, status, contents } = workspace(t);
+  const empty = contents();
+  const first = status('--list');
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /No Soft Landing tasks/);
+  assert.deepEqual(contents(), empty);
+
+  new RunStore(cwd, 'managed').save({
+    createdAt: '2026-01-01', updatedAt: '2026-01-03T02:00:00+02:00', status: 'paused',
+    goal: 'private goal', threadId: 'private thread', error: 'private error',
+    priorGuidance: 'private earlier', pendingResumePrompt: 'private pending', unconfirmedResumePrompt: 'private uncertain',
+    checkpoint: { goal: 'private revision', nextStep: 'private plan', files: ['private file'] },
+    tools: { build: { command: 'private command' } }, warnings: [{ error: 'private warning' }],
+  });
+  new RunStore(cwd, 'portable-notes').save({
+    kind: 'portable', status: 'saved', goal: 'private notes',
+    checkpoint: { source: 'portable', at: '2026-01-02', files: [] },
+  });
+  new RunStore(cwd, 'legacy').save({ status: 'private status', createdAt: 'Thu, 01 Jan 2026 00:00:00 GMT (private date)' });
+  mkdirSync(join(cwd, '.soft-landing', 'runs', 'private folder'));
+  const before = contents();
+  const list = status('--list');
+  assert.equal(list.status, 0, list.stderr);
+  assert.equal(list.stderr, '');
+  assert.deepEqual(list.stdout.trimEnd().split(/\r?\n/), [
+    'managed  2026-01-03T00:00:00.000Z  Paused',
+    'portable-notes  2026-01-02T00:00:00.000Z  Portable',
+    'legacy  2026-01-01T00:00:00.000Z  Check saved task',
+    '[invalid run ID]  No date  Cannot read saved state',
+  ]);
+  assert.deepEqual(contents(), before);
+});
+
 test('CLI summarizes the last valid checkpoint and unknown actions without changing the saved run', t => {
   const { cwd, status, contents } = workspace(t);
   const store = new RunStore(cwd, 'paused-run');

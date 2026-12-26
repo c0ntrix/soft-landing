@@ -16,7 +16,7 @@ For a custom profile, set `app` to the full path of its `skills/soft-landing/app
 ```sh
 app="$HOME/.codex/skills/soft-landing/app"
 "$app/soft-landing" --version
-"$app/soft-landing" status --json
+"$app/soft-landing" status --list
 "$app/soft-landing" --help
 ```
 
@@ -25,7 +25,7 @@ app="$HOME/.codex/skills/soft-landing/app"
 ```powershell
 $app = Join-Path $HOME '.codex\skills\soft-landing\app'
 & "$app\runtime\node.exe" "$app\src\cli.js" --version
-& "$app\runtime\node.exe" "$app\src\cli.js" status --json
+& "$app\runtime\node.exe" "$app\src\cli.js" status --list
 & "$app\runtime\node.exe" "$app\src\cli.js" --help
 ```
 
@@ -50,10 +50,18 @@ that same directory. Git is optional.
 checkpoint. A second Ctrl+C requests an interrupt. A pause can arrive too
 late for a new checkpoint.
 
+**Find a task** with `status --list`. It shows IDs, last activity in UTC
+and saved status, newest first. It omits goals, instructions, errors and
+checkpoint notes even when an agent captures the output. If you already
+know the ID, go straight to that task.
+
+```sh
+node src/cli.js status --cwd "/path/to/project" --list
+```
+
 **Review** the saved task and its files before returning to work.
 
 ```sh
-node src/cli.js status --cwd "/path/to/project"
 node src/cli.js status --cwd "/path/to/project" --run RUN_ID --summary
 node src/cli.js status --cwd "/path/to/project" --run RUN_ID --files
 ```
@@ -99,9 +107,9 @@ and asks again.
 - `doctor --json` separates working setup (`ok`) from sufficient quota
   with the defaults (`canStart`). An unavailable sandbox may only surface
   on the first task.
-- `status --json` returns an array with counts of unconfirmed actions and
-  deliveries. An empty project returns `[]`. `status --run ID --json`
-  returns one object including tool and warning records.
+- `status --json` returns an array with goals, saved guidance, next steps and
+  counts of unconfirmed actions and deliveries. An empty project returns `[]`.
+  `status --run ID --json` returns one object including tool and warning records.
 - Plain `status` prints a short list in a terminal and preserves the original
   per-task JSON output when redirected. Use `--json` for one JSON document.
 

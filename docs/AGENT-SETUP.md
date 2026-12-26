@@ -106,22 +106,22 @@ Check the result before continuing. If a request might already have gone
 through, look for its receipt first.
 
 The desktop menu's **4** also lets you review a portable checkpoint offline.
-To see the full list from a checkout, use `node src/cli.js status --json --cwd DIR`.
-Portable records have `kind: "portable"`. They have no Codex thread to resume.
+From a checkout, use `node src/cli.js status --list --cwd DIR` to see IDs,
+dates and statuses. Portable checkpoints have no Codex thread to resume.
 
 ### Review the handoff in Codex
 
 With the [Codex skill installed](../INSTALLATION.md#2-open-the-menu), open
-the same project in Codex and ask it to review the saved work.
+the same project in Codex. Replace `ID` with the portable ID.
 
 ```text
-Use $soft-landing to review my saved task.
+Use $soft-landing to review checkpoint ID.
 Which files changed? What should I verify before continuing?
 Leave all files unchanged.
 ```
 
-Give it the portable ID if several tasks match. The skill uses local
-`status` commands to read the notes and compare files. Asking Codex to
+Giving the ID lets the skill go directly to that checkpoint. It uses
+local `status` commands to read the notes and compare files. Asking Codex to
 interpret the result uses your account. Choose **4** in Soft Landing for
 an offline review without a model.
 
@@ -167,7 +167,7 @@ agent checkpoint and enter `s` to preview what the client will receive.
    printed below the settings. Check the original task for restrictions
    or later activity before continuing.
 
-**From the CLI**, find the task's `id` with `status --cwd DIR --json`.
+**From the CLI**, find the task's ID with `status --cwd DIR --list`.
 Use that ID for the offline preview.
 
 ```sh

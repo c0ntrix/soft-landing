@@ -49,6 +49,12 @@ test('ambiguous CLI input fails before opening Codex or locking a workspace', as
     ['start', ['--prompt', ' '], /--prompt requires/],
     ['resume', ['--run', 'saved', '--prompt-file='], /--prompt-file requires/],
     ['status', ['--prompt', 'go'], /status does not accept/],
+    ['status', ['--list', '--json'], /status --list on its own/],
+    ['status', ['--list', '--run', 'id'], /status --list on its own/],
+    ['status', ['--list', '--files'], /status --list on its own/],
+    ['status', ['--list', '--summary'], /status --list on its own/],
+    ['status', ['--list', '--share-preview'], /status --list on its own/],
+    ['doctor', ['--list'], /doctor does not accept --list/],
     ['status', ['--json', '--run', 'id', '--files'], /--json or --files/],
     ['unlock', ['--run', 'id'], /unlock does not accept/],
   ]) {
