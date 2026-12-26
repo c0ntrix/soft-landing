@@ -24,6 +24,10 @@ function rejected(error) {
   return !error.uncertain && Number.isInteger(error.code);
 }
 
+function containsDenial(updates) {
+  return updates?.some(({ message }) => message.params?.ordinaryUsageAllowed === false);
+}
+
 export class Controller extends EventEmitter {
   constructor({ cwd, config, rpc = new AppServer(), store, now = () => Date.now() }) {
     super();
@@ -46,18 +50,15 @@ export class Controller extends EventEmitter {
   persist() {
     // A disconnect can finish the controller before the pending quota
     // request rejects. Preserve an early denial once login is verified.
-    if (this.initialUpdates && this.readUpdates &&
-        this.initialUpdates.some(({ message }) => message.params?.ordinaryUsageAllowed === false)) {
-      this.monitor.ordinaryUsageBlocked = true;
-    }
+    if (this.readUpdates && containsDenial(this.initialUpdates)) this.monitor.ordinaryUsageBlocked = true;
     this.state.updatedAt = new Date().toISOString();
     this.state.monitor = this.monitor.saved();
     this.store.save(this.state);
   }
-  fail(error, { delivery = false } = {}) {
-    // Completion stops the turn, but pending steer receipts still need to
+  fail(error, { recording = false } = {}) {
+    // Completion stops the turn, but pending replies still need to
     // reach disk. A later acknowledgment must never clear a recording error.
-    if (this.finished && (!delivery || this.state.error)) return;
+    if (this.finished && (!recording || this.state.error)) return;
     this.unconfirmedHandoff = false;
     // A disconnect during read-only setup has no uncertain thread creation.
     // Never replace a saved task before it has been loaded successfully.
@@ -71,34 +72,41 @@ export class Controller extends EventEmitter {
     // Loss of durable recording or transport must not leave a run continuing unmanaged.
     this.rpc.close();
   }
-  async requestLimits() {
+  async readLimits(profile) {
     const params = this.quotaThreadId ? { threadId: this.quotaThreadId, excludeResetCreditDetails: true } : undefined;
-    try { return await this.rpc.request('account/rateLimits/read', params); }
-    catch (error) {
-      if (!this.finished && this.initialUpdates) this.persist();
-      throw error;
-    }
-  }
-  async readLimits() {
     // Keep only fields updated while this request is outstanding.
     this.readUpdates = new Map();
     try {
-      const data = await this.requestLimits();
-      if (this.finished) return;
-      try {
-        this.state.quotaOwner = checkedOwner(this.state, 'quotaOwner', data?.accountId);
-        const early = this.initialUpdates;
-        this.initialUpdates = null;
-        const received = this.now();
-        for (const { message, at, updates } of early || []) this.onNotification(message, at, updates);
-        this.acceptLimits(data, true, received);
-      } catch (error) {
-        // A mismatch on first connection leaves the reviewed task alone.
-        // Later mismatches and recording errors must stop a running turn.
-        if (!this.initialUpdates) this.fail(error);
+      // Await the RPC directly. If completion and this reply share a stdio
+      // batch, record a verified denial before run() finishes draining its queue.
+      let data;
+      try { data = await this.rpc.request('account/rateLimits/read', params); }
+      catch (error) {
+        if (!this.finished && this.initialUpdates) this.persist();
         throw error;
       }
+      if (!this.finished || data?.ordinaryUsageAllowed === false) this.recordQuotaRead(data, profile);
     } finally { this.readUpdates = null; }
+  }
+  recordQuotaRead(data, profile) {
+    try {
+      this.state.quotaOwner = checkedOwner(this.state, 'quotaOwner', data?.accountId);
+      if (profile) Object.assign(this.state, profile);
+      const early = this.initialUpdates;
+      this.initialUpdates = null;
+      // Check the whole verified batch before replay. A billing change can
+      // stop processing before we reach a denial later in the same batch.
+      if (data?.ordinaryUsageAllowed === false || containsDenial(early)) this.monitor.ordinaryUsageBlocked = true;
+      if (this.finished) { this.persist(); return; }
+      const received = this.now();
+      for (const { message, at, updates } of early || []) this.onNotification(message, at, updates);
+      this.acceptLimits(data, true, received);
+    } catch (error) {
+      // A mismatch on first connection leaves the reviewed task alone.
+      // Later mismatches and recording errors must stop a running turn.
+      if (!this.initialUpdates) this.fail(error, { recording: true });
+      throw error;
+    }
   }
   acceptLimits(payload, full = false, at = this.now(), updates = this.readUpdates) {
     const result = this.monitor.ingest(payload, at, full, updates);
@@ -159,15 +167,18 @@ export class Controller extends EventEmitter {
   async connect() {
     const server = await this.preflight(this.rpc.initialize());
     assertSameHome(this.state.server?.codexHome, server?.codexHome);
-    this.state.server = server;
     const auth = await this.preflight(this.rpc.request('account/read', { refreshToken: false }));
     if (auth.account?.type !== 'chatgpt') throw new Error('ChatGPT login required. Run codex login. API-key and other billing modes are not supported.');
     const loginOwner = checkedOwner(this.state, 'loginOwner', auth.userId);
-    if (loginOwner && !this.state.loginOwner) {
-      this.state.loginOwner = loginOwner;
-      if (!this.state.quotaOwner) this.persist();
+    const profile = { server, loginOwner };
+    // A failed quota request can still save pending guidance. Do not bind a
+    // new login or profile to a known billing account until it matches.
+    if (!this.state.quotaOwner) {
+      const firstLogin = loginOwner && !this.state.loginOwner;
+      Object.assign(this.state, profile);
+      if (firstLogin) this.persist();
     }
-    await this.preflight(this.readLimits());
+    await this.preflight(this.readLimits(profile));
   }
   async prepare({ goal, resume = false, resumePrompt } = {}) {
     if (this.recording || this.finished) throw new Error('Controller already started or stopped');
@@ -467,7 +478,7 @@ export class Controller extends EventEmitter {
     const delivery = Promise.resolve().then(() => {
       this.deliveryScheduled = false;
       return this.deliverWarnings();
-    }).catch(e => this.fail(e, { delivery: true }));
+    }).catch(e => this.fail(e, { recording: true }));
     this.queue = Promise.all([this.queue, delivery]).then(() => {});
   }
   async deliverWarnings() {

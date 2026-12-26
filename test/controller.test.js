@@ -743,6 +743,102 @@ for (const disconnect of [false, true]) {
   });
 }
 
+for (const stage of ['initial', 'scoped', 'poll', 'failed turn']) {
+  test(stage + ' denial survives a stop in the same server batch and a manual retry', async t => {
+    const { c, rpc, store } = create();
+    t.after(() => c.close());
+    rpc.initialize = async () => ({ userAgent: 'fixture/0.180.0' });
+    if (stage !== 'initial') await c.prepare({ goal: 'test' });
+    const running = ['poll', 'failed turn'].includes(stage) && c.run();
+    if (running) await settle();
+    const read = holdRequest(rpc, 'account/rateLimits/read');
+    const attempt = running ? c.poll() : stage === 'initial' ? c.prepare({ goal: 'test' }) : c.run();
+    await read.started;
+    // The stdio parser emits the notification before the reply's await resumes.
+    if (stage === 'failed turn') complete(rpc, 'turn', 'failed');
+    read.reply({ ...quota(1), ordinaryUsageAllowed: false });
+    if (running) {
+      if (stage === 'poll') complete(rpc);
+      assert.equal((await running).status, stage === 'poll' ? 'turn-completed' : 'failed');
+      assert.equal(store.state.monitor.ordinaryUsageBlocked, true);
+      await attempt;
+    } else {
+      rpc.emit('notification', { method: 'account/updated', params: { authMode: 'apikey' } });
+      await assert.rejects(attempt, /ChatGPT billing/);
+      assert.equal(rpc.calls.some(call => call.method === 'turn/start'), false);
+    }
+    assert.equal(store.state.monitor.ordinaryUsageBlocked, true);
+    await c.close();
+    const next = new FakeRpc();
+    const resumed = new Controller({ cwd: c.cwd, config: c.config, rpc: next, store });
+    t.after(() => resumed.close());
+    await assert.rejects(resumed.prepare({ resume: true }), /No safe start/);
+    assert.equal(next.calls.some(call => call.method.startsWith('thread/')), false);
+  });
+}
+
+test('a billing change cannot hide a denial buffered behind it during the first quota read', async t => {
+  const { c, rpc, store } = create();
+  t.after(() => c.close());
+  const read = holdRequest(rpc, 'account/rateLimits/read');
+  const attempt = c.prepare({ goal: 'test' });
+  await read.started;
+  rpc.emit('notification', { method: 'account/updated', params: { authMode: 'apikey' } });
+  rpc.emit('notification', { method: 'account/rateLimits/updated', params: { ordinaryUsageAllowed: false } });
+  read.reply(quota(1));
+  await assert.rejects(attempt, /ChatGPT billing/);
+  assert.equal(store.state.monitor.ordinaryUsageBlocked, true);
+  assert.equal(rpc.calls.some(call => call.method.startsWith('thread/')), false);
+});
+
+test('a failed denial save after completion is surfaced before releasing the task', async t => {
+  const { c, rpc, store } = create();
+  t.after(() => c.close());
+  await c.prepare({ goal: 'test' });
+  const running = c.run(); await settle();
+  const read = holdRequest(rpc, 'account/rateLimits/read');
+  const poll = c.poll();
+  await read.started;
+  complete(rpc);
+  const save = store.save;
+  store.save = () => { store.save = save; throw new Error('denial save failed'); };
+  read.reply({ ...quota(1), ordinaryUsageAllowed: false });
+  const state = await running;
+  assert.equal(state.status, 'needs-attention');
+  assert.equal(store.state.error, 'denial save failed');
+  assert.equal(store.state.monitor.ordinaryUsageBlocked, true);
+  await poll;
+});
+
+test('a failed workspace check cannot bind a newly reported login to someone else’s task', async t => {
+  const { c, rpc, store } = create();
+  t.after(() => c.close());
+  holdRequest(rpc, 'account/rateLimits/read').reply({ ...quota(1), accountId: 'original', ordinaryUsageAllowed: false });
+  await assert.rejects(c.prepare({ goal: 'test' }), /No safe start/);
+  await c.close();
+  const original = store.state.quotaOwner;
+  assert.ok(original);
+  for (const userId of ['other', 'owner']) {
+    const next = new FakeRpc();
+    const resumed = new Controller({ cwd: c.cwd, config: c.config, rpc: next, store });
+    t.after(() => resumed.close());
+    holdRequest(next, 'account/read').reply({ account: { type: 'chatgpt' }, userId });
+    if (userId === 'other') {
+      next.outage = true;
+      await assert.rejects(resumed.prepare({ resume: true }), /offline/);
+      assert.equal(store.state.loginOwner, undefined);
+      assert.equal(store.state.monitor.ordinaryUsageBlocked, true);
+    } else {
+      holdRequest(next, 'account/rateLimits/read').reply({ ...quota(1), accountId: 'original', ordinaryUsageAllowed: true });
+      await resumed.prepare({ resume: true });
+      assert.ok(store.state.loginOwner);
+      assert.equal(store.state.threadId, 'thread');
+    }
+    assert.equal(store.state.quotaOwner, original);
+    await resumed.close();
+  }
+});
+
 test('a first login stays bound when quota is unavailable before thread creation', async t => {
   const { c, rpc, store } = create();
   t.after(() => c.close());
