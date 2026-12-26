@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/banner.svg" alt="Soft Landing" width="100%"></h1>
 
 <p align="center"><strong>Save your place in Codex before you hit a usage limit.</strong></p>
-<p align="center"><a href="https://github.com/c0ntrix/soft-landing/releases">Download</a> &nbsp;·&nbsp; <a href="INSTALLATION.md">Install</a> &nbsp;·&nbsp; <a href="docs/CLI.md">CLI</a> &nbsp;·&nbsp; <a href="docs/TEST-REPORT.md">Tests</a></p>
+<p align="center"><a href="INSTALLATION.md#1-download-your-zip">Download</a> &nbsp;·&nbsp; <a href="#install">Install</a> &nbsp;·&nbsp; <a href="docs/CLI.md">CLI</a> &nbsp;·&nbsp; <a href="docs/TEST-REPORT.md">Tests</a></p>
 
 Soft Landing watches your remaining quota. At **20%** it asks Codex to record
 progress. At **10%** it requests a pause. After the reset, review what changed

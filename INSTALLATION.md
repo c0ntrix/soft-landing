@@ -6,14 +6,14 @@ Soft Landing includes Node.js and runs under your user account.
 
 ## 1. Download your ZIP
 
-Open [Releases](https://github.com/c0ntrix/soft-landing/releases) and expand
-**Assets** on the newest beta. Choose the filename ending in your platform.
+Choose the [beta 2](https://github.com/c0ntrix/soft-landing/releases/tag/v0.2.0-beta.2) ZIP for your computer.
+To [verify the download](docs/PACKAGE-CHECK.md), save the matching SHA-256 file too.
 
-| Computer | ZIP ending |
+| Platform ZIP | Checksum |
 | --- | --- |
-| Mac with Apple silicon | `macos-arm64.zip` |
-| Mac with Intel processor | `macos-x64.zip` |
-| Windows with Intel or AMD, 64-bit | `windows-x64.zip` |
+| [Apple silicon Mac](https://github.com/c0ntrix/soft-landing/releases/download/v0.2.0-beta.2/soft-landing-0.2.0-beta.2-macos-arm64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.2.0-beta.2/soft-landing-0.2.0-beta.2-macos-arm64.zip.sha256) |
+| [Intel Mac](https://github.com/c0ntrix/soft-landing/releases/download/v0.2.0-beta.2/soft-landing-0.2.0-beta.2-macos-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.2.0-beta.2/soft-landing-0.2.0-beta.2-macos-x64.zip.sha256) |
+| [Windows (64-bit Intel or AMD)](https://github.com/c0ntrix/soft-landing/releases/download/v0.2.0-beta.2/soft-landing-0.2.0-beta.2-windows-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.2.0-beta.2/soft-landing-0.2.0-beta.2-windows-x64.zip.sha256) |
 
 On a Mac, check **Apple menu → About This Mac**. The
 [bundled runtime](https://github.com/nodejs/node/blob/v24.24.0/BUILDING.md#supported-platforms)
