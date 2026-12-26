@@ -363,6 +363,31 @@ test('an expired reset cannot date a later usage-only event during a pending rea
   }
 });
 
+test('a malformed timestamp or usage value cannot confirm an expired period', () => {
+  const end = now / 1000;
+  const data = primary => ({ rateLimits: { primary } });
+  for (const bad of [window(null, reset), window(110, reset), window(1, 1e15), window(1, -1e15)]) {
+    const m = make(), updates = new Map();
+    m.ingest(data(window(99, end)), now - 1, true);
+    assert.equal(m.ingest(data({ usedPercent: 1 }), now, false, updates).canStart, false);
+    const invalid = m.ingest(data(bad), now + 1, false, updates);
+    assert.match(invalid.issues.join(' '), /invalid/);
+    assert.equal(m.ingest(data({ usedPercent: 2 }), now + 2, false, updates).canStart, false);
+    assert.equal(m.ingest({}, now + 3, true, updates).canStart, false);
+    assert.equal(m.ingest(data(window(3, reset)), now + 4, true).canStart, true);
+  }
+});
+
+test('an unusable overlapping reply still preserves evidence of high usage in that period', () => {
+  const m = make(), updates = new Map();
+  m.ingest({ rateLimits: { primary: false } }, now, false, updates);
+  assert.equal(m.ingest(payload(99), now + 1, true, updates).health, 'unknown');
+  const later = m.ingest(payload(2), now + 2);
+  assert.equal(later.canStart, false);
+  assert.equal(later.windows[0].remaining, 1);
+  assert.equal(m.ingest(payload(2, 0, reset + 3600), now + 3).canStart, true);
+});
+
 test('a dated update and a following reply retain undated usage received after expiry', () => {
   for (const overlap of [false, true]) {
     for (const slot of ['primary', 'secondary', 'individualLimit']) {

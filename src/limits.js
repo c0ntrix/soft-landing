@@ -21,10 +21,16 @@ function validReading({ usedPercent, resetsAt }) {
     (resetsAt == null || (Number.isFinite(resetsAt) && Number.isFinite(new Date(resetsAt * 1000).getTime())));
 }
 
+// Broken data cannot establish a reset or change the age of an observation.
+function invalidWindow(previous, now, explicitFields) {
+  const reading = { ...previous, invalid: true, at: previous?.at ?? now };
+  if (explicitFields) explicitFields.set(reading, explicitFields.get(previous));
+  return reading;
+}
+
 // A full read normally starts clean. Its only prior observations are events
 // received during that request. Never refresh their age with an older reply.
 function mergeWindow(previous, incoming, now, full, explicitFields) {
-  if (full && previous?.invalid) return previous;
   // The new period clears dated usage from the expired window. Undated
   // events received after expiry may already describe the new period.
   if (previous?.[afterExpiry] && Number.isFinite(incoming.resetsAt) && incoming.resetsAt > previous.resetsAt) {
@@ -41,17 +47,12 @@ function mergeWindow(previous, incoming, now, full, explicitFields) {
   // Track explicit fields per reading. An expired window and the undated
   // usage it carries can have different sources for the same metadata.
   const recordFields = reading => {
-    if (!full && explicitFields) explicitFields.set(reading, reading.invalid ? previousFields : {
+    if (!full && explicitFields) explicitFields.set(reading, {
       resetsAt: reset != null || previousFields?.resetsAt,
       windowDurationMins: incoming.windowDurationMins != null || (!newPeriod && previousFields?.windowDurationMins),
     });
     return reading;
   };
-  if (!validReading(incoming)) {
-    // Keep the last valid usage and period. A later sparse reading in the
-    // same period must not look like a fresh allowance after bad data.
-    return recordFields({ ...previous, invalid: true, at: now });
-  }
   if (!Number.isFinite(previous?.usedPercent) || newPeriod) return recordFields({ ...incoming, remaining: 100 - used, at: now });
 
   // Out-of-order observations cannot replenish a window without a confirmed reset.
@@ -146,10 +147,15 @@ export class LimitMonitor {
         } : raw;
         // A valid reading establishes the window even if an overlapping
         // malformed event keeps this check on hold. Bad data alone cannot.
-        if (validReading(w)) this.expected[`${id}/${key}`] = true;
+        const valid = validReading(w);
+        if (valid) this.expected[`${id}/${key}`] = true;
         const previous = bucket.windows[key];
-        const reading = mergeWindow(previous, w, now, full, full ? bucket.explicitFields : changed?.explicitFields);
+        const reading = valid
+          ? mergeWindow(previous, w, now, full, full ? bucket.explicitFields : changed?.explicitFields)
+          : invalidWindow(previous, now, changed?.explicitFields);
         if (reading === previous) continue;
+        // Keep the overlap on hold without discarding its measured usage.
+        if (full && previous?.invalid) reading.invalid = true;
         bucket.windows[key] = reading;
         if (changed) changed.windows[key] = reading;
       }
