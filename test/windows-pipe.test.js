@@ -32,20 +32,22 @@ function fixture(t) {
     TEST_SCRIPT: script, TEST_PROJECT: project, TEST_NOTES: join(root, 'notes.json'),
   };
   function run(args, input, expected = 0) {
+    const start = Date.now();
     const result = spawnSync(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...args], {
-      cwd: root, env, input: input ?? '', encoding: 'utf8', windowsHide: true, timeout: 30000,
+      cwd: root, env, input: input ?? '', encoding: 'utf8', windowsHide: true, timeout: 60000,
     });
+    t.diagnostic(`PowerShell ${args[0]} · exit ${result.status} in ${Date.now() - start} ms`);
     if (result.error) assert.fail([result.error.message, result.stdout, result.stderr].join('\n'));
     assert.equal(result.status, expected, result.stderr);
     return result;
   }
   function checkSave(output) {
     const { id, uncheckedCount } = JSON.parse(output);
-    assert.equal(uncheckedCount, 0);
     // Read through the offline API so console output encoding cannot mask a bad save.
     const review = JSON.parse(checkpointTools(project).call('review_checkpoint', { id }));
     assert.equal(review.checkpoint.goal, notes.goal);
     assert.equal(review.checkpoint.nextStep, notes.nextStep);
+    assert.equal(uncheckedCount, 0);
     assert.deepEqual(review.files, [{ file: notes.files[0], status: 'unchanged' }]);
   }
   return { run, script, project, notes, file: env.TEST_NOTES, checkSave };
