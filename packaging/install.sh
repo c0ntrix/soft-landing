@@ -36,9 +36,6 @@ if [ ! -e "$landing_shortcut" ] && [ ! -L "$landing_shortcut" ] &&
 else
   printf 'Desktop launcher unavailable. Existing files were left in place.\nOpen the menu by running this in Terminal\n  /bin/bash %q\n' "$landing_menu"
 fi
-if [ "${SOFT_LANDING_NO_CHECK:-0}" != 1 ]; then
-  printf '\nChecking Codex setup without starting a task...\n'
-  "$landing_target/app/soft-landing" doctor || printf 'After fixing the issue above, choose Check setup in the menu.\n'
-fi
+printf '\nInstallation finished offline. Choose option 1 (Check setup) in the menu to verify Codex sign-in and quota.\n'
 printf '\nTry the menu option "View a paused example (offline)" without a Codex account.\n'
 printf 'In a new Codex task, type "Use $soft-landing to check my setup."\n'

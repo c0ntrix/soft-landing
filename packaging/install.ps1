@@ -50,12 +50,8 @@ try {
         Write-Host ('Desktop launcher unavailable. ' + $_.Exception.Message) -ForegroundColor Yellow
         Write-Host ('Open the menu with Win+R and run' + [Environment]::NewLine + '  powershell.exe ' + $landingArguments)
     }
-    if (-not $NoCheck) {
-        Write-Host "`nChecking Codex setup without starting a task..."
-        & (Join-Path $landingTarget 'app\runtime\node.exe') (Join-Path $landingTarget 'app\src\cli.js') doctor
-        if ($LASTEXITCODE -ne 0) { Write-Host 'After fixing the issue above, choose Check setup in the menu.' -ForegroundColor Yellow }
-    }
     Write-Host ''
+    Write-Host 'Installation finished offline. Choose option 1 (Check setup) in the menu to verify Codex sign-in and quota.'
     Write-Host 'Try the menu option "View a paused example (offline)" without a Codex account.'
     Write-Host 'In a new Codex task, type "Use $soft-landing to check my setup."'
     exit 0

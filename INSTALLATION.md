@@ -60,10 +60,10 @@ moving them into place. If extraction is incomplete, start again in a fresh
 folder. If the desktop launcher cannot be created, the installer prints a
 command to open the menu and leaves existing files alone.
 
-The installer reports missing Codex/sign-in prerequisites after copying the files.
-Open **Soft Landing** on your desktop, choose **Sign in with ChatGPT** if needed,
-then **Check setup**. That check does not run a model. A real task also needs a working
-Codex sandbox; Soft Landing does not turn it off to get past an error.
+Installation runs offline. Open **Soft Landing** on your desktop and choose
+**1  Check setup**. If prompted, choose **5  Sign in with ChatGPT**. Setup reads
+account and quota information without starting a model turn. Running a task also
+requires a working Codex sandbox.
 
 ## 3. Start a task
 
@@ -80,8 +80,9 @@ Use $soft-landing to start this task in my project: summarize the project and id
 ```
 
 Or open the desktop menu > **Start a new task**, paste your project folder's path,
-and describe the task. Paste the full path to an optional configuration JSON file
-or press Enter to use the defaults. See [Configuration](docs/CLI.md#configuration)
+and describe the task. Finish with a single `.` on its own line. Paste the path to
+an optional configuration JSON file or press Enter for defaults. Review the
+project and task before typing `y`. See [Configuration](docs/CLI.md#configuration)
 for a weekday profile example. This starts a separate Codex task with quota
 monitoring. Keep its window/process open. Ctrl+C asks it to pause.
 
@@ -91,7 +92,9 @@ Choose the task by its description. No run ID needs to be copied in the menu.
 ## Files, updates and removal
 
 - Installed skill: `~/.codex/skills/soft-landing`, under your user profile on Windows.
-  An existing `CODEX_HOME` is respected.
+  When you set `CODEX_HOME`, the installed launcher remembers that directory.
+  A conflicting path stops live operations. Open the original profile to resume.
+  A profile path cannot identify which account is signed in inside that profile.
 - Desktop launcher: `Soft Landing.lnk` on Windows; `Soft Landing.command` on Mac.
 - Project records: `<project>/.soft-landing/`. New runs add an ignore rule inside
   that directory. Check for [already tracked files](SECURITY.md) before publishing.

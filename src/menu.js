@@ -3,12 +3,13 @@ import { stdin, stdout } from 'node:process';
 import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { hash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { dirname, delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { main } from './cli.js';
 import { formatRunFiles, formatRunSummary, listRuns } from './runs.js';
 import { localTime, plain, statusLabel } from './terminal.js';
 import { findCodex, version } from './environment.js';
+import { codexEnv } from './profile.js';
 import { RunStore } from './store.js';
 
 const unsafeInput = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/;
@@ -175,8 +176,7 @@ while (true) {
       await savedTasks(await project());
     } else if (choice === '5') {
       const code = await new Promise((resolve, reject) => {
-        const env = { ...process.env };
-        if (process.platform !== 'win32') env.PATH = dirname(process.execPath) + delimiter + (env.PATH || '');
+        const env = codexEnv();
         const child = spawn(findCodex(), ['login'], { stdio: 'inherit', windowsHide: true, env });
         child.on('error', reject); child.on('exit', resolve);
       });

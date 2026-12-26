@@ -8,7 +8,10 @@ createInterface({ input: process.stdin }).on('line', line => {
   const m = JSON.parse(line);
   if (process.env.TEST_QUOTA_LOG) appendFileSync(process.env.TEST_QUOTA_LOG, m.method + '\n');
   const reply = result => process.stdout.write(JSON.stringify({ id: m.id, result }) + '\n');
-  if (m.method === 'initialize') reply({ userAgent: 'package-test' });
+  if (m.method === 'initialize') {
+    if ('TEST_SERVER_HOME' in process.env) emit('account/rateLimits/updated', { ordinaryUsageAllowed: false });
+    reply({ userAgent: 'package-test', codexHome: process.env.TEST_SERVER_HOME || undefined });
+  }
   else if (m.method === 'account/read') reply({ account: { type: 'chatgpt' } });
   else if (m.method === 'account/rateLimits/read') reply({ rateLimits: { limitId: 'codex', primary: { usedPercent: process.env.TEST_QUOTA_LOG ? 25 : 0, windowDurationMins: 300, resetsAt: Date.now() / 1000 + 3600 } } });
   else if (m.method === 'thread/start' || m.method === 'thread/resume') reply({ thread: { id: thread, status: { type: 'idle' }, turns: [] } });

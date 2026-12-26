@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { EventEmitter } from 'node:events';
 import { findCodex, version } from './environment.js';
-import { dirname, delimiter } from 'node:path';
+import { codexEnv } from './profile.js';
 
 export class AppServer extends EventEmitter {
   constructor({ executable = findCodex(), args = [], timeoutMs = 30000 } = {}) {
@@ -11,11 +11,7 @@ export class AppServer extends EventEmitter {
     this.nextId = 1;
     this.pending = new Map();
     // No shell, API keys, daemon attachment or network listener.
-    const env = { ...process.env };
-    // CLI scripts with an env-node shebang can use the bundled runtime too.
-    if (process.platform !== 'win32') env.PATH = dirname(process.execPath) + delimiter + (env.PATH || '');
-    delete env.OPENAI_API_KEY;
-    delete env.CODEX_API_KEY;
+    const env = codexEnv();
     // On POSIX a terminal Ctrl+C targets the whole foreground process group.
     // Keep the child alive to receive the controller's orderly pause request.
     this.child = spawn(executable, [...args, 'app-server', '--listen', 'stdio://'], {

@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { loadConfig, validateConfig } from './config.js';
 import { Controller } from './controller.js';
 import { version } from './environment.js';
+import { assertSameHome } from './profile.js';
 import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy } from './limits.js';
 import { RunStore, acquireLock, unlock } from './store.js';
@@ -118,7 +119,8 @@ async function checkLimits(config, state, menu) {
   const monitor = new LimitMonitor(config, { expected, ordinaryUsageBlocked });
   const rpc = new AppServer();
   try {
-    await rpc.initialize();
+    const server = await rpc.initialize();
+    assertSameHome(state?.server?.codexHome, server?.codexHome);
     const result = await readQuotaOnce(rpc, monitor);
     if (state) console.log('Live quota using saved task settings (default provider, thread not loaded)');
     if (menu) console.log(liveQuota(result));

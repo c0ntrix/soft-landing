@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { AppServer } from './rpc.js';
 import { LimitMonitor } from './limits.js';
+import { assertSameHome } from './profile.js';
 import { RunStore, snapshot, parseCheckpoints } from './store.js';
 
 export const checkpointInstructions = `You are working in a Codex Soft Landing managed session.
@@ -144,7 +145,10 @@ export class Controller extends EventEmitter {
     return response;
   }
   async connect() {
-    this.state.server = await this.preflight(this.rpc.initialize());
+    const server = await this.preflight(this.rpc.initialize());
+    assertSameHome(this.state.server?.codexHome, server?.codexHome);
+    this.state.server = server;
+    this.profileVerified = true;
     const auth = await this.preflight(this.rpc.request('account/read', { refreshToken: false }));
     if (auth.account?.type !== 'chatgpt') throw new Error('ChatGPT login required. Run codex login. API-key and other billing modes are not supported.');
     await this.preflight(this.readLimits());
@@ -316,6 +320,7 @@ export class Controller extends EventEmitter {
   }
   onNotification({ method, params: p }) {
     if (this.finished || !this.recording) return;
+    if (this.state.server?.codexHome && !this.profileVerified) return;
     if (method === 'account/updated' && p?.authMode != null && !['chatgpt', 'chatgptAuthTokens'].includes(p.authMode)) {
       throw new Error('Codex switched away from ChatGPT billing. Check your login before resuming.');
     }

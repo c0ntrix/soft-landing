@@ -76,13 +76,26 @@ def verify(target, codex_check=False):
         assert not installed.exists() and not launcher.exists() and not list(skill_root.glob('.soft-landing-install-*'))
         menu.write_bytes(original)
         (payload / 'local-file.txt').write_text('must stay in the download')
-        output = offline(command)
+        # A discoverable simulated Codex must not be started by the installer.
+        observed = base / 'observed-home.txt'
+        fixture = (ROOT / 'test/fixtures/task-server.js').as_uri()
+        (base / 'app-server').write_text(
+            "import('node:fs').then(fs => {\n"
+            "  fs.writeFileSync('observed-home.txt', process.env.CODEX_HOME || 'unset');\n"
+            f"  return import({json.dumps(fixture)});\n"
+            "});\n", encoding='utf-8')
+        runtime = 'node.exe' if os.name == 'nt' else 'node'
+        simulated = dict(env, CODEX_BIN=str(payload / 'app/runtime' / runtime))
+        output = offline(command, env=simulated, cwd=base)
+        assert not observed.exists() and 'Checking Codex setup' not in output
         assert f'Installed Soft Landing {VERSION}' in output and 'Check setup' in output
         assert 'View a paused example (offline)' in output
         assert (installed / 'SKILL.md').exists()
         assert not (installed / 'local-file.txt').exists()
         app = installed / 'app'
-        node = app / 'runtime' / ('node.exe' if os.name == 'nt' else 'node')
+        node = app / 'runtime' / runtime
+        profile = app / 'runtime/codex-home.txt'
+        assert Path(profile.read_text(encoding='utf-8')).samefile(skill_root.parent)
         cli = app / 'src/cli.js'
         assert json.loads((app / 'package.json').read_text())['version'] == VERSION
         assert VERSION in offline([node, cli, '--help']).splitlines()[0].split()
@@ -107,12 +120,68 @@ def verify(target, codex_check=False):
             assert args.startswith(prefix) and args.endswith('"'), args
             menu_path = Path(args[len(prefix):-1])
             assert menu_path.samefile(start), (menu_path, start)
-            assert 'SOFT LANDING' in offline([shell_path, *powershell[1:], '-File', menu_path], input='0\n')
+            shortcut = [shell_path, *powershell[1:], '-File', menu_path]
         else:
-            assert 'SOFT LANDING' in offline([launcher], input='0\n')
+            shortcut = [launcher]
             assert 'Usage:' in offline([app / 'soft-landing', '--help'])
+        # A desktop launch need not inherit the original terminal's CODEX_HOME.
+        # Answer each prompt as it arrives, using the shortcut's real command.
+        drive = r"""
+        const [file, ...args] = process.argv.slice(1);
+        const child = require('node:child_process').spawn(file, args, { timeout: 15000 });
+        let pending = '', first = true;
+        child.stdout.on('data', chunk => {
+          process.stdout.write(chunk);
+          pending += chunk;
+          if (!pending.includes('Choose: ')) return;
+          pending = '';
+          child.stdin.write(first ? '1\n' : '0\n');
+          first = false;
+        });
+        child.stderr.pipe(process.stderr);
+        child.on('close', code => { process.exitCode = code ?? 1; });
+        """
+        desktop_env = dict(simulated, CODEX_BIN=str(node))
+        del desktop_env['CODEX_HOME']
+        output = offline([node, '-e', drive, *shortcut], env=desktop_env, cwd=base)
+        assert 'SOFT LANDING' in output and 'Setup is ready' in output, output
+        assert Path(observed.read_text(encoding='utf-8')).samefile(skill_root.parent)
+        observed.unlink()
+        conflict = dict(desktop_env, CODEX_HOME=str(base / 'different profile'))
+        output = offline([node, '-e', drive, *shortcut], env=conflict, cwd=base)
+        assert 'CODEX_HOME' in output and not observed.exists(), output
+        if os.name != 'nt':
+            alias = base / 'profile alias'
+            alias.symlink_to(skill_root.parent, target_is_directory=True)
+            result = offline([node, cli, 'doctor', '--json'], cwd=base, env=dict(desktop_env, CODEX_HOME=str(alias)))
+            assert json.loads(result)['ok'] and Path(observed.read_text(encoding='utf-8')).samefile(skill_root.parent)
+            observed.unlink()
+        # A damaged local path must not silently select the default account.
+        saved = profile.rename(base / 'saved-home.txt')
+        assert 'No Soft Landing tasks' in offline([node, cli, 'status', '--cwd', project])
+        result = offline([node, cli, 'doctor', '--json'], expected=2, env=desktop_env, cwd=base)
+        assert 'CODEX_HOME' in json.loads(result)['error'] and not observed.exists()
+        saved.rename(profile)
         # Drive the installed menu by prompt, including option 6 with child processes blocked.
         offline([node, ROOT / 'test/menu.test.js', '--installed-app', app])
+        # Report a missing prerequisite as JSON; do not accidentally use runner auth.
+        result = json.loads(offline([node, cli, 'doctor', '--json'], expected=2))
+        assert result['ok'] is False and result['canStart'] is False
+        # Exercise the installed controller via a real stdio process with fake quota.
+        offline([node, ROOT / 'scripts/package-smoke.js', app, project])
+        if codex_check:
+            # Only this optional installation references the real profile. Keep
+            # both its files and shortcut under the disposable test directory.
+            optional = base / 'real-cli' / 'skills'
+            home = os.environ.get('CODEX_HOME') or str(Path.home() / '.codex')
+            real_env = dict(env, CODEX_HOME=home, SOFT_LANDING_SKILL_ROOT=str(optional))
+            optional_command = [*command, '-SkillRoot', optional] if os.name == 'nt' else command
+            offline(optional_command, env=real_env)
+            real_app = optional / 'soft-landing/app'
+            setup = json.loads(run([real_app / 'runtime' / runtime, real_app / 'src/cli.js', 'doctor', '--json']))
+            assert setup['ok'], setup
+            run([node, ROOT / 'scripts/verify-skill-discovery.js', app, skill_root.parent, project])
+            print('PASS real Codex: setup/account read and installed skill discovery, no model calls')
         # An update must not silently overwrite the user's existing installation.
         marker = installed / 'keep-my-file.txt'
         marker.write_text('preserve me')
@@ -133,17 +202,7 @@ def verify(target, codex_check=False):
         assert 'Desktop launcher unavailable' in output and 'double-clicking' not in output
         assert launcher.read_text() == 'user shortcut'
         assert (backup / marker.name).read_text() == 'preserve me' and not marker.exists()
-        # Report a missing prerequisite as JSON; do not accidentally use runner auth.
-        result = json.loads(offline([node, cli, 'doctor', '--json'], expected=2))
-        assert result['ok'] is False and result['canStart'] is False
-        # Exercise the installed controller via a real stdio process with fake quota.
-        offline([node, ROOT / 'scripts/package-smoke.js', app, project])
-        if codex_check:
-            setup = json.loads(run([node, cli, 'doctor', '--json']))
-            assert setup['ok'], setup
-            run([node, ROOT / 'scripts/verify-skill-discovery.js', app, skill_root.parent, project])
-            print('PASS real Codex: setup/account read and installed skill discovery, no model calls')
-        print(f'PASS {target}: manifest, damage rejection, install, bundled runtime, launcher, menu, status, safe manual update, doctor, simulated start/resume')
+        print(f'PASS {target}: manifest, damage rejection, offline install, bundled runtime, launcher profile isolation, menu, status, safe manual update, doctor, simulated start/resume')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()

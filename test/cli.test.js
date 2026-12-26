@@ -83,3 +83,28 @@ test('CLI version and help use the package version without starting Codex', t =>
   assert.equal(run('--version'), version);
   assert.ok(run('--help').startsWith('Soft Landing ' + version + '\n'));
 });
+
+test('another Codex home cannot read quota for or resume a saved task', t => {
+  const { cwd } = project(t);
+  const store = new RunStore(cwd, 'personal');
+  const log = join(cwd, 'calls');
+  const home = join(cwd, 'personal profile');
+  store.save({ cwd, goal: 'Personal task', threadId: 'original', config: { mode: 'finish' }, status: 'paused', server: { codexHome: home } });
+  const state = store.load();
+  const fixture = new URL('./fixtures/task-server.js', import.meta.url);
+  writeFileSync(join(cwd, 'app-server'), 'import(' + JSON.stringify(fixture.href) + ');\n');
+  for (const command of ['limits', 'resume']) {
+    for (const actual of ['', join(cwd, 'other profile')]) {
+      writeFileSync(log, '');
+      const result = spawnSync(process.execPath, [cli, command, '--run', store.id], {
+        cwd, windowsHide: true, timeout: 10000, encoding: 'utf8',
+        env: { CODEX_BIN: process.execPath, TEST_QUOTA_LOG: log, TEST_SERVER_HOME: actual, SystemRoot: process.env.SystemRoot || '' },
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /original profile.*CODEX_HOME/);
+      assert.doesNotMatch(readFileSync(log, 'utf8'), /account\/|thread\/|turn\//);
+      assert.deepEqual(store.load(), state);
+    }
+  }
+});
