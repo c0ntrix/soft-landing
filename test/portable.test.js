@@ -260,6 +260,27 @@ test('new managed warnings invalidate a share without exposing local diagnostics
   assert.doesNotMatch(result, /Private diagnostic/);
 });
 
+test('a started turn or unsent instructions invalidate sharing without disclosing their contents', t => {
+  const { cwd } = project(t);
+  const store = new RunStore(cwd, 'managed');
+  const state = { cwd, status: 'paused', goal: 'Original task' };
+  store.checkpoint({ ...notes, source: 'agent' }, state);
+  const previous = sharePreview(cwd, store.id).args[1];
+  for (const [change, warning] of [
+    [{ status: 'running', turnId: 'private-id' }, /still be active/],
+    [{ status: 'starting' }, /still be active/],
+    [{ startPending: true }, /still be active/],
+    [{ pendingResumePrompt: 'private pending' }, /instructions/],
+    [{ unconfirmedResumePrompt: 'private possibly sent' }, /instructions/],
+  ]) {
+    store.save({ ...state, ...change });
+    assert.throws(() => checkpointTools(cwd, previous), /checkpoint changed/);
+    const { review } = sharePreview(cwd, store.id);
+    assert.match(review.managed.warning, warning);
+    assert.doesNotMatch(JSON.stringify(review), /private/);
+  }
+});
+
 test('a damaged portable task cannot become a Codex task or leak local diagnostics', t => {
   const { cwd, call, run } = project(t);
   const { id } = call('save_checkpoint', notes);
@@ -279,6 +300,11 @@ test('a damaged portable task cannot become a Codex task or leak local diagnosti
   assert.match(result.stderr, /Invalid portable checkpoint/);
   store.save({ ...state, checkpoint: { ...state.checkpoint, at: { secret: true } } });
   assert.deepEqual(call('list_checkpoints').checkpoints, []);
+  assert.throws(() => call('review_checkpoint', { id }), /Choose an ID/);
+  store.save({ ...state, checkpoint: { ...state.checkpoint, nextStep: undefined } });
+  const damaged = call('list_checkpoints');
+  assert.deepEqual(damaged.checkpoints, []);
+  assert.match(damaged.warning, /damaged/);
   assert.throws(() => call('review_checkpoint', { id }), /Choose an ID/);
   writeFileSync(join(store.dir, 'state.json'), 'Private torn JSON');
   assert.throws(() => call('review_checkpoint', { id }), error =>

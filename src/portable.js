@@ -1,6 +1,6 @@
 import { hash } from 'node:crypto';
 import { inspectCheckpointFiles, portablePrefix, RunStore, savePortable } from './store.js';
-import { checkpointWarning, listRuns } from './runs.js';
+import { checkpointWarning, listRuns, mayBeActive } from './runs.js';
 import { sameWorkspace } from './profile.js';
 import { needsVerification } from './recovery.js';
 
@@ -82,6 +82,16 @@ function available(cwd, state) {
 
 const pickNotes = record => Object.fromEntries(Object.keys(fields).map(key => [key, record[key]]));
 
+function reviewable(cwd, state) {
+  if (!available(cwd, state)) return false;
+  try { validateNotes(pickNotes(state.checkpoint)); }
+  catch (error) {
+    if (error instanceof InputError) return false;
+    throw error;
+  }
+  return true;
+}
+
 // Share only the agent's notes. Keep the original task, raw tools, pending
 // prompts and Git history out of the server's view.
 function sharedCheckpoint(cwd, id) {
@@ -108,6 +118,10 @@ function sharedCheckpoint(cwd, id) {
   catch { throw new Error('This managed checkpoint does not fit the portable format. Review it locally with status --summary.'); }
   const warnings = [checkpointWarning(state)];
   // Diagnostics can include private details. Share only the need for review.
+  if (mayBeActive(state)) warnings.push('Codex may still be active. Confirm it has stopped and check for newer work.');
+  if (state.pendingResumePrompt || state.unconfirmedResumePrompt) {
+    warnings.push('Review the pending or unconfirmed instructions in Soft Landing before continuing.');
+  }
   if (state.needsAttention || state.status === 'needs-attention') {
     warnings.push('This task needs attention. Review it offline before relying on this checkpoint.');
   }
@@ -160,7 +174,7 @@ export function checkpointTools(cwd, sharedRef) {
       const { offset = 0 } = args;
       if (!Number.isSafeInteger(offset) || offset < 0) throw new InputError('Use a nonnegative integer offset.');
       const saved = listRuns(cwd, portable);
-      const runs = saved.filter(run => available(cwd, run) && validText(run.checkpoint.goal));
+      const runs = saved.filter(run => reviewable(cwd, run));
       const warning = runs.length < saved.length
         ? 'Some checkpoints are damaged or belong to another project path. Inspect them offline in menu 4.' : undefined;
       if (shared) runs.unshift(shared);
@@ -172,7 +186,7 @@ export function checkpointTools(cwd, sharedRef) {
     if (shared && args.id === shared.id) return review(cwd, shared);
     if (typeof args.id === 'string' && portable(args.id)) {
       const state = new RunStore(cwd, args.id).load();
-      if (available(cwd, state)) return review(cwd, state);
+      if (reviewable(cwd, state)) return review(cwd, state);
     }
     throw new InputError('Choose an ID from list_checkpoints.');
   }

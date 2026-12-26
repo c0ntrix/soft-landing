@@ -106,6 +106,10 @@ function quotaBlockSummary({ limits, monitor, config, pendingWarnings = [] }) {
   ];
 }
 
+export function mayBeActive(state) {
+  return Boolean(state.turnId || state.startPending || ['creating-thread', 'starting', 'running'].includes(state.status));
+}
+
 export function reviewDetails(state) {
   const pending = state.tools && Object.entries(state.tools).filter(([, tool]) => needsVerification(tool));
   const actions = pending?.slice(0, 8).map(([id, tool]) => {
@@ -132,7 +136,7 @@ export function reviewDetails(state) {
   if (actions && (pending.length > actions.length || actions.some(a => a.shortened))) {
     notes.push(`Preview of ${actions.length} of ${pending.length} unconfirmed actions. Check full details in .soft-landing/runs/${state.id}/state.json.`);
   }
-  if (['creating-thread', 'starting', 'running'].includes(state.status)) {
+  if (mayBeActive(state)) {
     notes.push('This run was in progress at its last save. Check the Codex thread and verify the controller and app-server have stopped before unlocking or resuming.');
   }
   if (state.status === 'waiting-for-budget') notes.push(...quotaBlockSummary(state));
