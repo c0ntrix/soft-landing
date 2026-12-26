@@ -189,6 +189,33 @@ test('Claude only acts on supported numbers with a plausible future reset', asyn
   assert.match((await f.event(prompt)).block, /5h · 10%/);
 });
 
+test('Claude reports the same side of each threshold as its decision', async () => {
+  const f = await fixture();
+  for (const [used, left, expected] of [
+    [79.96, '20.04', 'allow'], [80.04, '19.96', 'warn'],
+    [89.96, '10.04', 'warn'], [90.04, '9.96', 'hold'],
+    [89.8, '10.2', 'warn'], [89.9999999999, '>10', 'warn'], [90.001, '<10', 'hold'],
+  ]) {
+    f.usage(window(used));
+    const reading = ' · ' + left + '% remaining.';
+    assert.ok((await f.command()).includes(reading));
+    const result = await f.event(prompt);
+    if (expected === 'allow') assert.deepEqual(result, {});
+    if (expected === 'warn') assert.ok(result.additionalContext[0].includes(reading));
+    if (expected === 'hold') assert.ok(result.block.includes(reading));
+  }
+  await f.command('100/0');
+  for (const [used, left] of [
+    [0, '100'], [0.04, '99.96'], [99.96, '0.04'], [100, '0'],
+    [1e-10, '<100'], [99.9999999999, '<0.01'], [1e-16, '<100'],
+  ]) {
+    f.usage(window(used));
+    const result = await f.event(prompt);
+    const text = used === 100 ? result.block : result.additionalContext[0];
+    assert.ok(text.includes(' · ' + left + '% remaining.'));
+  }
+});
+
 test('session overrides and opt-outs expire on a chat change and exclude subagents', async () => {
   const f = await fixture({ warning_remaining: 35, pause_remaining: 15 });
   f.usage(window(89.8));

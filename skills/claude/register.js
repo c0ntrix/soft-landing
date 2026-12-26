@@ -25,10 +25,20 @@ function valid(warning, pause) {
   return Number.isFinite(warning) && Number.isFinite(pause) && pause >= 0 && pause < warning && warning <= 100;
 }
 
+function remainingLabel(used) {
+  if (used >= 100) return '0';
+  const left = Number((100 - used).toFixed(2));
+  if (left === 100 && used > 0) return '<100';
+  if (left === 0) return '<0.01';
+  // Match the decision's addition below. Rounding 10.001 to 10 would
+  // make an admitted prompt look as though it should have been held.
+  const sum = left + used;
+  return (sum === 100 ? '' : sum < 100 ? '>' : '<') + left;
+}
+
 function describe({ kind, used, reset }) {
-  const remaining = Math.max(0, Math.round((100 - used) * 10) / 10);
   const date = new Date(reset).toISOString().slice(0, 16).replace('T', ' ');
-  return 'Last reported ' + labels[kind] + ' · ' + remaining + '% remaining. Resets ' + date + ' UTC.';
+  return 'Last reported ' + labels[kind] + ' · ' + remainingLabel(used) + '% remaining. Resets ' + date + ' UTC.';
 }
 
 async function read($) {

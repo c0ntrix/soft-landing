@@ -73,6 +73,36 @@ test('spend recovery alone cannot revoke an independent rate denial', async () =
   assert.match((await run({ before: [denied], reply })).systemMessage, /could not check/);
 });
 
+test('a different window in the same pool cannot clear a denial on an incomplete read', async () => {
+  const weekly = { rateLimits: { secondary: { usedPercent: 3, resetsAt: reset } } };
+  for (const block of [{ rateLimitReachedType: 'rate_limit_reached' }, { spendControlReached: true }]) {
+    const before = [{ rateLimits: { ...healthy.rateLimits, ...block } }];
+    // A notification can fill the gap in the merged view, but it is not the reply.
+    for (const during of [[], [healthy]]) {
+      const partial = { before, during, reply: weekly };
+      assert.equal((await run(partial)).decision, 'block');
+      assert.match((await run(partial, 'PostToolUse')).systemMessage, /pause/);
+    }
+    const complete = { rateLimits: { ...healthy.rateLimits, ...weekly.rateLimits } };
+    assert.deepEqual(await run({ before, reply: complete }), {});
+    const cleared = { rateLimits: { ...weekly.rateLimits, spendControlReached: false } };
+    assert.equal((await run({ before, reply: cleared })).decision, block.spendControlReached ? undefined : 'block');
+  }
+});
+
+test('denial recovery respects retired allowances and exact pool IDs', async () => {
+  const cap = { remainingPercent: 80, resetsAt: reset };
+  const pool = { ...healthy.rateLimits, individualLimit: cap, spendControlReached: true };
+  const before = [{ rateLimitsByLimitId: { codex: pool, 'codex/other': { secondary: healthy.rateLimits.primary } } }];
+  const partial = { rateLimitsByLimitId: { codex: healthy.rateLimits, 'codex/other': { individualLimit: cap } } };
+  assert.equal((await run({ before, reply: partial })).decision, 'block');
+  const unlimited = { rateLimits: { ...healthy.rateLimits, individualLimit: { limit: 'unlimited' } } };
+  // The missing, separate pool makes the result unknown without keeping the first pool blocked.
+  assert.match((await run({ before, reply: unlimited })).systemMessage, /could not check/);
+  const during = [{ rateLimits: { individualLimit: cap } }];
+  assert.equal((await run({ before, during, reply: unlimited })).decision, 'block');
+});
+
 test('a malformed overlap cannot erase a measured pause in either direction', async () => {
   for (const bad of invalid) {
     for (const scenario of [
