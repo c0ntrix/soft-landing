@@ -51,7 +51,12 @@ windows and missing known windows still block a turn.
 Agent checkpoint blocks arrive through ordinary text; validation and storage make
 no extra model call. Agent claims about checks are distinct from observed tool
 outcomes. The controller replaces state with a synchronized temporary file and
-flushes each journal entry. For new locks and ignore rules it links a complete
+flushes each journal entry. Command output keeps its last 16,000 characters.
+Large diffs and structured tool results use excerpts. The journal marks omitted
+content with `outputTruncated` and keeps up to 200 paths per file change.
+Check the source files and original tool before relying on an excerpt.
+
+For new locks and ignore rules it links a complete
 file when possible. On volumes without hard links, an exclusive copy can leave
 a partial file after a crash. A damaged lock or incomplete ignore file stops
 new work for manual inspection. Ambiguous actions require verification.

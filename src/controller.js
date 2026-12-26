@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { AppServer } from './rpc.js';
+import { journalItem } from './journal.js';
 import { LimitMonitor } from './limits.js';
 import { continuationPrompt, observeTool, recoverActions, withGuidance } from './recovery.js';
 import { assertSameHome, mismatchedSetting } from './profile.js';
@@ -353,8 +354,7 @@ export class Controller extends EventEmitter {
     if (turnId != null && turnId !== this.state.turnId) return;
     if (method === 'item/started' || method === 'item/completed') {
       const item = p.item;
-      const record = JSON.parse(JSON.stringify(item));
-      if (record.aggregatedOutput?.length > 16000) { record.aggregatedOutput = record.aggregatedOutput.slice(-16000); record.outputTruncated = true; }
+      const record = journalItem(item);
       // Record a start as unconfirmed before appending to the journal. Keep
       // its completion in the journal before clearing that durable marker.
       const tool = observeTool(this.state, record);
