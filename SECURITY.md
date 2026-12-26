@@ -14,6 +14,8 @@ edit its selected project in the configured sandbox and uses your existing allow
   `.gitignore` are left alone. Check `git ls-files -- .soft-landing`
   before publishing. Ignore rules cannot protect files already tracked,
   force-added files, or uploads made outside Git.
+  If the private ignore file is empty or damaged, inspect it and restore a
+  `*` line before starting a new task. Soft Landing leaves that repair to you.
 - No controller telemetry, hosted backend or automatic updater. Codex still
   communicates with OpenAI normally.
 - Installers copy a skill/runtime and add a launcher. No administrator rights or

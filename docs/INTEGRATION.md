@@ -50,16 +50,21 @@ windows and missing known windows still block a turn.
 
 Agent checkpoint blocks arrive through ordinary text; validation and storage make
 no extra model call. Agent claims about checks are distinct from observed tool
-outcomes. Atomic writes and synchronized journals handle ordinary process crashes,
-not every disk failure. Ambiguous side-effecting requests are not blindly retried.
+outcomes. The controller replaces state with a synchronized temporary file and
+flushes each journal entry. For new locks and ignore rules it links a complete
+file when possible. On volumes without hard links, an exclusive copy can leave
+a partial file after a crash. A damaged lock or incomplete ignore file stops
+new work for manual inspection. Ambiguous actions require verification.
 
 Interactive approvals/forms are rejected and recorded as needing attention.
 The selected sandbox stays enabled. No automatic reconnect/resume, usage reset or
 quota purchase.
 
-Platform-specific code is limited to discovery and installers. No Unix daemon is
-needed. A native macOS CI run can establish installer/runtime behavior without a
-Codex account; real model/authentication/sandbox behavior needs a signed-in Mac.
+The installers, executable search and child environment handle platform
+differences. On POSIX, the server runs in its own process group so the controller
+can handle Ctrl+C first. No daemon is needed. Native CI checks installation and
+the bundled runtime. A signed-in test separately exercises model access and the
+Codex sandbox.
 
 Other agent adapters need verified quota data, live warning delivery and durable
 resume semantics. Hooks alone do not establish these. No other agent is supported yet.

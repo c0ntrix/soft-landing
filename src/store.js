@@ -73,12 +73,18 @@ export function acquireLock(cwd) {
     catch (error) { if (error.code === 'ENOENT') return false; throw error; }
   };
   const release = () => { if (owned()) unlinkSync(file); };
-  // Keep new private records out of a routine git add. Never edit project
-  // ignore rules or overwrite a user's existing controller-specific rules.
-  try { atomicWrite(join(root, '.gitignore'), '*\n', true); }
-  catch (error) {
-    if (error.code !== 'EEXIST') { release(); throw error; }
-  }
+  // An interrupted exclusive copy may leave an empty or zero-filled file.
+  // The one-byte prefix '*' is already valid. Never overwrite existing rules.
+  try {
+    const rules = join(root, '.gitignore');
+    const seed = '*\n';
+    const info = lstatSync(rules, { throwIfNoEntry: false });
+    if (!info) atomicWrite(rules, seed, true);
+    else if (!info.isFile() || info.size === 0 ||
+             (info.size <= seed.length && readFileSync(rules, { flag: readFlags }).includes(0))) {
+      throw new Error('Check .soft-landing/.gitignore. It may be incomplete. Use a regular file with * on its own line to exclude new run records from routine Git adds.');
+    }
+  } catch (error) { release(); throw error; }
   return {
     update(childPid) {
       if (!owned()) throw new Error('Workspace lock ownership changed.');

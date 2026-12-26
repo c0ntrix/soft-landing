@@ -81,6 +81,38 @@ test('lock setup cleans up after errors and stays exclusive on volumes without h
   } finally { links.mock.restore(); syncBuiltinESMExports(); }
 });
 
+test('an interrupted ignore file copy blocks new runs until the private rules are repaired', t => {
+  const cwd = workspace(t);
+  const root = join(cwd, '.soft-landing');
+  const rules = join(root, '.gitignore');
+  const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { acquireLock } from ${JSON.stringify(new URL('../src/store.js', import.meta.url).href)};
+    fs.linkSync = () => { throw Object.assign(new Error('No hard links'), { code: 'ENOTSUP' }); };
+    const copy = fs.copyFileSync;
+    fs.copyFileSync = (source, target, flags) => {
+      if (!target.endsWith('.gitignore')) return copy(source, target, flags);
+      fs.openSync(target, 'wx');
+      process.exit(17); // Exit after exclusive creation, before copying the rule.
+    };
+    syncBuiltinESMExports();
+    acquireLock(process.cwd());
+  `], { cwd, encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  assert.equal(child.status, 17, child.stderr);
+  unlock(cwd);
+  assert.throws(() => acquireLock(cwd), /\.soft-landing\/\.gitignore/);
+  assert.equal(existsSync(join(root, 'controller.lock')), false);
+  assert.equal(readFileSync(rules, 'utf8'), '');
+  // A copy may have allocated the destination size before writing its bytes.
+  fs.truncateSync(rules, 2);
+  assert.throws(() => acquireLock(cwd), /\.soft-landing\/\.gitignore/);
+  assert.deepEqual(readFileSync(rules), Buffer.alloc(2));
+  writeFileSync(rules, '*');
+  acquireLock(cwd).release();
+  assert.equal(readFileSync(rules, 'utf8'), '*');
+});
+
 test('a process exit during lock update leaves a complete owner record for manual unlock', t => {
   const cwd = workspace(t);
   const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
