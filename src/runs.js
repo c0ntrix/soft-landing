@@ -21,6 +21,7 @@ const missing = 'Not recorded';
 
 export function checkpointWarning(state) {
   const warnings = [];
+  if (state.historyIncomplete) warnings.push('The interrupted turn has not been fully checked against Codex history. Verify its actions before continuing.');
   if (state.lastTurnCheckpointSaved === false) {
     const fallback = state.checkpoint && state.checkpoint.source !== 'controller-initial'
       ? 'Showing the previous checkpoint.'
@@ -100,7 +101,12 @@ function quotaBlockSummary({ limits, monitor, pendingWarnings = [] }) {
 }
 
 export function reviewDetails(state) {
-  const actions = state.tools && Object.entries(state.tools).filter(([, tool]) => tool?.status === 'outcome-unknown');
+  const pending = state.tools && Object.entries(state.tools).filter(([, tool]) => tool?.status === 'outcome-unknown');
+  const actions = pending?.slice(0, 8).map(([id, tool]) => {
+    const text = String(tool.command || tool.target || '');
+    const shortened = text.length > 240;
+    return { id, type: tool.type, text: shortened ? text.slice(0, 240) + '…' : text, shortened };
+  });
   const unknownDeliveries = (state.warnings || [])
     .filter(warning => warning.status === 'delivery-outcome-unknown')
     .map(warning => `Turn ${warning.turnId || 'unknown'}${warning.at ? ` at ${warning.at}` : ''}`);
@@ -109,6 +115,9 @@ export function reviewDetails(state) {
     checkpointStatus = `Last turn checkpoint status: ${missing}`;
   }
   const notes = [];
+  if (actions && (pending.length > actions.length || actions.some(a => a.shortened))) {
+    notes.push(`Preview of ${actions.length} of ${pending.length} unconfirmed actions. Check full details in .soft-landing/runs/${state.id}/state.json.`);
+  }
   if (['creating-thread', 'starting', 'running'].includes(state.status)) {
     notes.push('This run was in progress at its last save. Check the Codex thread and verify the controller and app-server have stopped before unlocking or resuming.');
   }
@@ -120,8 +129,8 @@ export function reviewDetails(state) {
 export function formatRunSummary(state) {
   const { checkpoint } = state;
   const { actions, unknownDeliveries, checkpointStatus, notes, policy } = reviewDetails(state);
-  const unknownActions = actions?.map(([id, tool]) =>
-    `${id} (${tool.type || 'tool'}, ${tool.status})${tool.command ? `: ${tool.command}` : ''}`);
+  const unknownActions = actions?.map(({ id, type, text }) =>
+    `${id} (${type || 'tool'}, outcome-unknown)${text ? `: ${text}` : ''}`);
   const initial = checkpoint?.source === 'controller-initial' ? ' (controller initial)' : '';
   const lines = [
     `Run: ${state.id || missing}`,

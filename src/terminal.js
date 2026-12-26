@@ -69,7 +69,10 @@ export function taskPreview(cwd, state) {
     row(status[0].toUpperCase() + status.slice(1), reason ? `${path} (${reason})` : path);
   }
   lines.push('');
-  for (const [id, tool] of actions || []) row('Unconfirmed', tool.command || `${tool.type || 'Action'} (${id})`);
+  for (const { id, type, text, shortened } of actions || []) {
+    const suffix = actions.length > 1 || shortened || !text ? ` (${id})` : '';
+    row('Unconfirmed', (text || type || 'Action') + suffix);
+  }
   for (const delivery of unknownDeliveries) row('Unconfirmed', 'Warning delivery for ' + delivery);
   row(checkpointStatus ? 'Saved step' : 'Next', checkpoint?.nextStep);
   return plain(lines.join('\n').trimEnd());

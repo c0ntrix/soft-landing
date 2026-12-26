@@ -1124,6 +1124,29 @@ test('changing from pause to finish warns once unless the same window was alread
   }
 });
 
+test('a budget hold cannot hide an interrupted turn missing from the next history response', async t => {
+  const { c, rpc, store } = create();
+  store.save({ ...c.state, status: 'running', threadId: 'thread', turnId: 'lost', lastTurnCheckpointSaved: true });
+  rpc.used = 99;
+  await assert.rejects(c.prepare({ resume: true }), /No safe start/);
+  assert.equal(store.state.historyIncomplete, true);
+  assert.equal(store.state.lastTurnId, 'lost');
+  await c.close();
+  const next = new FakeRpc();
+  const resumed = new Controller({ cwd: process.cwd(), config: c.config, rpc: next, store });
+  t.after(() => resumed.close());
+  const notices = [];
+  resumed.on('notice', text => notices.push(text));
+  await resumed.prepare({ resume: true });
+  assert.match(notices.join(' '), /full interrupted turn/);
+  const running = resumed.run();
+  await settle();
+  const input = next.calls.find(x => x.method === 'turn/start').params.input[0].text;
+  assert.equal(JSON.parse(input.split('\n')[1]).historyIncomplete, true);
+  complete(next);
+  await running;
+});
+
 test('legacy starts retain their pending status through a blocked resume before history recovery', async t => {
   const { c, rpc, store } = create();
   store.save({ ...c.state, status: 'starting', threadId: 'thread', turnId: null });

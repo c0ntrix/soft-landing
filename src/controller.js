@@ -158,6 +158,7 @@ export class Controller extends EventEmitter {
       this.state.warnings ||= [];
       this.state.tools ||= {};
       this.monitor = new LimitMonitor(this.config, this.state.monitor);
+      if (this.state.turnId || this.state.startPending) this.state.historyIncomplete = true;
       if (this.state.turnId) this.state.lastTurnId = this.state.turnId;
       this.state.turnId = null;
     } else {
@@ -212,6 +213,10 @@ export class Controller extends EventEmitter {
       const { thread } = session;
       this.previousTurns = new Set(thread.turns?.map(turn => turn.id));
       const recovered = recoverActions(this.state, thread.turns);
+      if (this.state.historyIncomplete) {
+        this.store.event('incomplete-history', { lastTurnId: this.state.lastTurnId });
+        this.emit('notice', 'Codex did not return the full interrupted turn. Verify any effects before repeating an action.');
+      }
       if (recovered) {
         this.persist();
         this.store.event('recovered-actions', recovered);
@@ -307,6 +312,7 @@ export class Controller extends EventEmitter {
     this.state.status = 'running';
     delete this.state.startPending;
     delete this.state.unconfirmedResumePrompt;
+    delete this.state.historyIncomplete;
     this.state.needsAttention = this.unsupportedRequest ?? null;
     const early = this.earlyEvents;
     // Drop provisional observations from other turns. Keep matching actions
