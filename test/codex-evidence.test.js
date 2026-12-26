@@ -90,6 +90,20 @@ test('a different window in the same pool cannot clear a denial on an incomplete
   }
 });
 
+test('a malformed window cannot disappear from the same check that reported a denial', async () => {
+  const damaged = { primary: { usedPercent: 101, resetsAt: reset } };
+  const weekly = { rateLimits: { secondary: { usedPercent: 3, resetsAt: reset } } };
+  for (const block of [{ rateLimitReachedType: 'rate_limit_reached' }, { spendControlReached: true }]) {
+    const before = [{ rateLimits: { ...block, ...damaged } }];
+    const bare = [{ rateLimits: block }];
+    assert.equal((await run({ before, reply: weekly })).decision, 'block');
+    assert.equal((await run({ before: bare, during: [{ rateLimits: damaged }], reply: weekly })).decision, 'block');
+    assert.deepEqual(await run({ before, reply: healthy }), {});
+    // Both slots are optional. A bare denial does not prove a primary exists.
+    assert.deepEqual(await run({ before: bare, reply: weekly }), {});
+  }
+});
+
 test('denial recovery respects retired allowances and exact pool IDs', async () => {
   const cap = { remainingPercent: 80, resetsAt: reset };
   const pool = { ...healthy.rateLimits, individualLimit: cap, spendControlReached: true };
@@ -99,8 +113,9 @@ test('denial recovery respects retired allowances and exact pool IDs', async () 
   const unlimited = { rateLimits: { ...healthy.rateLimits, individualLimit: { limit: 'unlimited' } } };
   // The missing, separate pool makes the result unknown without keeping the first pool blocked.
   assert.match((await run({ before, reply: unlimited })).systemMessage, /could not check/);
-  const during = [{ rateLimits: { individualLimit: cap } }];
-  assert.equal((await run({ before, during, reply: unlimited })).decision, 'block');
+  for (const during of [[{ rateLimits: { individualLimit: cap } }], [{ rateLimitsByLimitId: { codex: null } }]]) {
+    assert.equal((await run({ before, during, reply: unlimited })).decision, 'block');
+  }
 });
 
 test('a malformed overlap cannot erase a measured pause in either direction', async () => {

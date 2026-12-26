@@ -46,12 +46,14 @@ class ProfileMonitor extends LimitMonitor {
         const rateLimited = pool.rateLimitReachedType || prior === 'rate';
         this.denied.set(id, updates ? 'overlap' : rateLimited ? 'rate' : 'spend');
       } else if (full && prior && prior !== 'overlap') {
-        // The reply itself must cover this pool's known windows. A concurrent
-        // update can fill a gap in the merged view without confirming recovery.
-        // The monitor has already retired any confirmed unlimited allowance.
-        const names = Object.keys(pool.windows);
-        const clean = names.length && names.every(name => measured.has(`${id}/${name}`)) &&
-          Object.keys(this.expected).every(key => key.slice(0, key.lastIndexOf('/')) !== id || measured.has(key));
+        // The reply itself must cover every window reported in this check.
+        // Even a malformed window counts here, without making it a permanent
+        // expectation. A full uncapped reply can retire an earlier allowance.
+        const current = this.buckets.get(id);
+        const seen = { ...this.initial.get(id)?.windows, ...current.windows };
+        if (pool.uncapped && !current.invalid && !current.windows.individual) delete seen.individual;
+        const names = Object.keys(seen);
+        const clean = names.length && names.every(name => measured.has(`${id}/${name}`));
         if (clean || (prior === 'spend' && pool.spendControlReached === false)) this.denied.delete(id);
       }
     }
