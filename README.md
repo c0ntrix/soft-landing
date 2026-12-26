@@ -3,10 +3,10 @@
 <p align="center"><strong>Save your place before your coding agent hits a usage limit.</strong></p>
 <p align="center"><a href="#install">Install</a> · <a href="#when-should-it-pause">Set your limits</a> · <a href="docs/AGENT-SETUP.md">Agent setup</a> · <a href="INSTALLATION.md#1-download-your-zip">Downloads</a></p>
 
-**Soft Landing watches your quota in Codex and Claude Code.** When
-you’re running low, it asks your agent to save progress and pause.
-After the reset, you can pick up in the same chat with a short record
-of what’s done, what’s uncertain and what to check next.
+**Soft Landing watches your quota in Codex and Claude Code.** As you
+run low, it asks your agent to save progress and pause. After the reset,
+you can pick up in the same chat. Your agent can check what already
+ran before it repeats a command.
 
 ## Install
 
@@ -52,14 +52,18 @@ again when quota recovers.
 
 ## Pick up where you left off
 
-After the reset, return to the same chat and name the task.
+If Soft Landing asked your agent to pause mid-task, come back to
+the same chat after the reset and say
 
-> Use Soft Landing. Pick up the login fix. Check that the save matches this task and review what changed before continuing.
+> Continue.
 
-**Switching chats or agents?** Open the same project folder and include
-the `portable-` ID your agent returned. The newest save in a project can
-belong to another task. If the pause came before a save, check the
-original chat and files first.
+The [plugin](docs/AGENT-SETUP.md#after-a-pause) reminds your agent to
+verify the last action. Codex remembers across restarts. Claude Code
+needs the same running session.
+
+**Switching chats or agents?** Open the same project folder and give
+your agent the `portable-` ID from the original chat. If there was no
+save, check the original chat and files first.
 
 Your agent can spot a second edit to a file that Git still marks as
 modified. It checks the files listed in the save.

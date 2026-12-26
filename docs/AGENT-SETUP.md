@@ -60,9 +60,21 @@ record. Tell it about any constraints, files or uncertain actions you
 especially want to remember. Saves can be read by other local
 Soft Landing MCP clients connected to the same project. Keep secrets out.
 
-After a reset, reopen the same project folder. Use the same chat or a
-different agent with the skill installed. Ask for a review before doing
-any more work.
+## After a pause
+
+If work stopped mid-task, wait for quota to recover. In that chat, say
+`Continue.` The plugin attaches a short reminder to the first prompt it
+lets through after asking Codex to pause or stopping a Claude Code tool
+batch. It asks the agent to verify the last action if you’re continuing
+the interrupted task. A different request also uses up the reminder.
+
+Codex remembers the pause across restarts when plugin data is available.
+Claude Code keeps the reminder in the running session. Neither plugin
+can confirm that the model followed it. If a prompt was held before
+it ran, submit it again. Nothing is queued for automatic delivery.
+
+After a restart, a change of topic or a switch to another agent, you can
+always ask for a review in the same project folder.
 
 > Use Soft Landing. Review the save for the login fix. What changed and
 > what should I verify first?
@@ -241,9 +253,12 @@ clients. The standalone skill and native plugins need neither.
 
 ## Claude Code quota preview
 
-On macOS, choose **8** for an interactive Claude Code session. Use your
-usual Claude Code sign-in. Enter the project folder, press Enter to start
-a new session and choose your thresholds. This includes the checkpoint
+If you use the [Claude Code plugin](#claude-code-plugin), open Claude
+Code normally. Menu **8** would start a second quota monitor.
+
+For a separate Claude Code session on macOS, choose **8**. Use your
+usual Claude Code sign-in. Enter the project folder, press Enter to
+start a new session and choose your thresholds. This includes the MCP
 tools for this session. Skip the manual setup in **7**.
 
 From a checkout in a POSIX terminal, use Node.js 22+ and a recent
@@ -256,13 +271,13 @@ node src/cli.js claude --cwd "/path/to/project" --thresholds 30/15
 
 Look for **Soft Landing** in the status line after the first response.
 In this example, at **30% left** a hook asks Claude to save progress.
-Look for a checkpoint ID starting with `portable-`. At **15% left**,
+Look for a save ID starting with `portable-`. At **15% left**,
 Soft Landing asks Claude to stop after a batch of tools or blocks the
 next prompt.
 
-**Check the save in menu 4.** A checkpoint request can fail.
+**Check the save in menu 4.** A save request can fail.
 If usage drops straight to the pause threshold, Claude may never get that
-request. If the checkpoint is missing, reopen the original session after
+request. If the save is missing, reopen the original session after
 the reset and ask Claude to save before switching agents.
 
 After the reset, use **8** with the original session ID and project,
@@ -308,16 +323,16 @@ see either warning, stop and check your quota before continuing.
 
 Repeat for the second agent, pointing it at the **same project**.
 Check the full path after `--cwd`. Copying the settings to another checkout
-still connects to the original path. All portable checkpoints there are
+still connects to the original path. All portable saves there are
 visible to the client. It may send tool results to the model provider.
 
 The server checks the folder before each operation. If the folder moves,
-is replaced or can't be verified, that connection stops serving checkpoints.
+is replaced or can't be verified, that connection stops serving saves.
 Check the folder, generate new settings if needed and reconnect. Review
 the path again before restarting a client, which opens a new connection.
 
 Generate new settings after installing or moving the app. Moving a project
-also changes its identity. Saved checkpoints from the old path stay
+also changes its identity. Saves from the old path stay
 available for offline review in menu **4**. To use one in the new location,
 check the notes and files, then ask for a fresh save there. Remove the
 server entry and restart the agent to disconnect.
@@ -343,9 +358,10 @@ Tell me what changed and what needs checking. Don't edit anything yet.
 Check the result before continuing. If a request might already have gone
 through, look for its receipt first.
 
-The desktop menu's **4** also lets you review a portable checkpoint offline.
+Choose **4** in the desktop menu to review a save offline. You can copy
+the prompt with its ID into another agent in the same project.
 From a checkout, use `node src/cli.js status --list --cwd DIR` to see IDs,
-dates and statuses. Portable checkpoints have no Codex thread to resume.
+dates and statuses. Portable saves have no Codex thread to resume.
 
 ### Review the handoff in Codex
 
@@ -353,12 +369,12 @@ With the [Codex skill installed](../INSTALLATION.md#install-the-skill), open
 the same project in Codex. Replace `ID` with the portable ID.
 
 ```text
-Use $soft-landing to review checkpoint ID.
+Use Soft Landing. Review save ID.
 Which files changed? What should I verify before continuing?
 Leave all files unchanged.
 ```
 
-Giving the ID lets the skill go directly to that checkpoint. It uses
+Giving the ID lets the skill go directly to that save. It uses
 `review --run ID` to read the notes and compare files. Asking Codex to
 interpret the result uses your account. Choose **4** in Soft Landing for
 an offline review without a model.
@@ -388,7 +404,7 @@ Each server accepts up to ten tool calls per second.
 
 ## Share one managed Codex checkpoint
 
-By default the MCP server lists only portable checkpoints. An agent with
+By default the MCP server lists only portable saves. An agent with
 file access can still read `.soft-landing/` directly. To share a Codex
 checkpoint through MCP, choose **4** in the menu, select a task with an
 agent checkpoint and enter `s` to preview what the client will receive.
@@ -423,10 +439,10 @@ notes, fingerprints and warnings. File checks reflect the current files.
 Soft Landing checks the share when connecting and again when listing or
 reviewing it. A failed or interrupted turn adds a warning without exposing
 the error message. If the notes or warnings change, the Codex share expires.
-Portable checkpoints remain available on the open connection. A restart
+Portable saves remain available on the open connection. A restart
 with the expired reference fails. Use **4** then `s` for a fresh preview,
-or use **7** for portable checkpoints alone. If the project folder itself
-changes, the whole connection stops serving checkpoints.
+or use **7** for portable saves alone. If the project folder itself
+changes, the whole connection stops serving saves.
 To withdraw the share, remove the two strings and restart the client.
 The client may retain information it already received.
 

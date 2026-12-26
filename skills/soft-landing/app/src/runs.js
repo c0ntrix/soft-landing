@@ -58,7 +58,8 @@ export function formatRunFiles(cwd, state) {
   const files = compareCheckpointFiles(cwd, state.checkpoint);
   const checkpoint = state.checkpointFile ? ` (${JSON.stringify(state.checkpointFile)})` : '';
   const preview = files?.length ? files.join('\n') : files ? 'No files listed.' : 'File list not recorded.';
-  return `Checkpoint files${checkpoint}\n${preview}`;
+  const heading = state.kind === 'portable' ? 'Files compared with this save' : 'Checkpoint files';
+  return `${heading}${checkpoint}\n${preview}`;
 }
 
 function summaryList(label, items, empty = 'None recorded') {
@@ -149,7 +150,7 @@ export function reviewDetails(state) {
   }
   const notes = [];
   if (state.kind === 'portable') {
-    notes.push('Portable checkpoint. No thread or quota is attached.');
+    notes.push('Portable save. No Codex thread or quota is attached.');
   }
   if (actions && (pending.length > actions.length || actions.some(a => a.shortened))) {
     notes.push(`Preview of ${actions.length} of ${pending.length} unconfirmed actions. Check full details in .soft-landing/runs/${state.id}/state.json.`);
@@ -168,22 +169,25 @@ export function formatRunSummary(state) {
   const unknownActions = actions?.map(({ id, type, partial, text }) =>
     `${id} (${type || 'tool'}${partial ? '' : ', outcome-unknown'})${text ? `: ${text}` : ''}`);
   const initial = checkpoint?.source === 'controller-initial' ? ' (controller initial)' : '';
+  const portable = state.kind === 'portable';
+  const saved = portable ? 'Saved' : 'Checkpoint';
+  const suffix = portable ? '' : ' in checkpoint';
   const lines = [
-    `Run: ${state.id || missing}`,
+    `${portable ? 'Save ID' : 'Run'}: ${state.id || missing}`,
     `Status: ${state.status || missing}`,
     ...notes,
     `Goal: ${state.goal || checkpoint?.goal || missing}`,
-    state.goal && checkpoint?.goal && checkpoint.goal !== state.goal && `Checkpoint goal: ${checkpoint.goal}`,
+    state.goal && checkpoint?.goal && checkpoint.goal !== state.goal && `${saved} goal: ${checkpoint.goal}`,
     state.priorGuidance && `Earlier guidance: ${state.priorGuidance}`,
     state.unconfirmedResumePrompt && `Unconfirmed guidance: ${state.unconfirmedResumePrompt}`,
     state.pendingResumePrompt && `Pending guidance: ${state.pendingResumePrompt}`,
-    `Checkpoint: ${state.checkpointFile || checkpoint?.at || missing}${initial}`,
+    `${saved}: ${state.checkpointFile || checkpoint?.at || missing}${initial}`,
     checkpointStatus,
-    summaryList('Completed in checkpoint', checkpoint?.completed),
-    summaryList('Tests recorded in checkpoint', checkpoint?.tests, missing),
-    summaryList('Open in checkpoint', checkpoint?.open),
-    summaryList('Uncertain in checkpoint', checkpoint?.uncertain),
-    `Checkpoint next step: ${checkpoint?.nextStep || missing}`,
+    summaryList('Completed' + suffix, checkpoint?.completed),
+    summaryList(portable ? 'Tests' : 'Tests recorded in checkpoint', checkpoint?.tests, missing),
+    summaryList('Open' + suffix, checkpoint?.open),
+    summaryList('Uncertain' + suffix, checkpoint?.uncertain),
+    `${saved} next step: ${checkpoint?.nextStep || missing}`,
     summaryList('Unknown actions', unknownActions),
   ];
   if (unknownDeliveries.length) lines.push(summaryList('Unknown warning deliveries', unknownDeliveries));

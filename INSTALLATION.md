@@ -136,7 +136,7 @@ Enter `y` to resume with your note, or press Enter to discard it and go
 back. If a quota check takes too long, press **Ctrl+C** to cancel it.
 
 With the current skill installed, you can also ask in your existing chat
-`Use $soft-landing to review my saved tasks in this project.`
+`Use Soft Landing. Review my saved tasks in this project.`
 
 ## Update
 
@@ -155,7 +155,7 @@ Stop active tasks first. Keep your project folders and their
   empty folder and run **INSTALL**. Check the version in the menu and
   review an old task with **4** before discarding the backup.
 - **If you connected another agent**, check the app path. Use **7** for
-  portable checkpoints only. To keep sharing a Codex checkpoint, use **4**,
+  portable saves only. To keep sharing a Codex checkpoint, use **4**,
   choose the task and enter `s`. Review the preview again and select your
   agent. Replace the old server entry with the one shown and restart the client.
 

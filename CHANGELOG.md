@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0-beta.2
+
+- **Continue in the same chat.** After a mid-task pause, the next prompt
+  the plugin allows reminds your agent to verify the last action before
+  retrying it. Codex remembers across restarts. Claude Code keeps the
+  reminder for the running session.
+- **Check the right task.** The skill looks for a confirmed save ID for
+  the current task. If a save is missing, it checks the conversation,
+  tool results and project files before continuing.
+- **Switch agents.** Menu **4** gives you a review prompt with the save
+  ID. Menu **8** warns Claude Code plugin users about overlapping monitors.
+  Portable saves have clearer labels in the menu and CLI.
+- Codex explains how to retry a selective invitation that exceeds the
+  hook's 4 MiB event limit.
+
 ## 0.4.0-beta.1
 
 - **Keep the chat you’re in.** [Install the plugin](INSTALL.md) in Codex

@@ -76,7 +76,10 @@ test('save --json in a selected folder round-trips through status and MCP file c
   assert.ok(list.includes(id));
   assert.doesNotMatch(list, /private/i);
   const summary = run([...status, '--summary']);
-  assert.match(summary, /Portable checkpoint/);
+  assert.match(summary, /Portable save/);
+  assert.ok(summary.includes(`Save ID: ${id}`) && summary.includes(`Saved: ${at}`));
+  assert.ok(summary.includes(`Saved next step: ${notes.nextStep}`));
+  assert.doesNotMatch(summary, /checkpoint/i);
   assert.ok(summary.includes(notes.goal) && summary.includes(input.uncertain[0]));
   assert.match(run([...status, '--files']), /unchanged "private.md"/);
   writeFileSync(file, 'Revised');

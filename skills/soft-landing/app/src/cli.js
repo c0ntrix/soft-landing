@@ -30,7 +30,7 @@ Usage:
   From source, run node src/cli.js followed by a command.
   Select a project with --cwd DIRECTORY. Defaults to the current folder.
 
-Save and review offline
+Save and review progress offline
   save [--cwd DIRECTORY] [--json]
   review [--run ID | --latest] [--cwd DIRECTORY]
   status --list
@@ -40,8 +40,12 @@ Save and review offline
 
   Pass one UTF-8 JSON object to save on stdin. Include goal and nextStep.
   Optional lists are completed, open, tests, uncertain and files.
+  Soft Landing saves notes and file fingerprints without copying your files.
   Omit secrets. Project MCP clients can read portable saves.
-  Review returns notes and file checks as JSON. Pick an ID with status --list.
+
+  Find a save ID with status --list.
+  Use status --run ID --summary to read the notes, or replace --summary
+  with --files to compare the listed files. For both as JSON, use review.
 
 Codex quota and separate supervised tasks
   doctor [--json]
@@ -195,24 +199,24 @@ async function saveCheckpoint(values) {
 
 function reviewCheckpoint({ cwd, run, latest }) {
   const { call } = checkpointTools(cwd || process.cwd());
-  const choose = 'Use status --list to choose a portable ID, then review --run ID.';
+  const choose = 'Use status --list to find a portable save, then review --run ID.';
   if (!run) {
     const { checkpoints: [first, second], warning } = JSON.parse(call('list_checkpoints', {}));
     // A damaged record can be newer than every checkpoint we can still read.
-    if (warning) throw new Error('Some portable checkpoints are damaged or belong to another project. ' + choose);
-    if (!first) throw new Error('No portable checkpoints in this project. Check status --list for managed tasks.');
+    if (warning) throw new Error('Some portable saves are damaged or belong to another project. ' + choose);
+    if (!first) throw new Error('No portable saves in this project. Check status --list for supervised Codex tasks.');
     if (second && Date.parse(first.at) === Date.parse(second.at)) {
-      throw new Error('Several checkpoints share the newest timestamp. ' + choose);
+      throw new Error('Several saves share the newest timestamp. ' + choose);
     }
     if (second && !latest) {
-      throw new Error('Several portable checkpoints found. ' + choose + ' For the newest, use review --latest.');
+      throw new Error('This project has several portable saves. ' + choose + ' For the newest, use review --latest.');
     }
     run = first.id;
   }
   let review;
   try { review = call('review_checkpoint', { id: run }); }
   catch {
-    throw new Error('Cannot review that ID in this project. ' + choose + ' For managed tasks use status --run ID --summary.');
+    throw new Error('Cannot review that save in this project. ' + choose + ' For supervised Codex tasks, use status --run ID --summary.');
   }
   printReview(review);
 }
@@ -276,7 +280,7 @@ function showStatus(cwd, values) {
 }
 
 function savedSettings(cwd, state, configFile) {
-  if (state.kind === 'portable') throw new Error('This portable checkpoint has no Codex thread or quota. Review it offline with status --run ID --summary.');
+  if (state.kind === 'portable') throw new Error('This portable save has no Codex thread or quota. Review it offline with status --run ID --summary.');
   if (!sameWorkspace(state.cwd, cwd)) throw new Error('Saved task does not match this workspace.');
   const saved = state.config;
   if (!configFile && (!saved || typeof saved !== 'object' || Array.isArray(saved) || !Object.keys(saved).length)) {

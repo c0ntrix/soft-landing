@@ -84,15 +84,15 @@ test('review returns one escaped JSON record with the same notes and live file c
 
 test('review only selects a portable checkpoint automatically when the choice is clear', t => {
   const { cwd, run, save } = project(t);
-  assert.match(run(['review'], 1), /No portable checkpoints/);
+  assert.match(run(['review'], 1), /No portable saves/);
   assert.deepEqual(readdirSync(cwd), []);
   new RunStore(cwd, 'managed').save({ cwd, status: 'paused', goal: 'Private goal', threadId: 'private' });
-  assert.match(run(['review', '--latest'], 1), /No portable checkpoints/);
+  assert.match(run(['review', '--latest'], 1), /No portable saves/);
   assert.match(run(['review', '--run', 'managed'], 1), /status --run ID --summary/);
   const first = save('portable-first', 1);
   assert.equal(JSON.parse(run(['review'])).id, first.id);
   for (let day = 2; day <= 12; day++) save('portable-' + day, day);
-  assert.match(run(['review'], 1), /status --list.*review --run ID.*--latest/);
+  assert.match(run(['review'], 1), /several portable saves.*status --list.*review --run ID.*--latest/);
   assert.equal(JSON.parse(run(['review', '--latest'])).id, 'portable-12');
   assert.equal(JSON.parse(run(['review', '--run', first.id])).id, first.id);
   save('portable-tie', 12);

@@ -147,7 +147,7 @@ test('Enter leaves the offline example without opening the simulated receipt', a
   ]);
   assert.equal(stderr, '');
   assert.doesNotMatch(stdout, /Simulated receipt/);
-  assert.match(stdout, /Portable checkpoints only.*use 4 and press s/);
+  assert.match(stdout, /Portable saves only.*use 4 and press s/);
 });
 
 test('Desktop menu displays the checkpoint summary and file preview before asking to resume', async t => {
@@ -288,22 +288,35 @@ test('a task held before its first turn shows its own thresholds and access', as
 });
 
 test('portable reviews offer the agent only for valid notes in the original project', async t => {
+  const id = 'portable-1cbd091d-3714-45f6-b510-5d2fd2b19981';
   for (const condition of ['ready', 'moved', 'damaged']) {
     const { stdout, stderr } = await selectRun(t, cwd => {
-      const store = new RunStore(cwd, 'portable-123');
+      const store = new RunStore(cwd, id);
       const goal = 'Check the review.';
       store.save({ id: store.id, cwd: condition === 'moved' ? join(cwd, 'original') : cwd,
         status: 'saved', kind: 'portable', goal, checkpoint: { source: 'portable', files: [], goal,
           at: '2026-01-02T00:00:00.000Z', nextStep: condition === 'damaged' ? '' : 'Read the draft.' } });
-    }, false, '', (root, cwd, steps) => offlineMenu(root, cwd, [...steps, ['Press Enter to return to the menu', '']]));
+    }, false, '', (root, cwd, steps) => offlineMenu(root, cwd,
+      [...steps, ['Press Enter to return to the menu', '']], { columns: 40, rows: 16 }));
     assert.equal(stderr, '');
-    assert.match(stdout, /Checkpoint ID: portable-123/);
+    const review = stdout.split('Task number (0 = back): ')[1].split('Press Enter to return')[0];
     if (condition !== 'ready') {
-      assert.match(stdout, /Offline review only\./);
-      assert.doesNotMatch(stdout, /review this checkpoint|review_checkpoint/);
+      assert.ok(review.includes('Save ID: ' + id));
+      assert.match(review, /Offline review only\./);
+      assert.match(review, condition === 'moved' ? /original project folder/ : /notes cannot be shared/);
+      assert.doesNotMatch(review, /Copy to a chat|Use Soft Landing|review_checkpoint/);
     } else {
-      assert.match(stdout, /Ask the skill in this project\n  Soft Landing, review this checkpoint\.\n  Checkpoint ID: portable-123\nOr use review_checkpoint via MCP\./);
-      assert.doesNotMatch(stdout, /Offline review only\./);
+      const help = review.slice(review.indexOf('Copy to a chat')).trimEnd().split('\n');
+      assert.deepEqual(help, [
+        'Copy to a chat in the same project',
+        '  Use Soft Landing. Review this save.',
+        '  ' + id,
+        '  Check files and unconfirmed actions.',
+        '  Report what changed, then stop.',
+        'Or use review_checkpoint via MCP.',
+      ]);
+      for (const line of help) assert.ok(line.trim() === id || line.length < 40, line);
+      assert.doesNotMatch(review, /Offline review only\./);
     }
     assert.doesNotMatch(stdout, /Resume this task\?/);
     assert.doesNotMatch(stdout, /Press a to add/);
@@ -948,7 +961,7 @@ test('Desktop MCP setup prints project JSON without opening clients or writing s
       : { mcp: { servers: { soft_landing: { type: 'local', command: [process.execPath, ...args] } } } });
     assert.match(stdout, /No quota monitoring or automatic pause/);
     assert.ok(stdout.includes(choice === '1' ? 'claude mcp list' : 'soft_landing from mcp.servers'));
-    assert.match(stdout, /all portable checkpoints/);
+    assert.match(stdout, /all portable saves/);
     assert.ok(stdout.includes(join(cwd, choice === '1' ? '.mcp.json' : 'opencode.json')));
     assert.match(stdout, /model provider/);
     assert.match(stdout, /save_checkpoint[\s\S]+returned ID[\s\S]+review_checkpoint/);
@@ -1040,6 +1053,20 @@ test('Desktop reports a failed Claude exit and returns to the menu', { skip: pro
   assert.match(stderr, /Claude Code exited with code 42\./);
   assert.doesNotMatch(stdout, /If Claude saved/);
   assert.ok(!readdirSync(cwd).some(path => path.startsWith('soft-landing-claude-')));
+});
+
+test('menu 8 warns plugin users before setup and lets them return without a project', { skip: process.platform === 'win32' }, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft landing plugin '));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const { stdout, stderr } = await offlineMenu(root, root, [
+    ['Choose: ', '8'], ['Project folder', ''],
+  ], { columns: 40, rows: 16 });
+  assert.equal(stderr, '');
+  const notice = stdout.split('Choose: ')[1].split('Project folder')[0];
+  assert.match(notice, /Soft Landing plugin enabled,\nopen Claude Code normally\. Option 8\ncan add a second quota monitor\.\nPress Enter to go back\./);
+  for (const line of notice.split('\n')) assert.ok(line.length < 40, line);
+  assert.doesNotMatch(stdout, /Claude session ID|Warn\/pause|Open Claude Code\?/);
+  assert.deepEqual(readdirSync(root), ['guard.cjs']);
 });
 
 test('Claude preview shows the selected policy and requires explicit confirmation', { skip: process.platform === 'win32' }, async t => {

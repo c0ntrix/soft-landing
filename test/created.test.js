@@ -35,7 +35,7 @@ test('portable review and CLI flag a newly created file without disclosing its c
     env: { HOME: cwd, USERPROFILE: cwd, CODEX_BIN: join(cwd, 'unavailable'), SystemRoot: process.env.SystemRoot || '' },
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout.trim(), 'Checkpoint files\ncreated "' + file + '"');
+  assert.equal(result.stdout.trim(), 'Files compared with this save\ncreated "' + file + '"');
 });
 
 test('managed approvals distinguish successive versions of a new file, including after sharing', t => {

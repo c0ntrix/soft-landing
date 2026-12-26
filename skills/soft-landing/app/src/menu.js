@@ -39,8 +39,9 @@ function pastedPath(input) {
   return candidates[0] ?? dragged;
 }
 
-async function project() {
+async function project({ allowBack = false } = {}) {
   const raw = pastedPath(await ask('Project folder (paste its full path): ', { trim: false }));
+  if (!raw && allowBack) return;
   if (!raw) throw new Error('No project folder was provided.');
   const selected = bindProject(raw);
   if (unsafeInput.test(selected.cwd) || /[\r\n]/.test(selected.cwd)) throw new Error('Please select a folder with a plain-text path.');
@@ -208,16 +209,16 @@ async function savedTasks(folder) {
   const moved = run.cwd && !sameWorkspace(run.cwd, cwd);
   if (moved || run.kind === 'portable') {
     console.log('Project: ' + cwd);
-    if (moved) {
-      if (run.kind === 'portable') console.log('Checkpoint ID: ' + plain(run.id));
-      console.log('Offline review only. Open the original project folder to continue or share this task.');
-    } else if (!canReviewPortable(cwd, run)) {
-      console.log('Checkpoint ID: ' + plain(run.id));
-      console.log('Offline review only. The saved notes are unavailable for handoff.');
+    if (moved || !canReviewPortable(cwd, run)) {
+      if (run.kind === 'portable') console.log('Save ID: ' + plain(run.id));
+      console.log('Offline review only.');
+      console.log(moved ? 'Open the original project folder\nto continue or share this task.' : 'These notes cannot be shared.');
     } else {
-      console.log('Ask the skill in this project');
-      console.log('  Soft Landing, review this checkpoint.');
-      console.log('  Checkpoint ID: ' + plain(run.id));
+      console.log('Copy to a chat in the same project');
+      console.log('  Use Soft Landing. Review this save.');
+      console.log('  ' + plain(run.id));
+      console.log('  Check files and unconfirmed actions.');
+      console.log('  Report what changed, then stop.');
       console.log('Or use review_checkpoint via MCP.');
     }
     return ask('\nPress Enter to return to the menu: ');
@@ -229,7 +230,7 @@ async function savedTasks(folder) {
   let note = '';
   while (true) {
     console.log('\nProject: ' + cwd + '\nTask ID: ' + run.id);
-    if (share) console.log('Press s to preview sharing this checkpoint.');
+    if (share) console.log('Press s to preview sharing this save.');
     if (note) console.log('Draft note for Codex: ' + plain(note));
     console.log(note ? 'Press a to edit or clear the note.' : 'Press a to add a note for Codex.');
     const action = await confirm('Resume this task? (y/N, q = quota): ', share ? ['q', 'a', 's'] : ['q', 'a']);
@@ -265,7 +266,7 @@ async function savedTasks(folder) {
 }
 
 async function showMcpConfig({ folder, args, id } = {}) {
-  if (!id) console.log('Portable checkpoints only. To share a Codex checkpoint, use 4 and press s.');
+  if (!id) console.log('Portable saves only. To share a Codex save, use 4 and press s.');
   const choice = await ask('Agent (1 = Claude Code, 2 = OpenCode, Enter = back): ');
   if (!choice) return;
   if (!['1', '2'].includes(choice)) throw new Error('Choose 1 or 2.');
@@ -276,23 +277,28 @@ async function showMcpConfig({ folder, args, id } = {}) {
   console.log('Keep local paths out of Git. No files or settings were changed.\n');
   console.log(JSON.stringify(config, null, 2));
   console.log('\nKeep this copy of Soft Landing in place. If you move or install it, generate new settings.');
-  console.log('This connects the agent to all portable checkpoints in the selected project.');
+  console.log('The agent can read all portable saves in this project.');
   console.log('The agent may send notes and file checks to its model provider.');
   console.log(reconnect);
   if (id) {
-    console.log('This configuration also shares the Codex checkpoint you previewed. Later saves require a new preview.');
+    console.log('This also shares the Codex save you previewed. Later saves require a new preview.');
     console.log('Ask your agent to call review_checkpoint with ID ' + id + '.');
   } else {
     console.log('Ask your agent to call save_checkpoint with the goal, files, tests and next step.');
     console.log('Keep the returned ID. Use it with review_checkpoint in another session or review offline with 4.');
   }
-  console.log('Checkpoints only. No quota monitoring or automatic pause.');
+  console.log('Saves only. No quota monitoring or automatic pause.');
   await ask('\nPress Enter to return to the menu: ');
   return true;
 }
 
 async function openClaude() {
-  const folder = await project();
+  console.log('With the Soft Landing plugin enabled,');
+  console.log('open Claude Code normally. Option 8');
+  console.log('can add a second quota monitor.');
+  console.log('Press Enter to go back.');
+  const folder = await project({ allowBack: true });
+  if (!folder) return;
   const { cwd } = folder;
   let session;
   while (true) {
@@ -306,7 +312,7 @@ async function openClaude() {
   if (!settings) return;
   console.log(`\nProject: ${cwd}\n${quotaPreview(settings.config)}`);
   console.log(session ? 'Resume Claude session: ' + session : 'New Claude session');
-  console.log('Claude uses your account and can read portable checkpoints here.');
+  console.log('Claude uses your account and can read portable saves here.');
   console.log('Soft Landing replaces the status line for this session. No automatic pause without recent quota data.');
   console.log(hookLimitNotice);
   if (!await confirm('Open Claude Code? (y/N): ')) return;
