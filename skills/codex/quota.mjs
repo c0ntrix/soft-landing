@@ -1,32 +1,36 @@
 import { hash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { pluginThresholds } from '../soft-landing/app/src/config.js';
+import { pluginSettings } from '../soft-landing/app/src/config.js';
 import { percentage } from '../soft-landing/app/src/limits.js';
 import { assess, checkProfile } from '../soft-landing/app/src/plugin-quota.js';
-import { beginCheck } from './checks.mjs';
+import { beginCheck, chatEnabled } from './checks.mjs';
 
 export { checkProfile };
 
 const failure = { systemMessage: 'Soft Landing could not check the default Codex profile. No automatic pause for this event.' };
 const maxEvent = 4 * 1024 * 1024;
 
-// Hooks receive full prompts and tool results. Discard the body after picking
-// the two opaque IDs. Never put payloads or diagnostics in the output or cache.
-async function turnKey(event, input) {
+// Keep only hashed identities and an explicit invitation at the very start
+// of a user prompt. Never search tool output or store the hook payload.
+async function readEvent(event, input) {
   const chunks = [];
   let size = 0;
   for await (const chunk of input) {
     size += chunk.length;
     if (size <= maxEvent) chunks.push(chunk);
   }
-  if (size > maxEvent) return;
+  if (size > maxEvent) return {};
   const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
   if (data?.hook_event_name !== event) throw new Error('Unexpected event');
-  const ids = [data.session_id, data.turn_id];
-  if (ids.every(id => typeof id === 'string' && id.length > 0 && id.length < 256)) {
-    return hash('sha256', JSON.stringify(ids));
-  }
+  const valid = id => typeof id === 'string' && id.length > 0 && id.length < 256;
+  if (!valid(data.session_id)) return {};
+  return {
+    session: hash('sha256', data.session_id),
+    key: valid(data.turn_id) ? hash('sha256', JSON.stringify([data.session_id, data.turn_id])) : undefined,
+    invite: event === 'UserPromptSubmit' && data.agent_id == null && typeof data.prompt === 'string' &&
+      /^\s*Use Soft Landing\.(?:\s|$)/i.test(data.prompt),
+  };
 }
 
 function describe(window) {
@@ -48,7 +52,7 @@ function notice(event, level, window) {
       systemMessage: summary,
       decision: 'block',
       reason: 'Soft Landing held this prompt before it ran. ' + describe(window) +
-        ' Submit it again in this chat when quota recovers. No new checkpoint was made.',
+        ' Submit it again in this chat when quota recovers. No progress was saved by this prompt.',
     };
   }
   const action = critical ? 'Save now and end this turn.' : 'Save at the next safe point.';
@@ -72,20 +76,27 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
     return {};
   }
   if (!['UserPromptSubmit', 'PostToolUse'].includes(event)) return failure;
-  let key, policy;
-  try { key = await turnKey(event, input); }
+  let context, policy;
+  try { context = await readEvent(event, input); }
   catch { return failure; }
-  try { policy = pluginThresholds(env); }
-  catch { return { systemMessage: 'Soft Landing could not read its thresholds. Check SOFT_LANDING_THRESHOLDS or soft-landing.json. No pause applied.' }; }
+  try { policy = pluginSettings(env); }
+  catch { return { systemMessage: 'Soft Landing could not read its thresholds or activation mode. Check SOFT_LANDING_THRESHOLDS or soft-landing.json. No pause applied.' }; }
+  if (policy.onMentionOnly) {
+    try { if (!chatEnabled(env.PLUGIN_DATA, context.session, context.invite)) return {}; }
+    catch { return { systemMessage: 'Soft Landing could not verify activation for this chat. No automatic pause for this event.' }; }
+  }
   const tool = event === 'PostToolUse';
-  const cache = beginCheck(env.PLUGIN_DATA, key, tool, now);
+  const cache = beginCheck(env.PLUGIN_DATA, context.key, tool, now);
   try {
     if (cache.skip) return {};
     let result;
-    try { result = assess(await check(policy)); }
+    try { result = assess(await check(policy.config)); }
     catch { result = { level: 'unknown' }; }
     try { cache.remember?.(result.level); } catch { /* Keep the live decision. */ }
     if (tool && cache.notified?.(result.level)) return {};
+    if (context.invite && policy.onMentionOnly && result.level === 'ok') {
+      return { systemMessage: 'Soft Landing is checking quota in this chat.' };
+    }
     return notice(event, result.level, result.window);
   } finally { cache.release?.(); }
 }

@@ -1,5 +1,31 @@
 # Use Soft Landing in your coding agent
 
+## Choose which chats to protect
+
+The [Codex](#codex-plugin) and [Claude Code](#claude-code-plugin) plugins
+check all chats in their installation scope by default. Keep using your
+usual prompts. No extra launcher is needed.
+
+For **selected chats only**, ask your agent during [installation](../INSTALL.md)
+or change the setting yourself.
+
+| Client | Enable only when asked |
+| --- | --- |
+| Codex | Set `"onMentionOnly": true` in `~/.codex/soft-landing.json` or the file in your custom `CODEX_HOME`. |
+| Claude Code | Enable **Only when I ask** in the plugin’s settings in `/config`. |
+
+Start a prompt with the sentence `Use Soft Landing.` followed by your task.
+Include the period. For example, try
+
+> Use Soft Landing. Fix the login timeout and run the tests.
+
+Checks start with that prompt and continue in the chat. A mention inside
+a sentence, a file or a tool result won't activate them. Other chats
+make no Soft Landing usage requests. Codex remembers your choice when
+you resume the same thread. Claude Code remembers it for the running
+conversation. After a restart or `/clear`, mention Soft Landing again
+or run `/soft-landing-quota on`.
+
 ## Use your existing chat
 
 Install the [skill](../INSTALLATION.md#install-the-skill) for the agent
@@ -28,7 +54,7 @@ After a reset, reopen the same project folder. Use the same chat or a
 different agent with the skill installed. Ask for a review before doing
 any more work.
 
-> Soft Landing, review my last checkpoint. What changed and what should
+> Soft Landing, review my last save. What changed and what should
 > I verify first?
 
 If several tasks could match, give the ID. When ready, ask your agent
@@ -117,11 +143,13 @@ limit when supplied. It ignores readings without a plausible future
 reset. API-key sessions and new chats may have no readings. When
 `/soft-landing-quota` says unavailable, save manually.
 
-At 20% left, the plugin asks Claude to save at the next prompt or tool
-batch. At 10% it holds a new prompt or stops after the current tool
+At 20% left, the plugin asks Claude to save new progress at most once per
+turn. At 10% it holds a new prompt or stops after the current tool
 batch. A jump straight to 10% can skip the save entirely. Check the
 original chat before retrying anything. After the reset, submit your
-next prompt yourself. Use one quota integration at a time.
+next prompt yourself. Claude Code can put a held prompt back in the
+composer. Check the draft before typing a new command. Use one quota
+integration at a time.
 
 ## Optional integrations
 

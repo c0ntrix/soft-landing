@@ -43,10 +43,13 @@ async function check($, event, next, stateFor) {
   // Other mods can hide the original prompt for privacy and still allow it to run.
   if (result.block || result.preventContinuation || event.agent_id != null) return result;
   const state = stateFor(event.session_id);
-  if (!state.enabled || !valid(state.warning, state.pause)) return result;
+  const prompt = event.hook_event_name === 'UserPromptSubmit';
+  // Waiting for an invitation is distinct from an explicit opt-out.
+  if (state.mode === 'waiting' && prompt && typeof event.prompt === 'string' &&
+      /^\s*Use Soft Landing\.(?:\s|$)/i.test(event.prompt)) state.mode = 'on';
+  if (state.mode !== 'on' || !valid(state.warning, state.pause)) return result;
   // A read-only turn can be followed by edits in the same quota window.
   // Limit save requests to one per turn, even if a different limit takes over.
-  const prompt = event.hook_event_name === 'UserPromptSubmit';
   if (prompt) state.warned = false;
   const usage = await read($);
   if (!usage) return result;
@@ -76,17 +79,20 @@ async function configure($, event, state) {
   const args = event.args.trim();
   if (args && event.origin?.kind === 'plugin') return { text: 'Change thresholds from your chat.' };
   if (args === 'off') {
-    state.enabled = false;
+    state.mode = 'off';
     state.warned = false;
-  } else if (args === 'on') state.enabled = true;
+  } else if (args === 'on') state.mode = 'on';
   else if (args) {
     const pair = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(args);
     if (!pair || !valid(Number(pair[1]), Number(pair[2]))) return { text: help };
     state.warning = Number(pair[1]);
     state.pause = Number(pair[2]);
-    state.enabled = true;
+    state.mode = 'on';
   }
-  if (!state.enabled) return { text: 'Soft Landing is off for this session. Use /soft-landing-quota on to resume checks.' };
+  if (state.mode === 'waiting') {
+    return { text: 'Start a prompt with "Use Soft Landing." or run /soft-landing-quota on to enable quota checks in this chat.' };
+  }
+  if (state.mode === 'off') return { text: 'Soft Landing is off for this session. Use /soft-landing-quota on to resume checks.' };
   if (!valid(state.warning, state.pause)) return { text: 'Invalid thresholds. No automatic pause. ' + help };
   const usage = await read($);
   const policy = 'Warn at ' + state.warning + '% · Pause at ' + state.pause + '%. ';
@@ -99,7 +105,10 @@ export function register(on, options = {}) {
   let state;
   function stateFor(id) {
     if (!state || id !== state.sessionId) {
-      state = { sessionId: id, warning: options.warning_remaining ?? 20, pause: options.pause_remaining ?? 10, enabled: true };
+      state = {
+        sessionId: id, warning: options.warning_remaining ?? 20, pause: options.pause_remaining ?? 10,
+        mode: options.on_mention_only === true ? 'waiting' : 'on',
+      };
     }
     return state;
   }

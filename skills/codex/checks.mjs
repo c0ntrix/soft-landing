@@ -3,6 +3,21 @@ import { isAbsolute, join } from 'node:path';
 import { readSmallJson } from '../soft-landing/app/src/inputs.js';
 import { atomicJson } from '../soft-landing/app/src/store.js';
 
+// An explicit invitation lasts for this conversation, including a resume.
+// The empty marker needs no shared index or transcript access.
+export function chatEnabled(dir, session, invite) {
+  if (!session || !dir || !isAbsolute(dir)) throw new Error('Missing chat identity or plugin data');
+  if (invite) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const root = lstatSync(dir, { throwIfNoEntry: false });
+  if (!root) return false;
+  if (!root.isDirectory()) throw new Error('Invalid plugin data directory');
+  const marker = join(dir, 'active-' + session);
+  if (invite) mkdirSync(marker, { recursive: true, mode: 0o700 });
+  const entry = lstatSync(marker, { throwIfNoEntry: false });
+  if (entry && !entry.isDirectory()) throw new Error('Invalid chat marker');
+  return Boolean(entry);
+}
+
 // An empty directory gives concurrent hook processes an exclusive claim. The
 // host kills hooks at nine seconds. A crashed process must not silence a turn.
 function claim(path, retries = 0) {

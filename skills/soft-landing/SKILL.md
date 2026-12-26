@@ -1,6 +1,6 @@
 ---
 name: soft-landing
-description: Save a coding checkpoint in this conversation, pick up a saved task, check what changed since a handoff, or check Codex quota. Use when asked to save progress before a break, a usage limit or a switch of agents.
+description: Save progress in the current coding chat before a usage limit or break. Check what changed, pick up saved work, switch agents or check Codex quota. Use for Soft Landing requests.
 license: MIT
 ---
 
@@ -9,6 +9,13 @@ license: MIT
 Stay in the user's current conversation. Save or review in the selected
 project without starting another agent. If the project is ambiguous, ask
 which folder to use.
+
+When a task starts with "Use Soft Landing." work on the task here.
+The installed Codex or Claude Code plugin handles quota checks. The
+standalone skill cannot watch quota. Don't claim monitoring is active
+without confirmation, save an empty record or start another task.
+If asked to save as you go, do so at meaningful milestones. Skip an
+unchanged save. Respect the user's write permissions.
 
 Resolve `app/` beside this SKILL.md. Run commands from the **project**
 with `node "<skill>/app/src/cli.js"` (Node.js 22+). In a desktop ZIP or

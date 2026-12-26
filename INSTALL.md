@@ -28,6 +28,13 @@ Ask the user to reopen this same chat, open `/hooks` and review the
 Leave trust to the user. Until then, report quota checks as pending.
 Automatic checks require the default ChatGPT profile to report limits.
 
+**Only when I ask.** If the user wants to choose chats individually,
+set `"onMentionOnly": true` in the active profile’s `soft-landing.json`
+(`CODEX_HOME` or `~/.codex`). Preserve the rest of the file. If it is
+missing, create it with only `{"onMentionOnly":true}`. Leave the setting
+absent for all chats, or set it to `false` when switching back. Explain
+that a prompt starting with `Use Soft Landing.` starts checks for that chat.
+
 ## Claude Code
 
 Use a version with plugin mods, Git and Node.js 22+. For an all-chat
@@ -43,6 +50,11 @@ Use user scope for all chats. Leave existing status lines alone.
 Have the user run `/reload-plugins` if needed and `/soft-landing-quota`
 to confirm the plugin loaded. If no reading is available, say so.
 New chats may need a response before Claude Code reports limits.
+
+**Only when I ask.** For checks in selected conversations, enable the
+plugin’s **Only when I ask** setting in `/config`. Tell the user to start
+their first prompt with `Use Soft Landing.`. For all chats, leave the
+setting off. The command `/soft-landing-quota` shows the current mode.
 
 ## Standalone skill
 

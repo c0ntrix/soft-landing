@@ -4,4 +4,4 @@ interface:
   icon_small: "./assets/mark.svg"
   icon_large: "./assets/mark.png"
   brand_color: "#126B60"
-  default_prompt: "Use $soft-landing to save my place and what to check first when I return."
+  default_prompt: "Use $soft-landing in this chat. Save progress at safe stopping points and note what to verify next."

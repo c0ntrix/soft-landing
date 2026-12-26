@@ -8,10 +8,10 @@
   "interface": {
     "displayName": "Soft Landing",
     "shortDescription": "Watch quota and save progress in your current chat",
-    "longDescription": "Check usage before prompts and at tool boundaries. When quota is low, ask Codex to save a portable checkpoint in your project. At the pause threshold, hold new prompts until quota recovers. Requires Node.js 22+ and a local ChatGPT account. Review the hooks before use.",
+    "longDescription": "Check quota in all chats or only when asked. As you run low, ask Codex to save progress in your project. Hold new prompts at the pause threshold. Requires Node.js 22+ and a local ChatGPT account. Review the hooks before use.",
     "developerName": "c0ntrix",
     "category": "Productivity",
     "capabilities": [],
-    "defaultPrompt": "Save my place here and tell me what to check first when I come back."
+    "defaultPrompt": "Use Soft Landing. Save progress at safe stopping points and note what to verify next."
   }
 }

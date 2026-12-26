@@ -1,12 +1,18 @@
 {
   "name": "soft-landing",
   "version": "0.4.0-beta.1",
-  "description": "Save your place in the current chat. Ask for a checkpoint as reported quota runs low and hold new prompts at your pause threshold.",
+  "description": "Ask Claude to save your progress in this chat as quota runs low. Hold new prompts at your pause threshold.",
   "author": { "name": "c0ntrix" },
   "license": "MIT",
   "skills": ["./soft-landing/"],
   "hooks": "./claude/hooks.json",
   "userConfig": {
+    "on_mention_only": {
+      "type": "boolean",
+      "title": "Only when I ask",
+      "description": "Start a prompt with ‘Use Soft Landing.’ to turn on quota checks for that chat. Leave this off to check every chat.",
+      "default": false
+    },
     "warning_remaining": {
       "type": "number",
       "title": "Warn at % remaining",

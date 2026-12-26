@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import { checkProfile, quotaHook } from '../skills/codex/quota.mjs';
 
 const reset = 4102444800;
@@ -21,7 +22,7 @@ async function run({ before = [], during = [], reply = {} }, event = 'UserPrompt
   };
   rpc.close = () => { rpc.closed = true; };
   const input = Readable.from([Buffer.from(JSON.stringify({ hook_event_name: event }))]);
-  const env = { SOFT_LANDING_THRESHOLDS: '20/10' };
+  const env = { CODEX_HOME: fileURLToPath(new URL('./empty-profile', import.meta.url)) };
   const output = await quotaHook(event, { input, env, check: config => checkProfile(config, rpc) });
   assert.equal(rpc.listenerCount('notification'), 0);
   assert.equal(rpc.closed, true);

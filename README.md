@@ -18,7 +18,13 @@ https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
 ```
 
 [Read the instructions](INSTALL.md) or [install manually](#manual-installation).
-Once the plugin is active, give your agent a task as usual.
+Once the plugin is active, work as usual. It checks every chat in the
+profile where you installed it.
+
+Prefer to choose per chat? Ask for the [only when I ask](docs/AGENT-SETUP.md#choose-which-chats-to-protect)
+setting during setup. Then start your first prompt like this.
+
+> Use Soft Landing. Fix the login timeout and run the tests.
 
 ## When should it pause?
 

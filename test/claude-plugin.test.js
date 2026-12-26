@@ -58,6 +58,10 @@ test('the two marketplaces install one skill with separate native hooks', () => 
   const claude = json('skills/.claude-plugin/plugin.json');
   const codex = json('skills/.codex-plugin/plugin.json');
   assert.equal(claude.version, version);
+  const optIn = claude.userConfig.on_mention_only;
+  assert.equal(optIn.type, 'boolean');
+  assert.equal(optIn.title, 'Only when I ask');
+  assert.equal(optIn.default, false);
   assert.equal(codex.version, version);
   assert.deepEqual(claude.skills, [codex.skills]);
   assert.equal(json('.claude-plugin/marketplace.json').plugins[0].source, './skills');
@@ -187,4 +191,71 @@ test('suppressing the original prompt preserves privacy without bypassing quota 
   assert.equal(held.suppressOriginalPrompt, true);
   assert.deepEqual(held.additionalContext, ['earlier hook']);
   assert.match(held.block, /10% remaining/);
+});
+
+test('optional checks start on the opening sentence, cover this prompt and stay in this chat', async () => {
+  const f = await fixture({ on_mention_only: true, warning_remaining: 30, pause_remaining: 15 });
+  f.usage(window(75));
+  assert.match(await f.command(), /Use Soft Landing\..*soft-landing-quota on/);
+  assert.deepEqual(await f.event(prompt), {});
+  assert.equal(f.reads(), 0);
+  const start = { prompt: 'Use Soft Landing. Fix the login timeout.' };
+  const result = await f.event(prompt, { suppressOriginalPrompt: true }, start);
+  assert.equal(result.suppressOriginalPrompt, true);
+  assert.match(result.additionalContext[0], /25% remaining/);
+  assert.doesNotMatch(JSON.stringify(result), /login timeout/);
+  assert.deepEqual(await f.event(batch), {});
+  f.usage(window(85));
+  assert.equal((await f.event(batch)).preventContinuation, true);
+  assert.ok((await f.event(prompt)).block);
+
+  f.switchTo('fresh');
+  assert.deepEqual(await f.event(batch), {});
+  assert.deepEqual(await f.event(prompt), {});
+  assert.ok((await f.event(prompt, {}, { prompt: '  use soft LANDING.' })).block);
+});
+
+test('a first prompt can enable checks before Claude has reported any usage', async () => {
+  const f = await fixture({ on_mention_only: true });
+  const result = await f.event(prompt, {}, { prompt: 'Use Soft Landing. Fix the login timeout.' });
+  assert.deepEqual(result, {});
+  assert.equal(f.reads(), 1);
+  f.usage(window(82));
+  assert.match((await f.event(batch)).additionalContext[0], /18% remaining/);
+});
+
+test('quotes, other sentences, blocked prompts, subagents and tool output cannot enable checks', async () => {
+  const f = await fixture({ on_mention_only: true });
+  const start = { prompt: 'Use Soft Landing. Fix the login timeout.' };
+  f.usage(window(99));
+  for (const value of ['Please use Soft Landing.', 'Use Soft Landing', 'Use Soft Landing.Now',
+    '"Use Soft Landing."', 'Use Soft Landing!', 'Example:\nUse Soft Landing.', [start.prompt], null]) {
+    assert.deepEqual(await f.event(prompt, {}, { prompt: value }), {});
+  }
+  for (const decision of [{ block: 'Earlier decision' }, { preventContinuation: true }]) {
+    assert.strictEqual(await f.event(prompt, decision, start), decision);
+  }
+  assert.deepEqual(await f.event(prompt, {}, { ...start, agent_id: 'child' }), {});
+  assert.deepEqual(await f.event(batch, {}, { ...start, tool_calls: [{ tool_response: start.prompt }] }), {});
+  await f.command('on', 'plugin');
+  assert.deepEqual(await f.event(prompt), {});
+  assert.equal(f.reads(), 0);
+});
+
+test('explicit off overrides the opening sentence until the user turns checks on or sets thresholds', async () => {
+  const f = await fixture({ on_mention_only: true });
+  f.usage(window(90));
+  assert.match(await f.command('on'), /20%.*10%/);
+  assert.ok((await f.event(prompt)).block);
+  await f.command('off');
+  const start = { prompt: 'Use Soft Landing. Fix the login timeout.' };
+  assert.deepEqual(await f.event(prompt, {}, start), {});
+  assert.match(await f.command(), /off/);
+  assert.match(await f.command('30/15'), /30%.*15%/);
+  assert.ok((await f.event(prompt)).block);
+  await f.command('off');
+  f.switchTo('fresh');
+  assert.deepEqual(await f.event(prompt), {});
+  assert.ok((await f.event(prompt, {}, start)).block);
+  assert.match(await f.command(), /20%.*10%/);
 });

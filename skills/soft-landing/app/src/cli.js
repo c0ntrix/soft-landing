@@ -4,7 +4,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { defaults, loadConfig, pluginThresholds, thresholdConfig, validateConfig } from './config.js';
+import { defaults, loadConfig, pluginSettings, thresholdConfig, validateConfig } from './config.js';
 import { Controller, SignInRequired } from './controller.js';
 import { launchClaude } from './claude.js';
 import { serveMcp } from './mcp.js';
@@ -263,8 +263,9 @@ function savedSettings(cwd, state, configFile) {
   return configFile ? loadConfig(configFile) : validateConfig(saved);
 }
 
-async function checkPluginLimits(config) {
+async function checkPluginLimits({ config, onMentionOnly }) {
   console.log(`Codex plugin thresholds | warn at ${config.warningRemaining}% | pause at ${config.handoffRemaining}%`);
+  if (onMentionOnly) console.log('Only on request. Start a prompt with "Use Soft Landing." to enable checks in that chat.');
   const result = await checkProfile(config, new AppServer());
   displayLimits(result, { plugin: true });
   // This is a policy preview. Hook trust and chat activation belong to Codex.
@@ -405,7 +406,7 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
   if (saved) config = savedSettings(cwd, saved, values.config);
   // Use the settings shown at confirmation even if the file has since changed.
   else if (reviewedConfig) config = validateConfig(reviewedConfig);
-  else if (values.plugin) return checkPluginLimits(pluginThresholds(codexEnv()));
+  else if (values.plugin) return checkPluginLimits(pluginSettings(codexEnv()));
   else if (values.thresholds) config = thresholdConfig(values.thresholds);
   else config = loadConfig(values.config);
   if (command === 'limits') return checkLimits(config, saved, menu);

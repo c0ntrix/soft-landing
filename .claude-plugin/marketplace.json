@@ -5,7 +5,7 @@
     {
       "name": "soft-landing",
       "source": "./skills",
-      "description": "Save a checkpoint in the current chat and pause on reported Claude Code limits."
+      "description": "Watch reported quota in Claude Code and ask Claude to save progress before pausing."
     }
   ]
 }

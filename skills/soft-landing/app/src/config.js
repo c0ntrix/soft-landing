@@ -52,17 +52,19 @@ function checkKeys(value, allowed, label) {
 
 // Never load quota policy from the project being edited. The opt-in hooks
 // and an explicit "limits --plugin" check use the same local settings.
-export function pluginThresholds(env) {
+export function pluginSettings(env) {
   try {
-    if (env.SOFT_LANDING_THRESHOLDS !== undefined) return thresholdConfig(env.SOFT_LANDING_THRESHOLDS);
     const home = env.CODEX_HOME || join(homedir(), '.codex');
     if (!isAbsolute(home)) throw new Error('Expected an absolute Codex home');
     const file = readSmallJson(join(home, 'soft-landing.json'));
-    if (file === undefined) return defaults;
-    checkKeys(file, ['warningRemaining', 'handoffRemaining', 'weekdayThresholds'], 'plugin');
-    return validateConfig(file);
+    if (file !== undefined) checkKeys(file, ['warningRemaining', 'handoffRemaining', 'weekdayThresholds', 'onMentionOnly'], 'plugin');
+    const { onMentionOnly = false, ...thresholds } = file ?? {};
+    if (typeof onMentionOnly !== 'boolean') throw new Error('Expected true or false');
+    const config = env.SOFT_LANDING_THRESHOLDS === undefined
+      ? validateConfig(thresholds) : thresholdConfig(env.SOFT_LANDING_THRESHOLDS);
+    return { config, onMentionOnly };
   } catch {
-    throw new Error('Could not read the plugin thresholds. Check SOFT_LANDING_THRESHOLDS or soft-landing.json.');
+    throw new Error('Could not read the plugin thresholds or activation mode. Check SOFT_LANDING_THRESHOLDS or soft-landing.json.');
   }
 }
 

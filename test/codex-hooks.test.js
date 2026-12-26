@@ -53,6 +53,54 @@ test('the plugin checks each prompt, blocks before dispatch and reopens after a 
   assert.equal(reads(), 3);
 });
 
+test('only an explicit invitation can start checks in one chat, including the inviting prompt', async t => {
+  const { run, reads, env, home } = fixture(t);
+  writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
+  env.SOFT_LANDING_THRESHOLDS = '30/15';
+  const ask = (text, remaining = 14, extra = {}) => run(prompt, remaining, '', '', JSON.stringify({
+    ...JSON.parse(payload(prompt, 'one', 'private session')), prompt: text, ...extra,
+  }));
+  for (const text of ['Explain Use Soft Landing.', 'Use Soft Landing as the title.', 'Use Soft Landing.js', '"Use Soft Landing."']) {
+    assert.deepEqual(await ask(text), {});
+  }
+  assert.deepEqual(await ask('Use Soft Landing.', 12, { agent_id: 'child' }), {});
+  assert.deepEqual(await run(tool, 2, '', '', JSON.stringify({
+    ...JSON.parse(payload(tool, 'one', 'private session')), prompt: 'Use Soft Landing.', tool_output: 'Use Soft Landing.',
+  })), {});
+  assert.equal(reads(), 0);
+  assert.deepEqual(readdirSync(home), ['soft-landing.json']);
+  const invited = await ask('Use Soft Landing. Fix the login timeout.');
+  assert.equal(invited.decision, 'block');
+  assert.match(invited.reason, /14%/);
+  assert.deepEqual(await run(prompt, 8, 'two', 'elsewhere'), {});
+  assert.match((await run(prompt, 24, 'two', 'private session')).systemMessage, /24%/);
+  assert.match((await run(tool, 8, 'two', 'private session')).systemMessage, /pause/);
+  assert.match((await ask('  use soft landing.\nNext task', 88)).systemMessage, /checking quota/);
+  assert.equal(reads(), 4);
+  const markers = readdirSync(env.PLUGIN_DATA).filter(name => name.startsWith('active-'));
+  assert.equal(markers.length, 1);
+  assert.match(markers[0], /^active-[\da-f]{64}$/);
+  assert.deepEqual(readdirSync(join(env.PLUGIN_DATA, markers[0])), []);
+  assert.doesNotMatch(readFileSync(join(env.PLUGIN_DATA, 'recent-checks.json'), 'utf8'), /private|session|timeout|login/);
+  env.SOFT_LANDING_CODEX = 'off';
+  assert.deepEqual(await ask('Use Soft Landing.'), {});
+  assert.equal(reads(), 4);
+});
+
+test('unknown activation never starts checks for an unrelated chat', async t => {
+  const { run, reads, env, home } = fixture(t);
+  const file = join(home, 'soft-landing.json');
+  writeFileSync(file, '{"onMentionOnly":"true"}');
+  assert.match((await run(prompt, 1)).systemMessage, /activation/);
+  writeFileSync(file, '{"onMentionOnly":true}');
+  assert.match((await run(prompt, 1, '', '')).systemMessage, /activation/);
+  assert.match((await run(tool, 2, '', '', 'x'.repeat(4 * 1024 * 1024 + 1))).systemMessage, /activation/);
+  writeFileSync(env.PLUGIN_DATA, 'private');
+  assert.match((await run(prompt, 2)).systemMessage, /activation/);
+  assert.equal(readFileSync(env.PLUGIN_DATA, 'utf8'), 'private');
+  assert.equal(reads(), 0);
+});
+
 test('one tool boundary after a warning can escalate without a repeat warning loop', async t => {
   const { run, reads, advance, env } = fixture(t);
   await run(prompt, 19);
