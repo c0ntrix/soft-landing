@@ -4,9 +4,11 @@ const windowNames = ['primary', 'secondary', 'individual'];
 
 // A full read normally starts clean. Its only prior observations are events
 // received during that request. Never refresh their age with an older reply.
-function mergeWindow(previous, incoming, now, full) {
+function mergeWindow(previous, incoming, now, full, reported) {
   if (full && previous?.invalid) return previous;
-  const comparable = Number.isFinite(previous?.resetsAt) && Number.isFinite(incoming.resetsAt);
+  // Metadata inherited from before the request cannot date a sparse event
+  // or override an explicit duration in the reply.
+  const comparable = (!full || reported?.resetsAt) && Number.isFinite(previous?.resetsAt) && Number.isFinite(incoming.resetsAt);
   if (comparable && incoming.resetsAt < previous.resetsAt) return previous;
   const used = incoming.usedPercent;
   const reset = incoming.resetsAt;
@@ -21,11 +23,10 @@ function mergeWindow(previous, incoming, now, full) {
 
   // Out-of-order observations cannot replenish a window without a confirmed reset.
   const usedPercent = Math.max(previous.usedPercent, used);
-  const [latest, other] = full ? [previous, incoming] : [incoming, previous];
+  const metadata = key => full && reported?.[key] ? previous[key] ?? incoming[key] : incoming[key] ?? previous[key];
   return {
-    ...latest, usedPercent, remaining: 100 - usedPercent, at: full ? previous.at : now,
-    resetsAt: latest.resetsAt ?? other.resetsAt,
-    windowDurationMins: latest.windowDurationMins ?? other.windowDurationMins,
+    ...(full ? previous : incoming), usedPercent, remaining: 100 - usedPercent, at: full ? previous.at : now,
+    resetsAt: metadata('resetsAt'), windowDurationMins: metadata('windowDurationMins'),
   };
 }
 
@@ -37,6 +38,7 @@ export class LimitMonitor {
     this.sent = saved.sent || {};
     this.expected = saved.expected || {};
     this.ordinaryUsageBlocked = saved.ordinaryUsageBlocked === true;
+    this.deniedReads = new WeakSet();
     this.health = null;
     this.weekday = config.weekdayThresholds && weekdayFormatter(config.weekdayThresholds.timeZone);
   }
@@ -45,10 +47,13 @@ export class LimitMonitor {
     return null;
   }
   ingest(payload, now, full = false, updates) {
-    // Only a full read can confirm recovery after an explicit account denial.
-    // Older servers may never supply this field.
-    if (full && typeof payload?.ordinaryUsageAllowed === 'boolean') {
-      this.ordinaryUsageBlocked = !payload.ordinaryUsageAllowed;
+    // A reply already in flight can predate an explicit denial. Only a
+    // subsequent full read can confirm recovery. Older servers omit this field.
+    if (payload?.ordinaryUsageAllowed === false) {
+      this.ordinaryUsageBlocked = true;
+      if (!full && updates) this.deniedReads.add(updates);
+    } else if (full && payload?.ordinaryUsageAllowed === true && !this.deniedReads.has(updates)) {
+      this.ordinaryUsageBlocked = false;
     }
     const map = payload?.rateLimitsByLimitId;
     const incoming = map && Object.keys(map).length ? map : payload?.rateLimits ? { [payload.rateLimits.limitId || 'codex']: payload.rateLimits } : {};
@@ -56,19 +61,35 @@ export class LimitMonitor {
     // read with those observations, retaining their original freshness times.
     if (full) this.buckets = new Map(updates);
     for (const [id, value] of Object.entries(incoming)) {
-      if (!value || typeof value !== 'object') continue;
       const bucket = this.buckets.get(id) || { windows: {} };
-      const changed = !full && updates ? updates.get(id) || { windows: {} } : null;
+      const changed = !full && updates ? updates.get(id) || { windows: {}, reported: {} } : null;
+      this.buckets.set(id, bucket);
+      if (changed) updates.set(id, changed);
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        // Keep the observed pool and any prior windows until a clean read.
+        bucket.invalid = true;
+        if (changed) changed.invalid = true;
+        continue;
+      }
       for (const key of windowNames) {
-        const individual = value.individualLimit;
-        const w = key === 'individual' ? (individual ? { usedPercent: typeof individual.remainingPercent === 'number' ? 100 - individual.remainingPercent : NaN, resetsAt: individual.resetsAt, windowDurationMins: null } : null) : value[key];
-        if (!w) continue;
+        const raw = key === 'individual' ? value.individualLimit : value[key];
+        if (raw == null) continue;
+        const w = key === 'individual' ? {
+          usedPercent: typeof raw.remainingPercent === 'number' ? 100 - raw.remainingPercent : NaN,
+          resetsAt: raw.resetsAt, windowDurationMins: null,
+        } : raw;
         const previous = bucket.windows[key];
-        const reading = mergeWindow(previous, w, now, full);
+        const reading = mergeWindow(previous, w, now, full, bucket.reported?.[key]);
         if (reading === previous) continue;
         this.expected[`${id}/${key}`] = true;
         bucket.windows[key] = reading;
-        if (changed) changed.windows[key] = reading;
+        if (changed) {
+          changed.windows[key] = reading;
+          if (reading.invalid) continue;
+          const reported = changed.reported[key] ??= {};
+          reported.resetsAt ||= w.resetsAt != null;
+          reported.windowDurationMins ||= w.windowDurationMins != null;
+        }
       }
       for (const key of ['spendControlReached', 'rateLimitReachedType']) {
         if (!full && value[key] == null) continue;
@@ -76,8 +97,6 @@ export class LimitMonitor {
         bucket[key] = value[key] ?? null;
         if (changed) changed[key] = bucket[key];
       }
-      if (changed) updates.set(id, changed);
-      this.buckets.set(id, bucket);
     }
     return this.evaluate(now);
   }
@@ -93,7 +112,7 @@ export class LimitMonitor {
     if (!ids.length) issues.push('No limit buckets available');
     for (const id of ids) {
       const bucket = this.buckets.get(id);
-      if (!bucket || !Object.keys(bucket.windows).length) { issues.push(`${id}: limit data unavailable`); continue; }
+      if (!bucket || bucket.invalid || !Object.keys(bucket.windows).length) { issues.push(`${id}: limit data unavailable`); continue; }
       if (bucket.spendControlReached || bucket.rateLimitReachedType) blocked = true;
       for (const name of windowNames) {
         const key = `${id}/${name}`;
@@ -108,11 +127,13 @@ export class LimitMonitor {
         const profiled = Boolean(this.weekday) && w.windowDurationMins === 300;
         const { warningRemaining, handoffRemaining } = profiled ? fiveHourThresholds : this.config;
         const pauseAt = this.config.mode === 'pause' ? warningRemaining : handoffRemaining;
-        const severity = w.remaining <= pauseAt ? 'handoff' : w.remaining <= warningRemaining ? 'warning' : null;
+        // Compare the sum to avoid missing an inclusive decimal boundary
+        // when subtraction rounds up (100 - 89.8 is slightly above 10.2).
+        const severity = w.usedPercent + pauseAt >= 100 ? 'handoff' : w.usedPercent + warningRemaining >= 100 ? 'warning' : null;
         windows.push({ key, ...w, severity, profiled });
         const old = this.sent[key];
         const newPeriod = old && Number.isFinite(w.resetsAt) && Number.isFinite(old.reset) && w.resetsAt > old.reset;
-        if (newPeriod || w.remaining > warningRemaining + 2 || (this.config.mode === 'pause' && !severity)) delete this.sent[key];
+        if (newPeriod || w.usedPercent + warningRemaining + 2 < 100 || (this.config.mode === 'pause' && !severity)) delete this.sent[key];
         else if (profiled && old?.severity === 'handoff' && old.handoffRemaining !== undefined &&
                  old.handoffRemaining !== handoffRemaining && severity !== 'handoff') {
           // A threshold change can rearm escalation within the same quota window.

@@ -16,6 +16,18 @@ test('inclusive warning/handoff, duplicates deduplicated, escalation delivered',
   assert.equal(m.ingest(payload(90), now).actions[0].severity, 'handoff');
   assert.equal(m.ingest(payload(95), now).actions.length, 0);
 });
+test('fractional thresholds remain inclusive for reported use and individual allowances', () => {
+  for (const [mode, warningRemaining, handoffRemaining] of [['finish', 20, 10.2], ['pause', 10.2, 5]]) {
+    const config = { mode, warningRemaining, handoffRemaining };
+    for (const [usedPercent, remainingPercent, canStart] of [[89.79, 10.21, true], [89.8, 10.2, false], [89.81, 10.19, false]]) {
+      for (const rateLimits of [{ primary: window(usedPercent) }, { individualLimit: { remainingPercent, resetsAt: reset } }]) {
+        assert.equal(make(config).ingest({ rateLimits }, now, true).canStart, canStart);
+      }
+    }
+  }
+  const warning = make({ warningRemaining: 10.2, handoffRemaining: 5 }).ingest(payload(89.8), now, true);
+  assert.equal(warning.actions[0].severity, 'warning');
+});
 test('multiple windows and buckets: restrictive relevant window wins; legacy is ignored', () => {
   const m = make({ limitIds: ['codex', 'special'] });
   const r = m.ingest({ ...payload(100), rateLimitsByLimitId: { codex: { primary: window(5), secondary: window(91, reset, 10080) }, special: { primary: window(82) } } }, now, true);
@@ -43,6 +55,27 @@ test('unknown, malformed and missing known windows fail closed', () => {
   assert.equal(m.ingest(payload(NaN), now, true).canStart, false);
   m.ingest(payload(0, 0), now, true);
   assert.equal(m.ingest({ rateLimits: { limitId: 'codex', primary: window(0), secondary: null } }, now, true).canStart, false);
+});
+test('a healthy pool cannot mask malformed pools or falsy window data', () => {
+  const codex = payload().rateLimits;
+  for (const other of [null, 0, 'unavailable', [], { primary: window(0), secondary: false },
+    { primary: '', secondary: window(0) }, { primary: window(0), individualLimit: 0 }]) {
+    const data = { rateLimitsByLimitId: { codex, other } };
+    const result = make().ingest(data, now, true);
+    assert.equal(result.health, 'unknown');
+    assert.equal(result.canStart, false);
+    assert.equal(make({ limitIds: ['codex'] }).ingest(data, now, true).canStart, true);
+  }
+  const sparse = { rateLimits: { primary: window(0), secondary: null, individualLimit: null } };
+  assert.equal(make().ingest(sparse, now, true).canStart, true);
+});
+test('a malformed pool update blocks an overlapping read until a clean full read', () => {
+  const m = make(), updates = new Map();
+  m.ingest(payload(), now, true);
+  const bad = { rateLimitsByLimitId: { codex: null } };
+  assert.equal(m.ingest(bad, now + 1, false, updates).canStart, false);
+  assert.equal(m.ingest(payload(), now + 2, true, updates).canStart, false);
+  assert.equal(m.ingest(payload(), now + 3, true).canStart, true);
 });
 test('duplicate missing data warnings suppressed until recovery and another outage', () => {
   const m = make(); assert.equal(m.evaluate(now).actions.length, 1); assert.equal(m.evaluate(now + 1).actions.length, 0);
@@ -152,6 +185,19 @@ test('overlapping readings keep the highest use in the same period and the event
   }
 });
 
+test('a sparse update cannot use a preflight reset to discard a critical overlapping reading', () => {
+  for (const [preflightReset, eventUse, readUse] of [[reset + 3000, 20, 99], [reset - 3000, 99, 20]]) {
+    const m = make(), updates = new Map();
+    m.ingest(payload(20, 0, preflightReset), now, true);
+    m.ingest({ rateLimits: { primary: { usedPercent: eventUse } } }, now + 1, false, updates);
+    const result = m.ingest(payload(readUse), now + 2, true, updates);
+    assert.equal(result.canStart, false);
+    assert.equal(result.windows[0].remaining, 1);
+    assert.equal(result.windows[0].resetsAt, reset);
+    assert.equal(result.windows[0].at, now + 1);
+  }
+});
+
 test('an overlapping full read cannot roll back a reset or erase an account block', () => {
   const m = make(), updates = new Map();
   m.ingest({ rateLimits: { primary: window(10, reset + 1000) } }, now, false, updates);
@@ -169,6 +215,7 @@ const stricter = { warningRemaining: 35, handoffRemaining: 25 };
 
 test('an update with usage alone cannot hide five-hour thresholds in the full reply', () => {
   const m = make(berlin({ mon: stricter })), updates = new Map();
+  m.ingest({ rateLimits: { primary: window(10, null, 10080) } }, monday - 1, true);
   m.ingest({ rateLimits: { primary: { usedPercent: 76 } } }, monday, false, updates);
   const resetsAt = monday / 1000 + 3600;
   const result = m.ingest(payload(75, 0, resetsAt), monday + 1, true, updates);
@@ -286,4 +333,18 @@ test('ordinary usage denial survives sparse events, a reset and restart without 
   assert.equal(restored.ingest(payload(0, 0, reset + 200), now + 2, true).canStart, false);
   assert.equal(restored.ingest({ ...payload(100), ordinaryUsageAllowed: true }, now + 3, true).canStart, false);
   assert.equal(restored.ingest(payload(), now + 4, true).canStart, true);
+});
+
+test('an explicit account denial during a read needs a subsequent full confirmation', () => {
+  const m = make(), updates = new Map();
+  const allowed = { ...payload(), ordinaryUsageAllowed: true };
+  m.ingest(allowed, now, true);
+  const denial = m.ingest({ ordinaryUsageAllowed: false }, now + 1, false, updates);
+  assert.equal(denial.health, 'blocked');
+  assert.equal(denial.actions[0].severity, 'handoff');
+  assert.equal(m.ingest(allowed, now + 2, false, updates).canStart, false);
+  assert.equal(m.ingest(allowed, now + 3, true, updates).canStart, false);
+  const restored = new LimitMonitor(validateConfig(), m.saved());
+  assert.equal(restored.ingest(payload(), now + 4, true).canStart, false);
+  assert.equal(m.ingest(allowed, now + 5, true, new Map()).canStart, true);
 });
