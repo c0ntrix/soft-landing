@@ -278,6 +278,39 @@ test('new managed warnings invalidate a share without exposing local diagnostics
   assert.doesNotMatch(result, /Private diagnostic/);
 });
 
+test('failed and interrupted turns expire a live share without disclosing diagnostics', t => {
+  const { cwd, call } = project(t);
+  const { id } = call('save_checkpoint', notes);
+  const portable = call('review_checkpoint', { id });
+  assert.equal(portable.managed, undefined);
+  const store = new RunStore(cwd, 'managed');
+  const state = { cwd, status: 'paused', lastTurnCheckpointSaved: true };
+  store.checkpoint({ ...notes, source: 'agent' }, state, { includeGit: false });
+  const paused = sharePreview(cwd, store.id);
+  assert.equal(paused.review.managed.warning, undefined);
+
+  for (const status of ['failed', 'interrupted']) {
+    store.save({ ...state, status: 'turn-completed' });
+    const before = sharePreview(cwd, store.id);
+    assert.deepEqual(before, paused);
+    const server = checkpointTools(cwd, before.args[1]);
+    const request = { id: store.id };
+    assert.equal(server.call('review_checkpoint', request), JSON.stringify(before.review));
+
+    store.save({ ...state, status, error: 'Private service error', lastTurnId: 'private-turn' });
+    assert.throws(() => server.call('review_checkpoint', request), /preview.*reconnect/i);
+    assert.throws(() => checkpointTools(cwd, before.args[1]), /checkpoint changed/);
+    assert.deepEqual(JSON.parse(server.call('review_checkpoint', { id })), portable);
+    const { args, review } = sharePreview(cwd, store.id);
+    assert.match(review.managed.warning, new RegExp(status));
+    const result = checkpointTools(cwd, args[1]).call('review_checkpoint', request);
+    assert.equal(result, JSON.stringify(review));
+    assert.doesNotMatch(result, /private/i);
+    store.save({ ...state, status });
+    assert.deepEqual(sharePreview(cwd, store.id), { args, review });
+  }
+});
+
 test('a started turn or unsent instructions invalidate sharing without disclosing their contents', t => {
   const { cwd } = project(t);
   const store = new RunStore(cwd, 'managed');

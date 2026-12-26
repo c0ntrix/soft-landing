@@ -120,6 +120,10 @@ function sharedCheckpoint(cwd, id) {
   const warnings = [checkpointWarning(state)];
   // Diagnostics can include private details. Share only the need for review.
   if (mayBeActive(state)) warnings.push('Codex may still be active. Confirm it has stopped and check for newer work.');
+  if (state.status === 'failed' || state.status === 'interrupted') {
+    const outcome = state.status === 'failed' ? 'failed' : 'was interrupted';
+    warnings.push(`The last Codex turn ${outcome}. Check for partial work offline before continuing.`);
+  }
   if (state.pendingResumePrompt || state.unconfirmedResumePrompt) {
     warnings.push('Review the pending or unconfirmed instructions in Soft Landing before continuing.');
   }
