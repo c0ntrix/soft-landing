@@ -18,9 +18,27 @@ test('discovery finds a desktop executable without Node or Codex on PATH', () =>
     assert.equal(findCodex({ LOCALAPPDATA: root, PATH: '' }, 'win32'), binary);
     assert.throws(() => findCodex({ CODEX_BIN: join(root, 'missing.exe') }, 'win32'), /CODEX_BIN/);
     const mac = join(root, 'Applications', 'Codex.app', 'Contents', 'Resources', 'codex');
-    mkdirSync(join(mac, '..'), { recursive: true }); writeFileSync(mac, 'fixture');
+    mkdirSync(join(mac, '..'), { recursive: true }); writeFileSync(mac, 'fixture', { mode: 0o755 });
     assert.equal(findCodex({ HOME: root, PATH: '' }, 'darwin'), mac);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a Mac launcher with a minimal PATH finds the standalone CLI and skips unusable candidates', { skip: process.platform === 'win32' }, t => {
+  const home = mkdtempSync(join(tmpdir(), 'landing discovery '));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const bin = join(home, '.local', 'bin');
+  const standalone = join(bin, 'codex');
+  mkdirSync(bin, { recursive: true });
+  symlinkSync(process.execPath, standalone);
+  const directory = join(home, 'codex');
+  mkdirSync(directory);
+  const disabled = join(directory, 'codex');
+  writeFileSync(disabled, 'not executable', { mode: 0o644 });
+  const env = { HOME: home, PATH: `${home}:${directory}:/usr/bin:/bin` };
+  assert.equal(findCodex(env, 'darwin'), standalone);
+  assert.throws(() => findCodex({ ...env, CODEX_BIN: directory }, 'darwin'), /CODEX_BIN/);
+  assert.throws(() => findCodex({ ...env, CODEX_BIN: disabled }, 'darwin'), /CODEX_BIN/);
+  assert.equal(findCodex({ ...env, CODEX_BIN: process.execPath }, 'darwin'), process.execPath);
 });
 
 test('setup separates installation readiness from quota and never starts a turn', async () => {

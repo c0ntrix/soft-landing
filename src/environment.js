@@ -1,10 +1,20 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync, statSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
+
+function isExecutable(path, platform) {
+  if (!path || !isAbsolute(path)) return false;
+  try {
+    if (platform !== 'win32') accessSync(path, constants.X_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
 
 // Shared by the CLI, installer check and menu. Never execute a shell shim.
 export function findCodex(env = process.env, platform = process.platform) {
   if (env.CODEX_BIN) {
-    if (!isAbsolute(env.CODEX_BIN) || !existsSync(env.CODEX_BIN) || (platform === 'win32' && !env.CODEX_BIN.toLowerCase().endsWith('.exe'))) {
+    if (!isExecutable(env.CODEX_BIN, platform) || (platform === 'win32' && !env.CODEX_BIN.toLowerCase().endsWith('.exe'))) {
       throw new Error('CODEX_BIN must point to an existing Codex executable (Windows: codex.exe).');
     }
     return env.CODEX_BIN;
@@ -12,14 +22,16 @@ export function findCodex(env = process.env, platform = process.platform) {
   const name = platform === 'win32' ? 'codex.exe' : 'codex';
   for (const folder of (env.PATH || env.Path || '').split(platform === 'win32' ? ';' : ':')) {
     const candidate = join(folder, name);
-    if (folder && existsSync(candidate)) return candidate;
+    if (isExecutable(candidate, platform)) return candidate;
   }
   if (platform === 'darwin') {
     for (const candidate of [
-      '/Applications/Codex.app/Contents/Resources/codex',
+      // Finder-launched installers and shortcuts may not inherit the shell's PATH.
+      env.HOME && join(env.HOME, '.local/bin/codex'),
       env.HOME && join(env.HOME, 'Applications/Codex.app/Contents/Resources/codex'),
+      '/Applications/Codex.app/Contents/Resources/codex',
       '/opt/homebrew/bin/codex', '/usr/local/bin/codex',
-    ].filter(Boolean)) if (existsSync(candidate)) return candidate;
+    ]) if (isExecutable(candidate, platform)) return candidate;
     throw new Error('Codex was not found. Install Codex and sign in with ChatGPT. For a custom installation, set CODEX_BIN to the Codex executable.');
   }
   if (platform !== 'win32') return name;
