@@ -20,14 +20,14 @@ class ProfileMonitor extends LimitMonitor {
   denied = new Map();
 
   ingest(data, now, full, updates) {
-    if (!full && updates && !this.initial) {
+    if (updates && !this.initial) {
       // The reply can correct initialization. Never stamp an earlier peak
       // or reset time onto a notification received during the actual read.
       this.initial = this.buckets;
       this.buckets = new Map();
     }
     let result = super.ingest(data, now, full, updates);
-    if (!full && updates && this.weekday && this.inheritDurations(updates)) result = this.evaluate(now);
+    if (updates && this.weekday && this.inheritDurations(this.buckets)) result = this.evaluate(now);
     if (full && result.health !== 'unknown' && !this.denied.size && !this.critical.size) return result;
 
     // Validate each message on its own. An invalid overlap can hide a valid
@@ -49,7 +49,10 @@ class ProfileMonitor extends LimitMonitor {
         if (clean || (prior === 'spend' && pool.spendControlReached === false)) this.denied.delete(id);
       }
     }
-    for (const w of [...windows, ...result.windows]) {
+    // When the merge succeeded, use the policy for its resolved duration.
+    // A sparse sample alone could incorrectly apply the default threshold.
+    const resolved = new Set(result.windows.map(w => w.key));
+    for (const w of [...windows.filter(w => !resolved.has(w.key)), ...result.windows]) {
       const prior = this.critical.get(w.key);
       if (prior?.resetsAt != null && w.resetsAt != null && w.resetsAt !== prior.resetsAt) {
         if (w.resetsAt < prior.resetsAt) continue;
@@ -60,7 +63,7 @@ class ProfileMonitor extends LimitMonitor {
     return full ? this.withEvidence(result, now, measured) : result;
   }
 
-  // A sparse event can omit the duration that selects the weekday policy.
+  // A sparse event or reply can omit the duration that selects the weekday policy.
   // Fill that field only for a compatible period. An explicit reply wins.
   inheritDurations(updates) {
     let changed = false;

@@ -128,3 +128,26 @@ test('unlimited individual credit retires an initial pause only after a full rea
   assert.equal((await run({ during: [cap], reply: unlimited })).decision, 'block');
   assert.deepEqual(await run({ before: [cap], reply: unlimited }), {});
 });
+
+test('a compatible 5h duration applies to a sparse reply and cannot invent a pause on a sparse overlap', async () => {
+  const policy = (warningRemaining, handoffRemaining) => ({ weekdayThresholds: { timeZone: 'UTC',
+    days: Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(k => [k, { warningRemaining, handoffRemaining }])) } });
+  const hour = usedPercent => ({ rateLimits: { primary: { usedPercent, windowDurationMins: 300, resetsAt: reset } } });
+  const strict = { settings: policy(35, 25), before: [hour(77)] };
+  assert.match((await run({ ...strict, reply: usage(77) })).reason, /5h · 23% remaining/);
+  assert.match((await run({ ...strict, reply: usage(68) })).systemMessage, /5h · 32% remaining/);
+  assert.deepEqual(await run({ ...strict, reply: usage(77, reset + 1) }), {});
+  assert.deepEqual(await run({ ...strict, reply: usage(15) }), {});
+  const relaxed = { settings: policy(10, 5), before: [hour(1)] };
+  for (const during of [[], [usage(92)]]) {
+    const warning = await run({ ...relaxed, during, reply: usage(92) });
+    assert.equal(warning.decision, undefined);
+    assert.match(warning.systemMessage, /5h · 8% remaining/);
+  }
+  for (const before of [[hour(1)], []]) {
+    const during = before.length ? [usage(92)] : [hour(1), usage(92)];
+    const warning = await run({ ...relaxed, before, during });
+    assert.equal(warning.decision, undefined);
+    assert.match(warning.systemMessage, /5h · 8% remaining/);
+  }
+});
