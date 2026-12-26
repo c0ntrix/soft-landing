@@ -24,7 +24,8 @@ https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
   see whether Claude reports usage.
 
 For all chats, work as usual. With [Only when I ask](docs/AGENT-SETUP.md#choose-which-chats-to-protect),
-start your first prompt with `Use Soft Landing.`
+start a chat with `Use Soft Landing.` You can also add it to your next
+prompt in a chat that’s already open.
 
 > Use Soft Landing. Fix the login timeout and run the tests.
 
@@ -52,7 +53,7 @@ again when quota recovers.
 
 After the reset, open the same project and ask
 
-> Soft Landing, check what changed and pick up where we left off.
+> Use Soft Landing. Review my last save, check what changed and pick up where we left off.
 
 Your agent can spot a second edit to a file that Git still marks as
 modified. It checks the files listed in the save before continuing.
@@ -63,9 +64,9 @@ missing     outline.md
 unchanged   check.txt
 ```
 
-Taking a break early? Say `Soft Landing, save my place.` Look for an
-ID starting with `portable-`. You can give that ID to another supported
-agent in the same project folder.
+Taking a break early? Say `Soft Landing, save my place.` A successful
+save has an ID starting with `portable-`. Give your agent that ID if
+you’re switching tasks or continuing in another agent.
 
 ## Manual installation
 
@@ -82,7 +83,9 @@ codex plugin add soft-landing@soft-landing
 ```
 
 Reopen the same chat and review both commands in `/hooks`. Quota checks
-start when you trust them. [Codex setup](docs/AGENT-SETUP.md#codex-plugin)
+start when you trust them. To see the current reading and thresholds,
+ask `Soft Landing, check my quota with limits --plugin.`
+[Codex setup](docs/AGENT-SETUP.md#codex-plugin)
 
 ### Claude Code
 

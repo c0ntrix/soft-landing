@@ -47,14 +47,14 @@ skill’s `app/src/cli.js` in the intended project.
 
 A successful save returns a `portable-` ID. The agent chooses what to
 record. Tell it about any constraints, files or uncertain actions you
-especially want to remember. Checkpoints can be read by other local
+especially want to remember. Saves can be read by other local
 Soft Landing MCP clients connected to the same project. Keep secrets out.
 
 After a reset, reopen the same project folder. Use the same chat or a
 different agent with the skill installed. Ask for a review before doing
 any more work.
 
-> Soft Landing, review my last save. What changed and what should
+> Use Soft Landing. Review my last save. What changed and what should
 > I verify first?
 
 If several tasks could match, give the ID. When ready, ask your agent
@@ -79,7 +79,7 @@ installation needed to resume the same chat to see both hooks.
 
 - **Before a prompt**, Soft Landing checks the default profile’s quota.
   At or below the pause threshold, the prompt is held before dispatch.
-  No checkpoint is created by a blocked prompt. Submit it again in the
+  A held prompt can't save work. Submit it again in the
   same chat once quota has recovered.
 - **During a turn**, a successful tool call can trigger another check
   after a minute. The first tool after a prompt warning can check sooner.
@@ -99,8 +99,11 @@ Percentages mean quota **left**. Choose 0 to 100, with the warning higher
 than the pause. The profile also accepts
 [`weekdayThresholds`](CLI.md#configuration). A launcher environment
 variable such as `SOFT_LANDING_THRESHOLDS=30/15` takes precedence.
-Ask the skill for `limits --plugin` to check this policy. Plain `limits`
-uses 20/10.
+Healthy checks are quiet. To test whether the default profile reports
+quota, ask `Soft Landing, check my quota with limits --plugin.` Look
+for the thresholds and a remaining percentage. This previews the policy.
+Check trust separately in `/hooks`. If usage is unavailable, save
+manually. Plain `limits` uses 20/10.
 
 Each check starts a short-lived local Codex app-server. It reads account
 usage without starting a model turn. This adds latency. The default profile

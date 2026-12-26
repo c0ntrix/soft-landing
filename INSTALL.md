@@ -37,8 +37,10 @@ that a prompt starting with `Use Soft Landing.` starts checks for that chat.
 
 ## Claude Code
 
-Use a version with plugin mods, Git and Node.js 22+. For an all-chat
-install, run the following in the user's normal Claude Code environment.
+Use a version with plugin mods, Git and Node.js 22+. Both modes use
+the same plugin. Check `claude plugin marketplace list --json` and
+`claude plugin list --json` first. If the plugin is missing, run the
+following in the user's normal Claude Code environment.
 
 ```sh
 claude plugin install soft-landing --marketplace c0ntrix/soft-landing
@@ -46,15 +48,16 @@ claude plugin install soft-landing --marketplace c0ntrix/soft-landing
 
 If the client needs interactive confirmation, give the user the in-chat
 command `/plugin install soft-landing --marketplace c0ntrix/soft-landing`.
-Use user scope for all chats. Leave existing status lines alone.
-Have the user run `/reload-plugins` if needed and `/soft-landing-quota`
-to confirm the plugin loaded. If no reading is available, say so.
-New chats may need a response before Claude Code reports limits.
+Use user scope to make the plugin available across projects. Leave
+existing status lines alone. Have the user run `/reload-plugins` if needed.
 
-**Only when I ask.** For checks in selected conversations, enable the
-plugin’s **Only when I ask** setting in `/config`. Tell the user to start
-their first prompt with `Use Soft Landing.`. For all chats, leave the
-setting off. The command `/soft-landing-quota` shows the current mode.
+**Only when I ask.** For selected conversations, have the user enable
+the plugin’s **Only when I ask** setting in `/config` and start a prompt
+with `Use Soft Landing.` For all chats, keep the setting off.
+
+Ask the user to confirm the mode with `/soft-landing-quota`. If no reading
+is available, say so. A new chat may need a response before Claude Code
+reports limits.
 
 ## Standalone skill
 
