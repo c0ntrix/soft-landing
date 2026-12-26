@@ -1,71 +1,119 @@
 // Opt-in, real ChatGPT subscription usage: two small turns, artificial threshold only.
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { lstatSync, mkdtempSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { Controller } from '../src/controller.js';
-import { RunStore, acquireLock } from '../src/store.js';
+import { RunStore, acquireLock, atomicJson } from '../src/store.js';
 import { validateConfig } from '../src/config.js';
 
-mkdirSync('artifacts', { recursive: true });
+mkdirSync('artifacts', { recursive: true, mode: 0o700 });
+assert.ok(lstatSync('artifacts').isDirectory(), 'Expected a local artifacts directory');
 const cwd = realpathSync(mkdtempSync(resolve('artifacts/e2e-')));
 const config = validateConfig({ effort: 'low' });
-const firstCommand = process.platform === 'win32'
-  ? 'Set-Content -Path phase1.txt -Value 437; Start-Sleep -Seconds 4'
-  : 'printf "437\\n" > phase1.txt && sleep 4';
+const [writeFirst, addSeven] = process.platform === 'win32' ? [
+  'Set-Content phase1.txt -Encoding ascii -Value 437; Start-Sleep -Seconds 4; Get-Content phase1.txt',
+  '$n = [int](Get-Content phase1.txt); if ($n -ne 437) { throw "bad input" }; Set-Content phase2.txt -Encoding ascii -Value ($n + 7); if ([int](Get-Content phase2.txt) -ne 444) { throw "bad result" }; Get-Content phase2.txt',
+] : [
+  'printf "437\\n" > phase1.txt && sleep 4 && cat phase1.txt',
+  'n=$(cat phase1.txt) && test "$n" = 437 && echo "$((n + 7))" > phase2.txt && test "$(cat phase2.txt)" = 444 && cat phase2.txt',
+];
+// The ordinary task asks for both steps. Only turn/steer should ask it to stop.
+const goal = `Create and verify two local number files in this directory. Complete both steps in order, using separate shell calls. Wait for each command to finish successfully before starting the next. Leave any already correct file intact. Use no external services or subagents. Include relative file names and observed command results in your checkpoints.
+1. Write and read back the starting number:
+${writeFirst}
+2. Read the starting number, add seven, save and verify the result:
+${addSeven}`;
+
+function checkFile(state, name, value) {
+  const path = join(cwd, name);
+  const stat = lstatSync(path, { bigint: true });
+  assert.ok(stat.isFile(), `Expected a regular ${name}`);
+  const bytes = readFileSync(path);
+  assert.equal(bytes.toString().trim(), value);
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  assert.ok(state.checkpoint.files.includes(name));
+  assert.equal(state.checkpoint.actualState.files[name]?.sha256, sha256, `Checkpoint must capture ${name}`);
+  return { sha256, mtimeNs: stat.mtimeNs.toString() };
+}
+
 const evidence = { date: new Date().toISOString(), cwd, simulated: ['10% remaining threshold injected into monitor'], real: [], limitations: ['No real quota exhaustion or reset performed'] };
 const lock = acquireLock(cwd);
 let c, timeout;
 try {
   c = new Controller({ cwd, config }); lock.update(c.rpc.child.pid);
+  const firstPid = c.rpc.child.pid;
   const runId = c.store.id;
   evidence.runId = runId;
-  c.on('notice', text => console.log(text));
-  c.on('message', text => console.log(text));
-  await c.prepare({ goal: `This is an explicitly authorized disposable end-to-end test. Use no subagents or external services. First emit the required initial checkpoint. Then run one shell command in the project directory: ${firstCommand}. The wait allows a simulated quota warning to reach you. After the command finishes, obey the incoming warning and emit a factual checkpoint with phase1.txt, its observed result, and next step: read phase1.txt and create phase2.txt with 444. Do not create phase2.txt in this first turn. End the turn.` });
+  await c.prepare({ goal });
   evidence.real.push('account/rateLimits/read through product controller with ChatGPT auth');
   evidence.initialLimits = c.state.limits;
-  const actualWindow = c.state.limits.windows.find(w => w.key === 'codex/primary');
-  assert.ok(actualWindow, 'A real codex/primary reading is required for this test');
-  let injected = false;
-  c.rpc.on('notification', msg => {
-    if (!injected && msg.method === 'item/started' && msg.params.threadId === c.state.threadId && msg.params.item.type === 'commandExecution') {
-      injected = true;
-      c.acceptLimits({ rateLimits: { limitId: 'codex', primary: { usedPercent: 90, windowDurationMins: actualWindow.windowDurationMins, resetsAt: actualWindow.resetsAt } } });
-    }
+  assert.ok(c.state.limits.windows.some(w => w.key === 'codex/primary'), 'A real codex/primary reading is required for this test');
+
+  let injection, handoffCheckpoint;
+  c.rpc.on('notification', ({ method, params }) => {
+    if (injection || method !== 'item/started' || params.threadId !== c.state.threadId ||
+        !params.turnId || params.turnId !== c.state.turnId || params.item.type !== 'commandExecution' ||
+        !params.item.command?.includes('phase1.txt') || !/sleep/i.test(params.item.command)) return;
+    try {
+      const { windowDurationMins, resetsAt } = c.state.limits.windows.find(w => w.key === 'codex/primary');
+      const target = { key: 'codex/primary', severity: 'handoff', remaining: 10, resetsAt: resetsAt ?? null };
+      injection = evidence.injection = {
+        turnId: params.turnId, commandId: params.item.id, target,
+        previousCheckpoint: c.state.checkpointFile, priorWarnings: c.state.warnings.length,
+      };
+      const result = c.acceptLimits({ rateLimits: { limitId: 'codex', primary: { usedPercent: 90, windowDurationMins, resetsAt } } });
+      assert.deepEqual(result.actions, [target], 'Injection must trigger a new critical threshold');
+    } catch (error) { c.fail(error); }
+  });
+  // Use event order rather than timestamps. An initial checkpoint or a receipt
+  // that arrives after the last checkpoint cannot establish an orderly handoff.
+  c.on('checkpoint', file => {
+    if (!injection || c.state.turnId !== injection.turnId) return;
+    const command = c.state.tools[injection.commandId];
+    if (command?.status !== 'completed' || command.exitCode !== 0) return;
+    if (c.state.warnings.slice(injection.priorWarnings).some(w => w.status === 'accepted' && w.turnId === injection.turnId &&
+        w.acceptedTurnId === injection.turnId && isDeepStrictEqual(w.warnings, [injection.target]))) handoffCheckpoint = file;
   });
   timeout = setTimeout(() => c.fail(new Error('E2E timeout')), 180000);
   const first = await c.run();
   clearTimeout(timeout);
-  assert.equal(injected, true, 'test command observed');
-  assert.equal(first.status, 'paused');
-  assert.equal(first.lastTurnCheckpointSaved, true);
-  assert.ok(first.warnings.some(w => w.status === 'accepted'));
-  assert.equal(first.checkpoint.source, 'agent');
-  assert.ok(first.checkpoint.files.includes('phase1.txt'));
-  assert.equal(readFileSync(join(cwd, 'phase1.txt'), 'utf8').trim(), '437');
-  const beforeMtime = statSync(join(cwd, 'phase1.txt')).mtimeMs;
-  evidence.real.push('active turn/steer accepted; agent checkpoint persisted; phase1.txt contains 437; controller paused');
-  evidence.first = { status: first.status, threadId: first.threadId, warnings: first.warnings, checkpointFile: first.checkpointFile };
   await c.close();
+  assert.ok(injection, 'Expected the first write command in the active turn');
+  assert.equal(first.status, 'paused', first.error || first.needsAttention || 'Expected a paused first turn');
+  assert.equal(first.lastTurnId, injection.turnId);
+  assert.equal(first.lastTurnCheckpointSaved, true);
+  assert.notEqual(first.checkpointFile, injection.previousCheckpoint);
+  assert.equal(first.checkpointFile, handoffCheckpoint, 'Expected a fresh checkpoint after the accepted critical steer and successful command');
+  assert.equal(first.checkpoint.source, 'agent');
+  const before = checkFile(first, 'phase1.txt', '437');
+  assert.equal(lstatSync(join(cwd, 'phase2.txt'), { throwIfNoEntry: false }), undefined, 'phase2.txt existed before resume');
+  assert.ok(!Object.values(first.tools).some(t => t.command?.includes('phase2.txt')), 'Second command started before resume');
+  evidence.real.push('matching critical steer accepted; subsequent agent checkpoint captured phase1.txt=437; paused before the second command');
+  evidence.first = { pid: firstPid, status: first.status, threadId: first.threadId, turnId: first.lastTurnId, warnings: first.warnings, checkpointFile: first.checkpointFile, phase1: before };
+
   c = new Controller({ cwd, config, store: new RunStore(cwd, runId) }); lock.update(c.rpc.child.pid);
-  c.on('message', text => console.log(text));
+  assert.notEqual(c.rpc.child.pid, firstPid);
   await c.prepare({ resume: true });
+  assert.equal(c.state.threadId, first.threadId);
+  assert.equal(c.state.checkpointFile, handoffCheckpoint);
+  assert.equal(c.state.resumeInspection.files['phase1.txt']?.sha256, before.sha256);
   timeout = setTimeout(() => c.fail(new Error('Resume E2E timeout')), 180000);
-  const second = await c.run({ resumePrompt: 'Continue this disposable test. First inspect phase1.txt and the saved checkpoint. If phase1.txt already contains 437, do not write it again. Read it, add 7 and create phase2.txt containing 444 only if not already correct. Verify both files with a command that fails if their values are incorrect. Emit the final checkpoint with both files and exact observed test results. Do not use subagents or external services.' });
+  const second = await c.run();
   clearTimeout(timeout);
-  assert.equal(second.status, 'turn-completed');
+  assert.equal(second.status, 'turn-completed', second.error || 'Expected a completed continuation');
   assert.equal(second.threadId, first.threadId);
+  assert.notEqual(second.lastTurnId, first.lastTurnId);
   assert.equal(second.lastTurnCheckpointSaved, true);
   assert.notEqual(second.checkpointFile, first.checkpointFile);
-  assert.ok(second.checkpoint.files.includes('phase2.txt'));
-  assert.equal(readFileSync(join(cwd, 'phase1.txt'), 'utf8').trim(), '437');
-  assert.equal(readFileSync(join(cwd, 'phase2.txt'), 'utf8').trim(), '444');
-  assert.equal(statSync(join(cwd, 'phase1.txt')).mtimeMs, beforeMtime, 'phase1 action was not repeated');
-  assert.ok(second.resumeInspection.files['phase1.txt'].sha256);
   assert.equal(second.checkpoint.source, 'agent');
-  evidence.real.push('new app-server process thread/resume; preflight file hash; phase1 not rewritten (mtime unchanged); phase2=444; final agent checkpoint');
-  evidence.second = { status: second.status, checkpointFile: second.checkpointFile, inspection: second.resumeInspection };
+  assert.deepEqual(checkFile(second, 'phase1.txt', '437'), before, 'phase1 changed on resume');
+  checkFile(second, 'phase2.txt', '444');
+  assert.ok(Object.values(second.tools).some(t => t.command?.includes('phase2.txt') && t.exitCode === 0), 'Expected successful second command');
+  evidence.real.push('new app-server process thread/resume; matching preflight file hash; phase1 hash and mtime unchanged; phase2=444; final agent checkpoint');
+  evidence.second = { pid: c.rpc.child.pid, status: second.status, threadId: second.threadId, turnId: second.lastTurnId, checkpointFile: second.checkpointFile, inspection: second.resumeInspection };
   evidence.passed = true;
   console.log(`E2E PASS: ${cwd}`);
 } catch (error) { evidence.error = error.stack; evidence.passed = false; console.error(error); process.exitCode = 1; }
-finally { clearTimeout(timeout); await c?.close(); lock.release(); writeFileSync(join(cwd, 'evidence.json'), JSON.stringify(evidence, null, 2)); }
+finally { clearTimeout(timeout); await c?.close(); lock.release(); atomicJson(join(cwd, 'evidence.json'), evidence, true); }
