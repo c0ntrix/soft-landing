@@ -3,6 +3,21 @@ import { LimitMonitor } from './limits.js';
 import { defaults } from './config.js';
 import { findCodex } from './environment.js';
 
+// A newer event can arrive before an older account read finishes.
+export async function readQuotaOnce(rpc, monitor) {
+  const updates = new Map();
+  const onUpdate = ({ method, params }) => {
+    if (method === 'account/rateLimits/updated') monitor.ingest(params, Date.now(), false, updates);
+  };
+  rpc.on('notification', onUpdate);
+  try {
+    const data = await rpc.request('account/rateLimits/read');
+    return monitor.ingest(data, Date.now(), true, updates);
+  } finally {
+    rpc.off('notification', onUpdate);
+  }
+}
+
 export async function doctor({ rpcFactory = () => new AppServer(), executable = () => findCodex() } = {}) {
   const result = { ok: false, node: process.version, codex: null, checks: [], canStart: false };
   let rpc;
@@ -15,7 +30,7 @@ export async function doctor({ rpcFactory = () => new AppServer(), executable = 
     const auth = await rpc.request('account/read', { refreshToken: false });
     if (auth.account?.type !== 'chatgpt') throw new Error('ChatGPT sign-in is missing. Choose option 5 in the Soft Landing menu to sign in.');
     result.checks.push('Signed in with ChatGPT.');
-    const limits = new LimitMonitor(defaults).ingest(await rpc.request('account/rateLimits/read'), Date.now(), true);
+    const limits = await readQuotaOnce(rpc, new LimitMonitor(defaults));
     result.canStart = limits.canStart;
     result.limitHealth = limits.health;
     if (limits.health === 'unknown') throw new Error('Limit data is missing or incomplete. Check your connection and run Check setup again.');

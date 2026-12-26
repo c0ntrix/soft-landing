@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { existsSync, mkdtempSync, mkdirSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,7 +45,7 @@ test('a Mac launcher with a minimal PATH finds the standalone CLI and skips unus
 test('setup separates installation readiness from quota and never starts a turn', async () => {
   for (const scenario of ['ready', 'low', 'missing', 'api-key', 'disconnected']) {
     const calls = []; let closed = false;
-    const result = await doctor({ executable: () => 'fixture', rpcFactory: () => ({
+    const result = await doctor({ executable: () => 'fixture', rpcFactory: () => Object.assign(new EventEmitter(), {
       async initialize() { if (scenario === 'disconnected') throw new Error('offline'); },
       async request(method) {
         calls.push(method);

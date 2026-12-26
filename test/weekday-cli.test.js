@@ -141,6 +141,20 @@ test('live run quota uses the saved profile and known windows without touching t
   assert.doesNotMatch(requests(), /thread\/|turn\//);
 });
 
+test('setup and plain quota checks honor exhaustion reported during a read', t => {
+  const { run, requests } = fixture(t, {
+    read: 1, response: quota,
+    update: { rateLimits: { primary: { ...quota.rateLimits.primary, usedPercent: 100 } } },
+  });
+  const setup = run(monday, 'doctor', '--json');
+  assert.equal(setup.status, 0, setup.stderr);
+  assert.equal(JSON.parse(setup.stdout).canStart, false);
+  const limits = run(monday, 'limits');
+  assert.equal(limits.status, 2, limits.stderr);
+  assert.match(limits.stdout, /primary: 0% remaining/);
+  assert.doesNotMatch(requests(), /thread\/|turn\//);
+});
+
 test('a live quota check and resume both honor exhaustion reported during the read', t => {
   const { cwd, run, requests } = fixture(t, {
     read: 1, response: quota,

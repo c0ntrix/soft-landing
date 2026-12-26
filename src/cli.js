@@ -8,7 +8,7 @@ import { Controller } from './controller.js';
 import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy } from './limits.js';
 import { RunStore, acquireLock, compareCheckpointFiles, unlock } from './store.js';
-import { doctor } from './doctor.js';
+import { doctor, readQuotaOnce } from './doctor.js';
 import { formatRunSummary, listRuns } from './runs.js';
 
 const help = `Codex Soft Landing 0.2.0-beta.1
@@ -108,12 +108,7 @@ export async function main(args = process.argv.slice(2)) {
     const rpc = new AppServer();
     try {
       await rpc.initialize();
-      const updates = new Map();
-      if (runLimits) rpc.on('notification', ({ method, params }) => {
-        if (method === 'account/rateLimits/updated') monitor.ingest(params, Date.now(), false, updates);
-      });
-      const data = await rpc.request('account/rateLimits/read');
-      const result = monitor.ingest(data, Date.now(), true, updates);
+      const result = await readQuotaOnce(rpc, monitor);
       if (runLimits) console.log('Live quota using saved task settings (default provider, thread not loaded)');
       displayLimits(result);
       if (monitor.ordinaryUsageBlocked) console.log('Ordinary usage is blocked until Codex confirms recovery.');
