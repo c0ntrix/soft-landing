@@ -19,7 +19,7 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = json.loads((ROOT / 'package.json').read_text())['version']
+SOURCE_LIST = 'SOURCE-FILES.json'
 NODE = 'v24.21.0'
 PINS = {
     'windows-x64': ('win-x64/node.exe', 'ba4e6d110e8c1592a1ecd390f6b05f3da124b13871a5be62b341a07a853c6c32'),
@@ -30,33 +30,55 @@ PINS = {
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
-@lru_cache(maxsize=1)
-def tracked_paths():
-    # A release built from a checkout must not scoop up local files in src/, docs/, etc.
-    # The standalone source ZIP also supports building without Git.
-    if not (ROOT / '.git').exists():
-        return None
-    names = subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode('utf-8')
-    files = {ROOT / name for name in names.split('\0') if name}
-    return files | {parent for file in files for parent in file.parents}
+def local_file(name):
+    path = ROOT / name
+    # Check every component, including the roots of copied directories.
+    if path.resolve() != path or not path.is_file():
+        raise SystemExit(f'Expected a regular source file without links: {name}')
+    return path
 
-def ignore_local(folder, names):
-    tracked = tracked_paths()
+@lru_cache(maxsize=1)
+def source_files():
+    if (ROOT / '.git').exists():
+        names = subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode('utf-8').split('\0')[:-1]
+    elif (ROOT / SOURCE_LIST).is_file():
+        try:
+            names = json.loads(local_file(SOURCE_LIST).read_text(encoding='utf-8'))
+        except ValueError:
+            raise SystemExit(f'Invalid {SOURCE_LIST}. Extract the source ZIP again.')
+    else:
+        raise SystemExit(f'Build from a Git checkout or a complete Soft Landing source ZIP containing {SOURCE_LIST}.')
+    if not isinstance(names, list) or not names or any(
+            not isinstance(name, str) or any(c in name for c in ('\\', ':', '\0'))
+            or any(part in ('', '.', '..') for part in name.split('/')) for name in names):
+        raise SystemExit('Invalid source file list. Check the checkout or extract the source ZIP again.')
     private = {'.git', '.research', '.soft-landing', 'auth.json', 'HANDOFF.md',
                'artifacts', 'node_modules', '__pycache__', '.DS_Store', 'Thumbs.db'}
-    ignored = []
-    for name in names:
-        path = Path(folder) / name
-        if (name in private or name.startswith('.env') or name.endswith(('.pyc', '.log'))
-                or path.is_symlink() or (tracked is not None and path not in tracked)):
-            ignored.append(name)
-    return ignored
+    return [name for name in names if not any(
+        part in private or part.startswith('.env') or part.endswith(('.pyc', '.log'))
+        for part in name.split('/'))]
+
+def copy_source(name, target):
+    # Enumerate listed files only, even when rebuilding from an extracted ZIP.
+    files = [entry for entry in source_files() if entry == name or entry.startswith(name + '/')]
+    if not files:
+        raise SystemExit(f'Missing source entry: {name}. Check the checkout or extract the source ZIP again.')
+    for entry in files:
+        destination = target / Path(entry).relative_to(name)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(local_file(entry), destination)
+
+VERSION = json.loads(local_file('package.json').read_text(encoding='utf-8'))['version']
 
 def normalize_text(folder):
     # Packages built on Windows must contain runnable Unix scripts too.
     extensions = {'.md', '.js', '.cjs', '.json', '.yaml', '.yml', '.py', '.svg', '.sh', '.command', '.txt', '.sha256'}
     for path in folder.rglob('*'):
-        if path.is_file() and (path.suffix in extensions or path.name in ('soft-landing', 'LICENSE', '.gitignore', '.gitattributes')):
+        if not path.is_file():
+            continue
+        if path.suffix in ('.cmd', '.ps1'):
+            path.write_bytes(path.read_bytes().replace(b'\r\n', b'\n').replace(b'\n', b'\r\n'))
+        elif path.suffix in extensions or path.name in ('soft-landing', 'LICENSE', '.gitignore', '.gitattributes'):
             path.write_bytes(path.read_bytes().replace(b'\r\n', b'\n'))
 
 def download(path, expected):
@@ -111,7 +133,7 @@ def add_runtime(target, platform):
 
 def write_zip(folder, destination):
     with zipfile.ZipFile(destination, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-        for path in sorted(folder.rglob('*')):
+        for path in sorted(folder.rglob('*'), key=Path.as_posix):
             if not path.is_file():
                 continue
             rel = path.relative_to(folder.parent).as_posix()
@@ -129,32 +151,29 @@ def build(platform, out):
     with tempfile.TemporaryDirectory(prefix='landing-build-') as temp:
         stage = Path(temp) / name
         stage.mkdir()
-        shutil.copytree(ROOT / 'packaging/soft-landing', stage / 'soft-landing', ignore=ignore_local)
-        shutil.copy2(ROOT / 'packaging/install.cjs', stage / 'soft-landing')
+        copy_source('packaging/soft-landing', stage / 'soft-landing')
+        copy_source('packaging/install.cjs', stage / 'soft-landing/install.cjs')
         app = stage / 'soft-landing/skills/soft-landing/app'
         app.mkdir()
-        shutil.copytree(ROOT / 'src', app / 'src', ignore=ignore_local)
+        copy_source('src', app / 'src')
         for file in ('package.json', 'soft-landing.example.json', 'LICENSE'):
-            shutil.copy2(ROOT / file, app / file)
+            copy_source(file, app / file)
         add_runtime(app / 'runtime', platform)
         if platform == 'windows-x64':
             for file in ('INSTALL.cmd', 'install.ps1'):
-                shutil.copy2(ROOT / 'packaging' / file, stage / file)
-            shutil.copy2(ROOT / 'packaging/Start-Soft-Landing.ps1', app)
+                copy_source('packaging/' + file, stage / file)
+            copy_source('packaging/Start-Soft-Landing.ps1', app / 'Start-Soft-Landing.ps1')
         else:
             for file in ('INSTALL.command', 'install.sh'):
-                shutil.copy2(ROOT / 'packaging' / file, stage / file)
-            shutil.copy2(ROOT / 'packaging/Start-Soft-Landing.command', app)
-            shutil.copy2(ROOT / 'packaging/soft-landing.sh', app / 'soft-landing')
-        for file in ('INSTALLATION.md', 'LICENSE', 'README.md'):
-            shutil.copy2(ROOT / file, stage / file)
-        for file in ('SECURITY.md', 'CHANGELOG.md', 'CONTRIBUTING.md'):
-            shutil.copy2(ROOT / file, stage / file)
-        shutil.copytree(ROOT / 'docs', stage / 'docs', ignore=ignore_local)
+                copy_source('packaging/' + file, stage / file)
+            copy_source('packaging/Start-Soft-Landing.command', app / 'Start-Soft-Landing.command')
+            copy_source('packaging/soft-landing.sh', app / 'soft-landing')
+        for file in ('INSTALLATION.md', 'LICENSE', 'README.md', 'SECURITY.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'docs'):
+            copy_source(file, stage / file)
         normalize_text(stage)
         # Machine-readable provenance for every shipped source and binary.
-        manifest = {p.relative_to(stage).as_posix(): digest(p.read_bytes()) for p in sorted(stage.rglob('*')) if p.is_file()}
-        (stage / 'CONTENTS.sha256.json').write_bytes((json.dumps(manifest, indent=2) + '\n').encode())
+        manifest = {p.relative_to(stage).as_posix(): digest(p.read_bytes()) for p in stage.rglob('*') if p.is_file()}
+        (stage / 'CONTENTS.sha256.json').write_bytes((json.dumps(manifest, indent=2, sort_keys=True) + '\n').encode())
         write_zip(stage, out / (name + '.zip'))
 
 def source(out):
@@ -162,11 +181,9 @@ def source(out):
         stage = Path(temp) / f'soft-landing-{VERSION}-source'
         stage.mkdir()
         for name in ('src', 'test', 'scripts', 'docs', 'packaging', '.github', 'AGENTS.md', 'README.md', 'INSTALLATION.md', 'LICENSE', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'package.json', 'soft-landing.ps1', 'soft-landing.example.json', 'task.example.md', '.gitignore', '.gitattributes'):
-            path = ROOT / name
-            if path.is_dir():
-                shutil.copytree(path, stage / name, ignore=ignore_local)
-            else:
-                shutil.copy2(path, stage / name)
+            copy_source(name, stage / name)
+        names = sorted(p.relative_to(stage).as_posix() for p in stage.rglob('*') if p.is_file())
+        (stage / SOURCE_LIST).write_bytes((json.dumps(names, indent=2) + '\n').encode())
         normalize_text(stage)
         write_zip(stage, out / (stage.name + '.zip'))
 
@@ -174,7 +191,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--platform', choices=[*PINS, 'all', 'source'], default='all')
     args = parser.parse_args()
-    plugin = json.loads((ROOT / 'packaging/soft-landing/.codex-plugin/plugin.json').read_text(encoding='utf-8'))
+    source_files()
+    plugin = json.loads(local_file('packaging/soft-landing/.codex-plugin/plugin.json').read_text(encoding='utf-8'))
     if plugin['version'] != VERSION:
         parser.error('Plugin version must match package.json before building a release.')
     out = ROOT / 'dist'

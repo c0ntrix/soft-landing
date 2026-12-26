@@ -32,6 +32,10 @@ repeats the package checks and publishes only after all three platform jobs pass
 The builder downloads Node 24.21.0 distributions using pinned SHA256 values, extracts
 only runtime/license files, copies an explicit source allowlist and generates
 per-file manifests. It excludes development artifacts, login data, live runs and caches.
+Use a Git checkout or the release's `-source.zip` to rebuild. That archive
+contains `SOURCE-FILES.json`, which limits builds outside Git to the shipped files.
+The package check adds local notes to an extracted source ZIP and verifies that
+the rebuilt source archive remains byte-identical.
 
 ZIPs contain platform installers and self-contained skills. macOS ZIPs preserve Unix
 executable bits. Installation needs no runtime download.

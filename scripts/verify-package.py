@@ -6,7 +6,9 @@ import json
 import os
 from pathlib import Path
 import platform
+import runpy
 import subprocess
+import sys
 import tempfile
 import zipfile
 
@@ -18,6 +20,32 @@ def run(args, expected=0, **kwargs):
     if result.returncode != expected:
         raise AssertionError(f'{args}: exit {result.returncode}\n{result.stdout}\n{result.stderr}')
     return result.stdout
+
+def verify_source_rebuild(base):
+    # Keep this source-only regression offline and out of release artifacts.
+    runpy.run_path(str(ROOT / 'scripts/build-release.py'))['source'](base)
+    archive = base / f'soft-landing-{VERSION}-source.zip'
+    with zipfile.ZipFile(archive) as zipped:
+        zipped.extractall(base)
+    tree = base / archive.stem
+    for name in ('docs/private-notes.md', 'src/local.js', 'packaging/soft-landing/notes.txt'):
+        (tree / name).write_text('local only')
+    for name in ('packaging/INSTALL.cmd', 'packaging/install.ps1'):
+        script = tree / name
+        script.write_bytes(script.read_bytes().replace(b'\r\n', b'\n'))
+    command = [sys.executable, tree / 'scripts/build-release.py', '--platform', 'source']
+    run(command, cwd=tree)
+    assert (tree / 'dist' / archive.name).read_bytes() == archive.read_bytes()
+    def rejected(reason):
+        result = subprocess.run(command, cwd=tree, capture_output=True, text=True, timeout=60)
+        assert result.returncode == 1 and reason in result.stderr, result.stderr
+    if os.name != 'nt':
+        readme = tree / 'README.md'
+        readme.unlink()
+        readme.symlink_to(tree / 'docs/private-notes.md')
+        rejected('without links')
+    (tree / 'SOURCE-FILES.json').unlink()
+    rejected('Git checkout')
 
 def verify(target, codex_check=False):
     if not __debug__:
@@ -32,6 +60,7 @@ def verify(target, codex_check=False):
     assert hashlib.sha256(archive.read_bytes()).hexdigest() == expected
     with tempfile.TemporaryDirectory(prefix='soft landing package ') as tmp:
         base = Path(tmp)
+        verify_source_rebuild(base)
         with zipfile.ZipFile(archive) as zipped:
             for member in zipped.infolist():
                 relative = Path(member.filename)
