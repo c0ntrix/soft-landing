@@ -469,6 +469,35 @@ test('a late malformed checkpoint preserves the last valid terminal save and mar
   assert.deepEqual(events.filter(e => e.type === 'recovered-checkpoint').map(e => e.data.itemId), ['final']);
 });
 
+test('a streamed malformed attempt cannot hide a missed valid checkpoint at completion or on resume', async t => {
+  const first = checkpointMessage('first'), latest = checkpointMessage('latest');
+  const bad = { id: 'bad', type: 'agentMessage', text: '<soft-landing-checkpoint>cut off' };
+  const turn = { id: 'turn', status: 'completed', itemsView: 'full', items: [first, latest, bad] };
+  for (const disconnected of [false, true]) {
+    const { c, rpc, events } = create();
+    t.after(() => c.close());
+    await c.prepare({ goal: 'test' });
+    const running = c.run(); await settle();
+    itemEvent(rpc, 'item/completed', first);
+    itemEvent(rpc, 'item/completed', bad);
+    if (disconnected) rpc.emit('disconnect', new Error('offline'));
+    else rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn } });
+    const state = await running;
+    assert.equal(state.invalidCheckpoint, true);
+    assert.equal(events.filter(e => e.type === 'invalid-checkpoint').length, 1);
+    if (!disconnected) {
+      assert.equal(state.checkpoint.goal, 'latest');
+      assert.deepEqual(events.filter(e => e.type === 'recovered-checkpoint').map(e => e.data.itemId), ['latest']);
+    } else {
+      const next = new FakeRpc(), resumed = reopen(t, c, next);
+      holdRequest(next, 'thread/resume').reply({ thread: { id: 'thread', status: { type: 'idle' }, turns: [turn] } });
+      await resumed.prepare({ resume: true });
+      assert.equal(resumed.state.checkpoint.goal, 'first');
+      assert.match(resumed.state.needsAttention, /checkpoint in Codex history differs/);
+    }
+  }
+});
+
 test('a different checkpoint found only on resume warns without attaching later edits to earlier notes', async t => {
   const { cwd, store } = statusWorkspace(t);
   const rpc = new FakeRpc();

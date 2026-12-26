@@ -381,7 +381,7 @@ export class Controller extends EventEmitter {
     for (const record of recovered) this.store.event('recovered-actions', record);
     this.emit('notice', 'Codex history contains actions missing from the local log. Their outcomes need verification.');
   }
-  saveBlocks(blocks) {
+  saveBlocks(blocks, invalidCheckpoint = false) {
     for (const { checkpoint, error } of blocks) {
       if (error) {
         this.state.invalidCheckpoint = true;
@@ -391,7 +391,7 @@ export class Controller extends EventEmitter {
       }
       // Publish checkpoint and freshness together, keeping prior evidence
       // if the write fails.
-      const next = { ...this.state, lastTurnCheckpointSaved: true, toolActivitySinceCheckpoint: false, invalidCheckpoint: false };
+      const next = { ...this.state, lastTurnCheckpointSaved: true, toolActivitySinceCheckpoint: false, invalidCheckpoint };
       this.store.checkpoint({ ...checkpoint, source: 'agent' }, next);
       Object.assign(this.state, next);
       this.emit('checkpoint', this.state.checkpointFile);
@@ -500,7 +500,7 @@ export class Controller extends EventEmitter {
       const final = completionCheckpoint(p.turn, this.streamedMessages, this.streamedTools);
       if (final?.warning) this.state.needsAttention ||= final.warning;
       else if (final) {
-        this.saveBlocks(final.blocks);
+        this.saveBlocks(final.blocks, final.invalidCheckpoint);
         if (final.blocks.some(block => block.checkpoint)) {
           this.store.event('recovered-checkpoint', { turnId: p.turn.id, itemId: final.id });
         }

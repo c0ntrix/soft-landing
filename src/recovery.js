@@ -159,16 +159,20 @@ export function completionCheckpoint(turn, streamed, toolIds) {
     const known = streamed[matched] === messageReceipt(item);
     if (known) matched++;
     const { blocks } = parseAgentMessage(item.text);
-    if (!blocks.length) continue;
+    const last = blocks.at(-1);
+    if (!last) continue;
+    const valid = blocks.findLast(block => block.checkpoint);
     if (known) {
-      pending = null; // Never replay a message preceding an observed checkpoint.
+      // Only a valid save supersedes the missed one. A later malformed
+      // attempt was already reported, so preserve its flag without replay.
+      if (valid) pending = null;
+      else if (pending) pending.invalidCheckpoint = true;
     } else {
       unseen = true;
       // Only the last valid block can describe the final files. Keep any
       // later invalid attempt visible without taking another snapshot.
-      const valid = blocks.findLast(block => block.checkpoint);
-      if (valid || laterTool || !pending) pending = { id: item.id, blocks: valid ? [valid] : [] };
-      if (blocks.at(-1).error) pending.blocks.push(blocks.at(-1));
+      if (valid || laterTool || !pending) pending = { id: item.id, blocks: valid ? [valid] : [], invalidCheckpoint: false };
+      if (last.error) pending.blocks.push(last);
       laterTool = false;
     }
   }
@@ -182,15 +186,19 @@ export function completionCheckpoint(turn, streamed, toolIds) {
 // A historical message may be newer than the last local snapshot, but
 // the files available during thread/resume can already include manual edits.
 function checkHistoricalCheckpoint(state, turn) {
+  let checkpoint, invalid = false;
   for (let i = turn.items.length - 1; i >= 0; i--) {
     const item = turn.items[i];
     if (item?.type !== 'agentMessage') continue;
-    const last = parseAgentMessage(item.text).blocks.at(-1);
-    if (!last) continue;
-    const changed = last.error ? !state.invalidCheckpoint : Object.keys(last.checkpoint)
-      .some(key => !isDeepStrictEqual(last.checkpoint[key], state.checkpoint?.[key]));
-    if (changed) state.needsAttention ||= 'The last checkpoint in Codex history differs from the local save. Check the thread and current files before relying on the saved step.';
-    return;
+    const { blocks } = parseAgentMessage(item.text);
+    if (blocks.at(-1)?.error) invalid = true;
+    checkpoint = blocks.findLast(block => block.checkpoint)?.checkpoint;
+    if (checkpoint) break;
+  }
+  const changed = checkpoint && Object.keys(checkpoint)
+    .some(key => !isDeepStrictEqual(checkpoint[key], state.checkpoint?.[key]));
+  if (changed || (invalid && !state.invalidCheckpoint)) {
+    state.needsAttention ||= 'The last checkpoint in Codex history differs from the local save. Check the thread and current files before relying on the saved step.';
   }
 }
 

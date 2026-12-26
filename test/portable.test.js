@@ -243,6 +243,23 @@ test('sharing pins the saved record while still comparing the current files', t 
   assert.throws(() => checkpointTools(cwd, args[1]), /checkpoint changed/);
 });
 
+test('new managed warnings invalidate a share without exposing local diagnostics', t => {
+  const { cwd } = project(t);
+  const store = new RunStore(cwd, 'managed');
+  const state = { cwd, status: 'paused', toolActivitySinceCheckpoint: true };
+  store.checkpoint({ ...notes, source: 'agent' }, state);
+  const before = sharePreview(cwd, store.id);
+  state.needsAttention = 'Private diagnostic';
+  store.save(state);
+  assert.throws(() => checkpointTools(cwd, before.args[1]), /checkpoint changed/);
+  const { args, review } = sharePreview(cwd, store.id);
+  assert.match(review.managed.warning, /Tools ran after/);
+  assert.match(review.managed.warning, /needs attention/);
+  const result = checkpointTools(cwd, args[1]).call('review_checkpoint', { id: store.id });
+  assert.equal(result, JSON.stringify(review));
+  assert.doesNotMatch(result, /Private diagnostic/);
+});
+
 test('a damaged portable task cannot become a Codex task or leak local diagnostics', t => {
   const { cwd, call, run } = project(t);
   const { id } = call('save_checkpoint', notes);

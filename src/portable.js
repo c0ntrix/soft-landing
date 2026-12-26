@@ -106,8 +106,14 @@ function sharedCheckpoint(cwd, id) {
   }
   try { validateNotes(notes); }
   catch { throw new Error('This managed checkpoint does not fit the portable format. Review it locally with status --summary.'); }
+  const warnings = [checkpointWarning(state)];
+  // Diagnostics can include private details. Share only the need for review.
+  if (state.needsAttention || state.status === 'needs-attention') {
+    warnings.push('This task needs attention. Review it offline before relying on this checkpoint.');
+  }
   const managed = {
-    warning: checkpointWarning(state), unconfirmedActions: Object.values(state.tools ?? {}).filter(needsVerification).length,
+    warning: warnings.filter(Boolean).join(' ') || undefined,
+    unconfirmedActions: Object.values(state.tools ?? {}).filter(needsVerification).length,
     omittedFiles: paths.length - notes.files.length, missingFileList: checkpoint.files == null,
     review: 'Check the managed task offline for restrictions, later instructions and unconfirmed actions. This does not resume its thread.',
   };
