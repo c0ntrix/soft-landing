@@ -3,18 +3,21 @@
 <p align="center"><strong>Save your place in Codex before you hit a usage limit.</strong></p>
 <p align="center"><a href="INSTALLATION.md#1-download-your-zip">Download</a> · <a href="#coding-agents">Agents</a> · <a href="docs/CLI.md">CLI</a> · <a href="docs/BENCHMARK.md">Benchmark</a></p>
 
-Your quota runs out while Codex is sending a review request. The last
-saved step still says *request a review*. **Did it go through?**
+Your quota runs out while Codex is adding a line to your changelog.
+The last saved step still says *add the entry*. **Is it already there?**
 
-Start your task in Soft Landing. It watches your quota and asks Codex to
-save progress before pausing. After the reset, review changed files and
-unconfirmed commands, then **resume the same thread**. You can also
-[pass a checkpoint to Claude Code or OpenCode](docs/AGENT-SETUP.md#share-one-managed-codex-checkpoint).
+Start a **new Codex task** through Soft Landing. It watches your quota
+and asks Codex to save progress before pausing. It can't attach to an
+existing chat.
+
+After the reset, see which files in the checkpoint changed and which
+commands still need checking. **Resume the same thread** or
+[pass the checkpoint to Claude Code or OpenCode](docs/AGENT-SETUP.md#share-one-managed-codex-checkpoint).
 
 > **5 interrupted sessions. 5 edits preserved. 0 duplicate receipts.**<br>
-> In [five signed-in trials](docs/BENCHMARK.md), we stopped Codex after it
-> wrote a local receipt but before the command finished. We edited a draft
-> and resumed each thread without extra instructions.
+> We repeated [one local crash test](docs/BENCHMARK.md) in five signed-in
+> Codex sessions. Each time, we stopped Codex after a script wrote a
+> receipt, edited a draft and resumed the thread without extra instructions.
 
 ## When should it pause?
 
@@ -28,29 +31,31 @@ request at 15%. Pick any two values from 0 to 100, higher one first.
 Codex tasks keep your settings on resume.
 [Custom thresholds and weekday rules](docs/CLI.md#configuration)
 
-## Install
+## Try it offline
 
-[Download your ZIP](INSTALLATION.md#1-download-your-zip), extract it and
-run **OPEN.command** on Mac or **OPEN.cmd** on Windows. Node.js is included.
+[Download and verify the ZIP](INSTALLATION.md#1-download-your-zip) for your
+computer. It includes Node.js. The launchers are unsigned.
 
-Choose **6** to see a paused task in a temporary folder. It works offline
-without an account or installation.
+Extract the folder, run **OPEN.command** on Mac or **OPEN.cmd** on Windows
+and choose **6**. You'll see a paused example without installing anything
+or signing in. Check for a receipt before repeating the simulated request.
 
 ```text
 Changed     draft.md
 Missing     outline.md
 
 Unconfirmed Review request
-Next        Check for reviews.
 ```
+
+## Install
 
 For a desktop shortcut and the Codex skill, run **INSTALL.command** or
 **INSTALL.cmd**. Or paste this into Codex.
 
 ```text
 Install c0ntrix/soft-landing
-from GitHub. Follow the
-project's INSTALLATION.md.
+from GitHub using its
+INSTALLATION.md.
 ```
 
 [Installation guide](INSTALLATION.md) · [Update](INSTALLATION.md#update) · [Verify the download](docs/PACKAGE-CHECK.md)
@@ -59,7 +64,7 @@ project's INSTALLATION.md.
 
 - **Codex** · Use **3** to start a monitored task and **4** to review
   and resume it. Soft Landing checks quota before each turn and while
-  Codex works. It can't take over an existing chat.
+  Codex works.
 - **Claude Code** · On Mac, use **8** to try quota monitoring in an
   interactive session. Reopen it by ID. The preview needs recent status
   line data and can't check quota before launch.
@@ -84,15 +89,14 @@ project's INSTALLATION.md.
 With the skill installed, you can also ask in a new Codex chat.
 
 ```text
-Use $soft-landing to start
-a task here. Fix and rerun
-the failing test.
+Start a $soft-landing task.
+Fix the failing unit test
+and run it again.
 ```
 
 ```text
-Use $soft-landing to show me
-what changed since my last
-checkpoint.
+$soft-landing, show me what
+changed since my last save.
 ```
 
 ### Watch a simulated resume
@@ -122,7 +126,8 @@ Soft Landing never buys credits or redeems a reset.
 **Beta.** You decide when to resume. Other sessions can spend quota
 between checks, and a pause request can arrive too late. Keep your
 working files and verify uncertain actions before repeating them.
-Managed Codex tasks don't support interactive approvals.
+Managed Codex tasks can't handle interactive approvals. Soft Landing
+instructs Codex to leave publishing and contacting people to you.
 
 ## Development
 

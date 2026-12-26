@@ -32,7 +32,7 @@ same thread or hand a checkpoint to Claude Code or OpenCode.
 
 ## Short announcement draft
 
-> Codex stops halfway through a review request. Did it go through?
+> Codex stops while adding a changelog entry. Did the write finish?
 >
 > I built Soft Landing to make that easier to check. It asks Codex to
 > save progress as quota runs low. Review uncertain actions and changed

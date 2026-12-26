@@ -55,18 +55,21 @@ Enter a menu number and press **Enter** after each answer.
    and your quota without starting a model turn. Use **5** if you need to
    sign in with ChatGPT.
 2. Choose **3** and paste the full path of a project you trust. On Mac,
-   you can drag its folder into Terminal. Try a small task first.
+   drag its folder into Terminal. On Windows, right-click the folder and
+   choose **Copy as path**. Try a small task first.
 
    ```text
    Read the README and list the test commands.
-   Leave all files unchanged.
+   Leave the project files unchanged.
    ```
 
 3. Type a single `.` on its own line to finish, or `/cancel` to go back.
    Press Enter to warn at **20%** left and request a pause at **10%**.
    Type `30/15` to use **30%** and **15%** instead. You can also paste
    the path to a [settings file](docs/CLI.md#configuration).
-4. Check the project, settings and task. Enter `y` or `yes` to start a separate
+4. Check the project, settings and task. The prompt above asks Codex to
+   leave files alone. By default it can edit them, and Soft Landing saves
+   records in `.soft-landing/`. Enter `y` or `yes` to start a separate
    Codex task that uses your quota. Leave the window open. Press **Ctrl+C**
    once to request an early checkpoint and pause.
 
@@ -92,8 +95,10 @@ Stop active tasks first. Keep your project folders and their
   desktop launcher for this installation. Extract the new ZIP into an
   empty folder and run **INSTALL**. Check the version in the menu and
   review an old task with **4** before discarding the backup.
-- **If you connected another agent**, regenerate its settings with **7**
-  if the app path changed. Restart the client.
+- **If you connected another agent**, check the app path. Use **7** for
+  portable checkpoints only. To keep sharing a Codex checkpoint, use **4**,
+  choose the task and enter `s`. Review the preview again and select your
+  agent. Replace the old server entry with the one shown and restart the client.
 
 Keep using the new version for tasks you resume. Older versions can miss
 pending instructions, recovery warnings or newer quota settings.

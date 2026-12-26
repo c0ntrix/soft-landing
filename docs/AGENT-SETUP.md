@@ -159,9 +159,10 @@ agent checkpoint and enter `s` to preview what the client will receive.
    in the notes. If Codex may still be working, wait for it to stop and
    check for new saves. Review pending instructions in the original task.
    Press Enter to leave without changing any settings.
-2. Select Claude Code or OpenCode, then [connect the project](#connect-a-project)
-   using the printed settings. If you're replacing an existing entry, keep
-   just one Soft Landing server.
+2. Select Claude Code or OpenCode. Copy the settings printed **here** into
+   the [project file for your client](#connect-a-project), replacing any
+   previous Soft Landing entry. Skip option **7**. It leaves out the Codex
+   share. Restart the client in this project and check the connection.
 3. Give the other agent the `review_checkpoint` instruction and task ID
    printed below the settings. Check the original task for restrictions
    or later activity before continuing.

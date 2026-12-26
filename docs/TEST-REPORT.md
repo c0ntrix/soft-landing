@@ -115,9 +115,17 @@ The next verified batch still saw the critical reading.
 
 ## Upgrading from 0.2.0-beta.2
 
-On Apple silicon we used the [previous ZIP](https://github.com/c0ntrix/soft-landing/releases/tag/v0.2.0-beta.2),
-a 0.3 candidate and scripted Codex servers. We checked both the extracted
-menu and installed app across two temporary profiles.
+On Apple silicon we paused a signed-in Codex task in **0.2.0-beta.2**
+after the first command wrote `437`. We injected the 10% reading. We
+followed the [update steps](../INSTALLATION.md#update) in a temporary
+installation and resumed with the downloaded **0.3.0-beta.1** CLI.
+The same thread wrote `444` without new instructions. The task ID,
+settings and original checkpoint stayed intact. The first file kept
+its hash, inode and modification time.
+
+In a separate test we used the [previous ZIP](https://github.com/c0ntrix/soft-landing/releases/tag/v0.2.0-beta.2),
+a 0.3 candidate and scripted Codex servers on the same platform. We checked
+the extracted menu and installed app across two temporary profiles.
 
 - A weekday rule held a task at 25% remaining. After the simulated recovery,
   a pending two-paragraph instruction arrived once.
