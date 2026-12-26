@@ -203,11 +203,30 @@ def verify(target, codex_check=False):
         # Directory junctions avoid elevated symlink permissions on Windows.
         alias = base / 'profile alias'
         skill_root.parent.mkdir(exist_ok=True)
+        alias_target = skill_root.parent
+        if os.name != 'nt':
+            # POSIX resolves links before "..". A lexical join would publish in
+            # base/skills even though both the shell and profile use skill_root.
+            alias_target = skill_root.parent / 'child'
+            alias_target.mkdir()
+            unrelated = base / 'skills' / 'another-skill'
+            unrelated.mkdir(parents=True)
+            # A missing directory before ".." has no physical parent to use.
+            refused = dict(env, CODEX_HOME=str(base / 'absent' / '..' / 'profile'),
+                           SOFT_LANDING_SKILL_ROOT=str(base / 'unpublished'))
+            output = offline(command, env=refused, input='', expected=1, stderr=subprocess.STDOUT)
+            assert 'Cannot resolve CODEX_HOME' in output, output
+            assert not any((base / name).exists() for name in ('absent', 'profile', 'unpublished'))
+            assert not os.path.lexists(launcher)
         offline([simulated['CODEX_BIN'], '-e',
                  "require('node:fs').symlinkSync(process.argv[1], process.argv[2], 'junction')",
-                 skill_root.parent, alias])
-        output = offline(command, env=dict(simulated, CODEX_HOME=str(alias)), cwd=base)
+                 alias_target, alias])
+        install_home = alias if os.name == 'nt' else alias / '..'
+        output = offline(command, env=dict(simulated, CODEX_HOME=str(install_home)), cwd=base)
         alias = alias.rename(base / 'renamed profile alias')
+        if os.name != 'nt':
+            assert list(unrelated.parent.iterdir()) == [unrelated] and unrelated.is_dir()
+            alias = alias / '..'
         assert not observed.exists() and 'Checking Codex setup' not in output
         assert f'Installed Soft Landing {VERSION}' in output and 'Check setup' in output
         assert 'View a paused example (offline)' in output
@@ -364,8 +383,11 @@ def verify(target, codex_check=False):
         if os.name == 'nt':
             output = offline([*command, '-SkillRoot', skill_root, '-NoCheck'], env=update_env)
         else:
-            update_env.update(SOFT_LANDING_SKILL_ROOT=str(skill_root), SOFT_LANDING_NO_CHECK='1', LC_ALL='en_US.UTF-8')
+            update_env.update(CODEX_HOME=str(alias / 'unused'), SOFT_LANDING_SKILL_ROOT=str(skill_root),
+                              SOFT_LANDING_NO_CHECK='1', LC_ALL='en_US.UTF-8')
             output = offline(['/bin/bash', package / 'install.sh'], env=update_env)
+            unused = skill_root.parent.resolve() / 'unused'
+            assert Path(profile.read_text(encoding='utf-8')) == unused and not unused.exists()
             # Exercise the exact copy/paste command in the default Mac shell.
             fallback = next(line for line in output.splitlines() if line.strip().startswith('/bin/bash '))
             assert 'SOFT LANDING' in offline(['/bin/zsh', '-f', '-c', fallback], env=update_env, input='0\n')
