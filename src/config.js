@@ -1,5 +1,7 @@
 import { readInputFile } from './inputs.js';
 
+export const claudeEventLimitMiB = 4;
+
 /**
  * @typedef {{warningRemaining: number, handoffRemaining: number}} Thresholds
  * @typedef {Thresholds & {

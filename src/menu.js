@@ -4,8 +4,8 @@ import { hash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ask, confirm, discardInputWhile, unsafeInput } from './menu-input.js';
-import { claudeSessionProblem, launchClaude } from './claude.js';
-import { mcpConfig } from './mcp-config.js';
+import { claudeSessionProblem, hookLimitNotice, launchClaude } from './claude.js';
+import { mcpSetup } from './mcp-config.js';
 import { main, PreviewChanged, printSharePreview } from './cli.js';
 import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
 import { listRuns, taskHeading } from './runs.js';
@@ -226,10 +226,8 @@ async function showMcpConfig({ folder, args, id } = {}) {
   const choice = await ask('Agent (1 = Claude Code, 2 = OpenCode, Enter = back): ');
   if (!choice) return;
   if (!['1', '2'].includes(choice)) throw new Error('Choose 1 or 2.');
-  const claude = choice === '1';
   const cwd = checkedFolder(folder ?? await project());
-  const config = mcpConfig(claude ? 'claude' : 'opencode', cwd, args);
-  const file = claude ? '.mcp.json' : 'opencode.json';
+  const { file, config, reconnect } = mcpSetup(choice === '1' ? 'claude' : 'opencode', cwd, args);
   console.log('\nCopy into ' + join(cwd, file));
   console.log('Merge with any existing settings. Check the project path before connecting.');
   console.log('Keep local paths out of Git. No files or settings were changed.\n');
@@ -237,8 +235,7 @@ async function showMcpConfig({ folder, args, id } = {}) {
   console.log('\nKeep this copy of Soft Landing in place. If you move or install it, generate new settings.');
   console.log('This connects the agent to all portable checkpoints in the selected project.');
   console.log('The agent may send notes and file checks to its model provider.');
-  if (claude) console.log('Reopen Claude here, approve the server and check its status with claude mcp list.');
-  else console.log('Reopen OpenCode here to load soft_landing from mcp.servers.');
+  console.log(reconnect);
   if (id) {
     console.log('This configuration also shares the Codex checkpoint you previewed. Later saves require a new preview.');
     console.log('Ask your agent to call review_checkpoint with ID ' + id + '.');
@@ -268,7 +265,7 @@ async function openClaude() {
   console.log(session ? 'Resume Claude session: ' + session : 'New Claude session');
   console.log('Claude uses your account and can read portable checkpoints here.');
   console.log('Soft Landing replaces the status line for this session. No automatic pause without recent quota data.');
-  console.log('A hook event over 4 MiB skips the pause check, even at low quota.');
+  console.log(hookLimitNotice);
   if (!await confirm('Open Claude Code? (y/N): ')) return;
   await launchClaude(checkedFolder(folder), settings.config, { resume: session || undefined, menu: true });
 }

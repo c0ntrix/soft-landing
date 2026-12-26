@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { constants, lstatSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { validateConfig } from './config.js';
+import { claudeEventLimitMiB, validateConfig } from './config.js';
 import { percentage } from './limits.js';
 import { sameWorkspace } from './profile.js';
 import { atomicJson } from './store.js';
@@ -11,7 +11,7 @@ const labels = { five_hour: '5h', seven_day: '7d', spend_limit: 'spend' };
 const quotaFile = name => /^quota-[a-f0-9-]{36}\.json$/.test(name);
 // The longest supported spend period is a month. Reject millisecond timestamps.
 const maxWindowMs = 32 * 24 * 60 * 60 * 1000;
-const maxEventBytes = 4 * 1024 * 1024;
+const maxEventBytes = claudeEventLimitMiB * 1024 * 1024;
 const unavailable = 'Soft Landing | quota unavailable | no automatic pause';
 const saveTool = 'mcp__soft-landing__save_checkpoint';
 
@@ -178,9 +178,10 @@ async function main(dir, mode) {
       else chunks.push(chunk);
     }
     if (!chunks) {
-      const systemMessage = 'Soft Landing could not check quota for this event (over 4 MiB). ' +
+      const sizeNote = `over ${claudeEventLimitMiB} MiB`;
+      const systemMessage = `Soft Landing could not check quota for this event (${sizeNote}). ` +
         'No pause requested. Check quota before continuing.';
-      console.log(mode === 'status' ? 'Soft Landing | quota update skipped (over 4 MiB)' : JSON.stringify({ systemMessage }));
+      console.log(mode === 'status' ? `Soft Landing | quota update skipped (${sizeNote})` : JSON.stringify({ systemMessage }));
       return;
     }
     const input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
