@@ -13,7 +13,7 @@ import { listRuns } from '../src/runs.js';
 const menu = process.argv[2] === '--installed-app'
   ? realpathSync(join(process.argv[3], 'src', 'menu.js'))
   : fileURLToPath(new URL('../src/menu.js', import.meta.url));
-const resumePrompt = 'Resume this task? (y/N, q = quota, s = preview sharing): ';
+const resumePrompt = 'Resume this task? (y/N, q = quota): ';
 
 async function selectRun(t, prepare, canResume, answer = 'n', drive = offlineMenu) {
   const root = mkdtempSync(join(tmpdir(), 'soft-landing-menu-'));
@@ -279,6 +279,28 @@ test('Desktop live check uses the saved profile once and returns without resumin
   assert.match(live, /Quota blocks resume/);
 });
 
+test('a reply during a quota check cannot confirm the subsequent resume prompt', async t => {
+  const { stdout, stderr } = await selectRun(t, cwd => {
+    const store = new RunStore(cwd, 'saved');
+    store.save({ id: store.id, cwd, status: 'paused', config: { mode: 'finish' } });
+    const fixture = new URL('./fixtures/task-server.js', import.meta.url);
+    writeFileSync(join(cwd, 'app-server'), 'setTimeout(() => import(' + JSON.stringify(fixture.href) + '), 100);\n');
+  }, true, 'q', async (root, cwd, steps) => {
+    const log = join(root, 'requests.log');
+    const guard = join(root, 'terminal.cjs');
+    writeFileSync(guard, 'process.stdin.isTTY = process.stdout.isTTY = true; process.stdin.setRawMode = () => {};');
+    steps.splice(-1, 0, ['Checking live quota', 'yes']);
+    const result = await driveMenu({ cwd, steps, guard, env: {
+      CODEX_BIN: process.execPath, TEST_QUOTA_LOG: log, SystemRoot: process.env.SystemRoot || '',
+    } });
+    assert.equal(readFileSync(log, 'utf8'), 'initialize\ninitialized\naccount/rateLimits/read\n');
+    return result;
+  });
+  assert.equal(stderr, '');
+  assert.match(stdout, /Default provider check passed/);
+  assert.doesNotMatch(stdout, /Checking quota before starting/);
+});
+
 const taskPrompt = 'What should Codex do in this project? ';
 const startPrompt = 'Start this task? (y/N): ';
 
@@ -348,6 +370,18 @@ test('Desktop start previews and saves a threshold pair without a config file', 
   assert.equal(runs[0].config.warningRemaining, 30);
   assert.equal(runs[0].config.handoffRemaining, 15);
   assert.equal(runs[0].config.mode, 'finish');
+});
+
+test('a confirmation typo keeps the multiline task and accepts an explicit yes', async t => {
+  const { runs, stdout, stderr } = await startTask(t, { steps: [
+    [taskPrompt, 'Review the draft.\nKeep the title.\n.'], [configPrompt, '30/15'],
+    [startPrompt, 'ye'], [startPrompt, 'YES'],
+  ] });
+  assert.match(stderr, /Choose y, n/);
+  assert.equal(stdout.split(startPrompt).length, 3);
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].goal, 'Review the draft.\nKeep the title.');
+  assert.equal(runs[0].config.handoffRemaining, 15);
 });
 
 test('Desktop start lets users correct invalid thresholds without retyping the task', async t => {
@@ -491,6 +525,7 @@ for (const [label, steps, notice] of [
   ['extra config lines', [[taskPrompt, 'Draft\n.'], [configPrompt, '\ny']], /Unexpected input/],
   ['extra confirmation lines', [[taskPrompt, 'Draft\n.'], [configPrompt, ''], [startPrompt, 'y\n5']], /Unexpected input/],
   ['declined confirmation', [[taskPrompt, 'Draft\n.'], [configPrompt, ''], [startPrompt, '']]],
+  ['explicit no', [[taskPrompt, 'Draft\n.'], [configPrompt, ''], [startPrompt, 'No']]],
   ['EOF at confirmation', [[taskPrompt, 'Draft\n.'], [configPrompt, ''], [startPrompt, null]]],
 ]) {
   test(`Desktop start leaves the project untouched on ${label}`, async t => {
@@ -567,7 +602,7 @@ async function reviewDraft(t, answers) {
 }
 
 test('checking quota can discover a new window without invalidating the reviewed task', async t => {
-  const { stdout, store, requests } = await reviewDraft(t, [['q'], ['y']]);
+  const { stdout, store, requests } = await reviewDraft(t, [['q'], ['Yes']]);
   assert.match(stdout, /5-hour window.*75% remaining/);
   assert.match(stdout, /Default provider check passed[\s\S]+Turn completed/);
   assert.doesNotMatch(stdout, /soft-landing-checkpoint|--run |checkpoint-\d+.*\.json/);
@@ -626,7 +661,7 @@ test('menu sharing previews only the outgoing checkpoint before offering pinned 
   for (const choice of ['', '1', '2']) {
     const { stdout, stderr } = await offlineMenu(root, cwd, [
       ['Choose: ', '4'], ['Project folder (paste its full path): ', cwd], ['Task number', '1'],
-      [resumePrompt, 's'], ['Agent (', choice], ...(choice ? [['Press Enter to return', '']] : []),
+      [resumePrompt, 's'], ['Agent (', choice], choice ? ['Press Enter to return', ''] : [resumePrompt, 'no'],
     ]);
     assert.equal(stderr, '');
     const output = stdout.split('Offline preview.')[1];

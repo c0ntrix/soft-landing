@@ -1,10 +1,10 @@
-import { createInterface } from 'node:readline';
-import { stdin, stdout } from 'node:process';
+import { stdout } from 'node:process';
 import { lstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { hash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
+import { ask, confirm, discardInputWhile, unsafeInput } from './menu-input.js';
 import { launchClaude } from './claude.js';
 import { mcpConfig } from './mcp-config.js';
 import { main, PreviewChanged, printSharePreview } from './cli.js';
@@ -16,78 +16,8 @@ import { projectFolder } from './inputs.js';
 import { codexEnv } from './profile.js';
 import { RunStore, inspectCheckpointFiles } from './store.js';
 
-const unsafeInput = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/;
-const readlineEdits = new Set(['a', 'b', 'd', 'e', 'f', 'k', 'l', 'n', 'p', 'u', 'w', 'y']);
-
-async function ask(text, { multiline = false } = {}) {
-  if (stdin.readableEnded) return null;
-  const terminal = !!(stdin.isTTY && stdout.isTTY);
-  const bracketedPaste = terminal && multiline && process.env.TERM !== 'dumb';
-  const rl = createInterface({ input: stdin, output: stdout, terminal, prompt: text, crlfDelay: Infinity });
-  const lines = [];
-  let answer, pastedTail, invalid = false, pasting = false;
-  let singleKey, typed, erased;
-  function onData(chunk) {
-    if (terminal) {
-      singleKey = chunk.length === 1;
-      typed = erased = false;
-    }
-    // Readline keeps an unfinished line private for redirected input.
-    else if (answer !== undefined && !/[\r\n]$/.test(chunk)) invalid = true;
-  }
-  function onKey(character, key) {
-    if (key.name === 'paste-start') pasting = true;
-    else if (key.name === 'paste-end') {
-      pasting = false;
-      // Enter can arrive after the paste marker, completing a literal "." or "/cancel".
-      pastedTail = rl.line;
-    } else if (!pasting && singleKey && key.ctrl && readlineEdits.has(key.name)) return;
-    else if (unsafeInput.test(key.sequence) && (pasting || (key.ctrl && !key.code) || !key.name || key.name === 'undefined')) invalid = true;
-    else if (key.name === 'backspace' || key.name === 'delete' || (key.meta && key.name === 'd')) erased = true;
-    else if (character && key.name !== 'return' && key.name !== 'enter') typed = true;
-  }
-  if (terminal) {
-    stdin.prependListener('data', onData);
-    stdin.on('keypress', onKey);
-  } else stdin.on('data', onData);
-  rl.on('SIGTSTP', () => rl.close());
-  try {
-    // Supporting terminals mark pasted text, so a literal dot inside it is safe.
-    if (bracketedPaste) stdout.write('\x1b[?2004h');
-    await new Promise(resolve => {
-      rl.once('close', resolve);
-      // A single paste can emit many lines before readline yields to the next question.
-      rl.on('line', line => {
-        const literal = pasting || line === pastedTail;
-        pastedTail = undefined;
-        // Keep fast corrections, but reject unmarked input that also submits
-        // the edited answer in the same read (e.g. "n", Backspace, "y", Enter).
-        if (answer !== undefined || unsafeInput.test(line) || (typed && erased)) invalid = true;
-        typed = erased = false;
-        if (!multiline) answer = line.trim();
-        else if (!literal && line === '.') answer = lines.join('\n').trim();
-        else if (!literal && line === '/cancel') answer = null;
-        else {
-          lines.push(line);
-          rl.setPrompt('');
-          return;
-        }
-        resolve();
-      });
-      rl.prompt();
-    });
-    if (rl.closed || stdin.readableEnded) return null;
-    if (invalid || rl.line || pasting) {
-      console.error('\nNotice: Unexpected input. Use plain text and answer one prompt at a time.');
-      return null;
-    }
-    return answer;
-  } finally {
-    if (bracketedPaste) stdout.write('\x1b[?2004l');
-    stdin.off('keypress', onKey);
-    stdin.off('data', onData);
-    rl.close();
-  }
+function runCodex(args, context = {}) {
+  return discardInputWhile(() => main(args, { ...context, menu: true }));
 }
 
 function pastedPath(value) {
@@ -242,21 +172,20 @@ async function savedTasks(cwd) {
   }
   console.log('\nVerify changes and unconfirmed actions before continuing.');
   const options = ['--cwd', cwd, '--run', run.id];
-  const context = { menu: true, reviewed: run, reviewedFiles };
+  const context = { reviewed: run, reviewedFiles };
+  const share = run.checkpoint?.source === 'agent';
+  if (share) console.log('Press s to preview sharing this checkpoint.');
   while (true) {
     console.log();
-    const action = (await ask('Resume this task? (y/N, q = quota, s = preview sharing): '))?.toLowerCase();
+    const action = await confirm('Resume this task? (y/N, q = quota): ', share ? ['q', 's'] : ['q']);
     if (action === 's') {
-      if (run.checkpoint?.source !== 'agent') {
-        console.log('This task has no agent checkpoint to share yet.');
-        continue;
-      }
       const args = printSharePreview(cwd, run.id);
       console.log('\nCheck for private details before connecting an agent. Choose a format to see settings.');
-      return showMcpConfig({ cwd, args, id: run.id });
+      if (await showMcpConfig({ cwd, args, id: run.id })) return;
+      continue;
     }
     if (action === 'y') {
-      try { return await main(['resume', ...options], context); }
+      try { return await runCodex(['resume', ...options], context); }
       catch (error) {
         if (!(error instanceof PreviewChanged)) throw error;
         console.log('\n' + error.message + '\n');
@@ -265,7 +194,8 @@ async function savedTasks(cwd) {
       }
     }
     if (action !== 'q') return;
-    try { await main(['limits', ...options], context); }
+    console.log('Checking live quota…');
+    try { await runCodex(['limits', ...options], context); }
     catch (error) { console.error(plain('Could not check live quota. ' + error.message)); }
   }
 }
@@ -294,6 +224,7 @@ async function showMcpConfig({ cwd, args, id } = {}) {
   }
   console.log('Checkpoints only. No quota monitoring or automatic pause.');
   await ask('\nPress Enter to return to the menu: ');
+  return true;
 }
 
 async function openClaude() {
@@ -305,7 +236,7 @@ async function openClaude() {
   console.log(`\nProject: ${cwd}\n${quotaPreview(settings.config)}`);
   console.log('Claude uses your account and can read portable checkpoints here.');
   console.log('Soft Landing replaces the status line for this session. No automatic pause without recent quota data.');
-  if ((await ask('Open Claude Code? (y/N): '))?.toLowerCase() !== 'y') return;
+  if (!await confirm('Open Claude Code? (y/N): ')) return;
   await launchClaude(cwd, settings.config, session || undefined);
 }
 
@@ -325,8 +256,8 @@ while (true) {
   if (choice === null || choice === '0') { process.exitCode = 0; break; }
   process.exitCode = 0;
   try {
-    if (choice === '1') await main(['doctor'], { menu: true });
-    else if (choice === '2') await main(['limits'], { menu: true });
+    if (choice === '1') await runCodex(['doctor']);
+    else if (choice === '2') await runCodex(['limits']);
     else if (choice === '3') {
       const cwd = await project();
       console.log('Type or paste one or more lines. Finish with . on its own line, or /cancel to go back.');
@@ -342,8 +273,8 @@ while (true) {
       console.log(`Task:\n  ${prompt.replaceAll('\n', '\n  ')}\n`);
       const access = config.sandbox === 'read-only' ? 'runs in a read-only sandbox' : 'can edit project files';
       console.log(`This task uses your Codex quota and ${access}.\nKeep this window open. Ctrl+C requests an orderly pause.`);
-      if ((await ask('Start this task? (y/N): '))?.toLowerCase() !== 'y') continue;
-      await main(['start', '--cwd', cwd, `--prompt=${prompt}`], { menu: true, reviewedConfig: config });
+      if (!await confirm('Start this task? (y/N): ')) continue;
+      await runCodex(['start', '--cwd', cwd, `--prompt=${prompt}`], { reviewedConfig: config });
     } else if (choice === '4') {
       await savedTasks(await project());
     } else if (choice === '5') {
@@ -353,7 +284,7 @@ while (true) {
         child.on('error', reject); child.on('exit', resolve);
       });
       if (code !== 0) throw new Error('Sign-in did not complete. Please try again.');
-      await main(['doctor']);
+      await runCodex(['doctor']);
     } else if (choice === '6') await showExample();
     else if (choice === '7') await showMcpConfig();
     else if (choice === '8' && process.platform !== 'win32') await openClaude();
