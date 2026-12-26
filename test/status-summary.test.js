@@ -79,6 +79,8 @@ test('CLI summarizes the last valid checkpoint and unknown actions without chang
     'Verify', 'Checkpoint next step: Read the draft and check the receipt.',
   ]) assert.ok(summary.stdout.includes(expected), summary.stdout);
   assert.doesNotMatch(summary.stdout, /npm run lint/);
+  assert.ok(summary.stdout.indexOf('Checkpoint next step:') < summary.stdout.indexOf('Unknown actions:'));
+  assert.match(summary.stdout.trimEnd(), /Safe next step: Verify .*before continuing\.$/);
 
   const normal = status('--run', store.id);
   assert.equal(normal.status, 0, normal.stderr);

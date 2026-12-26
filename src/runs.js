@@ -151,15 +151,13 @@ export function formatRunSummary(state) {
     summaryList('Tests recorded in checkpoint', checkpoint?.tests, missing),
     summaryList('Open in checkpoint', checkpoint?.open),
     summaryList('Uncertain in checkpoint', checkpoint?.uncertain),
+    `Checkpoint next step: ${checkpoint?.nextStep || missing}`,
     summaryList('Unknown actions', unknownActions),
   ];
   if (unknownDeliveries.length) lines.push(summaryList('Unknown warning deliveries', unknownDeliveries));
   if (state.error) lines.push(`Error: ${state.error}`);
   if (state.needsAttention) lines.push(`Needs attention: ${state.needsAttention}`);
-  lines.push(
-    ...policy,
-    'Safe next step: Verify the workspace and check any uncertain outcomes before continuing.',
-    `Checkpoint next step: ${checkpoint?.nextStep || missing}`,
-  );
+  // The recorded plan can predate an action whose receipt was lost.
+  lines.push(...policy, 'Safe next step: Verify the workspace and check any uncertain outcomes before continuing.');
   return lines.filter(Boolean).join('\n');
 }
