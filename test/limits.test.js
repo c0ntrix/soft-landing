@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LimitMonitor } from '../src/limits.js';
+import { LimitMonitor, validateSavedMonitor } from '../src/limits.js';
 import { validateConfig } from '../src/config.js';
 
 const now = 1000000, reset = 5000;
@@ -76,6 +76,53 @@ test('a malformed pool update blocks an overlapping read until a clean full read
   assert.equal(m.ingest(bad, now + 1, false, updates).canStart, false);
   assert.equal(m.ingest(payload(), now + 2, true, updates).canStart, false);
   assert.equal(m.ingest(payload(), now + 3, true).canStart, true);
+});
+test('malformed pool IDs block a turn without saving unusable quota keys', () => {
+  for (const id of ['', ' ', 'broken\nname', 'broken\rname', 'a\u2028b', 'a\u2029b']) {
+    const m = make();
+    const data = { rateLimitsByLimitId: { codex: payload().rateLimits, [id]: { primary: window(95) } } };
+    const held = m.ingest(data, now, true);
+    assert.equal(held.health, 'unknown');
+    assert.equal(held.canStart, false);
+    assert.deepEqual(held.actions.map(a => a.key), ['data']);
+    const saved = JSON.parse(JSON.stringify(m.saved()));
+    validateSavedMonitor(saved);
+    assert.deepEqual(saved.expected, { 'codex/primary': true, 'codex/secondary': true });
+    assert.deepEqual(saved.sent, {});
+    const resumed = new LimitMonitor(validateConfig(), saved);
+    assert.equal(resumed.ingest({ rateLimits: { primary: window(5) } }, now + 1, true).canStart, false);
+    assert.equal(resumed.ingest(payload(), now + 2, true).canStart, true);
+  }
+  assert.throws(() => validateSavedMonitor({ expected: { '/primary': true } }), /Invalid saved quota windows/);
+});
+test('a malformed pool report survives sparse updates and an overlapping reply, then clears on a clean read', () => {
+  for (const invalid of [
+    { rateLimitsByLimitId: { '': { primary: window(5) } } },
+    ...['', 'a\nb', false, 1, {}].map(limitId => ({ rateLimits: { limitId, primary: window(5) } })),
+    ...[false, 'oops', [], [payload().rateLimits]].map(rateLimitsByLimitId => ({ ...payload(), rateLimitsByLimitId })),
+  ]) {
+    const m = make({ limitIds: ['codex'] }), updates = new Map();
+    assert.equal(m.ingest(payload(), now, true).canStart, true);
+    assert.equal(m.ingest(invalid, now + 1, false, updates).canStart, false);
+    assert.equal(m.ingest({ rateLimits: { primary: window(5) } }, now + 2, false, updates).canStart, false);
+    assert.equal(m.ingest(payload(), now + 3, true, updates).canStart, false);
+    validateSavedMonitor(m.saved());
+    assert.equal(m.ingest(payload(), now + 4, true).canStart, true);
+  }
+});
+test('empty pool maps and null legacy IDs still use Codex, and named pools preserve their exact IDs', () => {
+  for (const rateLimitsByLimitId of [null, {}, undefined]) {
+    const m = make();
+    const result = m.ingest({ rateLimitsByLimitId, rateLimits: { limitId: null, primary: window(5) } }, now, true);
+    assert.equal(result.canStart, true);
+    assert.equal(result.windows[0].key, 'codex/primary');
+  }
+  const id = 'provider/gpt-5.3-codex-spark';
+  const m = make();
+  assert.equal(m.ingest({ rateLimitsByLimitId: { [id]: { primary: window(5) } } }, now, true).canStart, true);
+  assert.equal(m.ingest({ rateLimits: { limitId: id, primary: window(95) } }, now + 1).canStart, false);
+  validateSavedMonitor(m.saved());
+  assert.deepEqual(m.saved().expected, { [id + '/primary']: true });
 });
 test('duplicate missing data warnings suppressed until recovery and another outage', () => {
   const m = make(); assert.equal(m.evaluate(now).actions.length, 1); assert.equal(m.evaluate(now + 1).actions.length, 0);

@@ -2,9 +2,10 @@ import { weekdayFormatter } from './config.js';
 
 const windowNames = ['primary', 'secondary', 'individual'];
 const afterExpiry = Symbol('undated usage after expiry');
+const invalidPool = Symbol('unidentified quota pool');
+const record = value => value && typeof value === 'object' && !Array.isArray(value);
 
 export function validateSavedMonitor(saved = {}) {
-  const record = value => value && typeof value === 'object' && !Array.isArray(value);
   const dictionary = (value, valid) => value === undefined || (record(value) &&
     Object.entries(value).every(([key, entry]) => /^.+\/(primary|secondary|individual)$/.test(key) && valid(entry)));
   if (!record(saved) || !dictionary(saved.expected, entry => entry === true) ||
@@ -97,16 +98,25 @@ export class LimitMonitor {
       this.ordinaryUsageBlocked = false;
     }
     const map = payload?.rateLimitsByLimitId;
-    const incoming = map && Object.keys(map).length ? map : payload?.rateLimits ? { [payload.rateLimits.limitId || 'codex']: payload.rateLimits } : {};
+    const incoming = map != null && !record(map) ? [[null, null]] : Object.entries(map ?? {});
+    const legacy = payload?.rateLimits;
+    if (!incoming.length && legacy != null) incoming.push([legacy.limitId ?? 'codex', legacy]);
     // A sparse event supersedes only the fields it supplied. Seed the full
     // read with those observations, retaining their original freshness times.
     if (full) this.buckets = new Map(updates);
-    for (const [id, value] of Object.entries(incoming)) {
+    for (const [id, value] of incoming) {
+      // An unidentified pool cannot be excluded by name or saved as a
+      // window key. Hold through overlapping replies until a clean read.
+      if (typeof id !== 'string' || id !== id.trim() || !/^.+$/.test(id)) {
+        this.buckets.set(invalidPool, true);
+        if (!full) updates?.set(invalidPool, true);
+        continue;
+      }
       const bucket = this.buckets.get(id) || { windows: {} };
       const changed = !full && updates ? updates.get(id) || { windows: {}, explicitFields: new WeakMap() } : null;
       this.buckets.set(id, bucket);
       if (changed) updates.set(id, changed);
-      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      if (!record(value)) {
         // Keep the observed pool and any prior windows until a clean read.
         bucket.invalid = true;
         if (changed) changed.invalid = true;
@@ -155,8 +165,10 @@ export class LimitMonitor {
     const fiveHourThresholds = dayThresholds || this.config;
     let blocked = this.ordinaryUsageBlocked;
     const ids = this.config.limitIds.includes('*') ? [...new Set([...this.buckets.keys(), ...Object.keys(this.expected).map(key => key.slice(0, key.lastIndexOf('/')))])] : this.config.limitIds;
+    if (this.buckets.has(invalidPool)) issues.push('Invalid quota pool data');
     if (!ids.length) issues.push('No limit buckets available');
     for (const id of ids) {
+      if (id === invalidPool) continue;
       const bucket = this.buckets.get(id);
       if (!bucket || bucket.invalid || (!bucket.uncapped && !Object.keys(bucket.windows).length)) {
         issues.push(`${id}: limit data unavailable`); continue;
