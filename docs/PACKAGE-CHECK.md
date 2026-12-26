@@ -8,10 +8,11 @@ in place of `FILE.zip`.
 **macOS**
 
 ```sh
-shasum -a 256 -c FILE.zip.sha256
+tr -d '\r' < FILE.zip.sha256 | shasum -a 256 -c -
 ```
 
-Look for `OK` beside the correct filename.
+Look for `OK` beside the correct filename. The first command handles
+Windows line endings in checksum files. It leaves both files intact.
 
 **Windows PowerShell**
 

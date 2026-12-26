@@ -26,6 +26,9 @@ def verify_source_rebuild(base):
     # Keep this source-only regression offline and out of release artifacts.
     runpy.run_path(str(ROOT / 'scripts/build-release.py'))['source'](base)
     archive = base / f'soft-landing-{VERSION}-source.zip'
+    # This runs on Windows too. macOS shasum reads a CR as part of the filename.
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    assert archive.with_suffix('.zip.sha256').read_bytes() == f'{digest}  {archive.name}\n'.encode('ascii')
     with zipfile.ZipFile(archive) as zipped:
         zipped.extractall(base)
     tree = base / archive.stem
@@ -57,8 +60,8 @@ def verify(target, codex_check=False):
         raise SystemExit('Run this check on a supported Windows x64 or macOS machine.')
     assert target == native, f'Run {target} package on its native OS/architecture, not {native}'
     archive = ROOT / 'dist' / f'soft-landing-{VERSION}-{target}.zip'
-    expected = archive.with_suffix('.zip.sha256').read_text().split()[0]
-    assert hashlib.sha256(archive.read_bytes()).hexdigest() == expected
+    expected = hashlib.sha256(archive.read_bytes()).hexdigest()
+    assert archive.with_suffix('.zip.sha256').read_text(encoding='ascii') == f'{expected}  {archive.name}\n'
     with tempfile.TemporaryDirectory(prefix='soft landing package ') as tmp:
         base = Path(tmp)
         verify_source_rebuild(base)

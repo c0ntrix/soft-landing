@@ -142,7 +142,9 @@ def write_zip(folder, destination):
             info.external_attr = (0o100755 if executable else 0o100644) << 16
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, path.read_bytes())
-    destination.with_suffix(destination.suffix + '.sha256').write_text(f'{digest(destination.read_bytes())}  {destination.name}\n')
+    # Keep one LF even on Windows so Unix checksum tools read the exact ZIP name.
+    checksum = f'{digest(destination.read_bytes())}  {destination.name}\n'
+    destination.with_suffix(destination.suffix + '.sha256').write_bytes(checksum.encode('ascii'))
     print(destination, flush=True)
 
 def build(platform, out):
