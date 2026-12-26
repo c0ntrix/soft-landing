@@ -1,5 +1,6 @@
 // Local stdio server. All files belong to the test's disposable project.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
@@ -60,8 +61,9 @@ input.on('line', line => {
       return;
     }
     writeFileSync('resume-input.txt', params.input[0].text);
-    reply({ turn: { id: 'two' } });
-    notify('turn/completed', { turnId: 'two', turn: { id: 'two', status: 'completed' } });
+    const turnId = randomUUID();
+    reply({ turn: { id: turnId } });
+    notify('turn/completed', { turnId, turn: { id: turnId, status: 'completed' } });
   } else if (method === 'turn/start') {
     writeFileSync('draft.md', 'original\n', { flag: 'wx' });
     reply({ turn: { id: 'one' } });

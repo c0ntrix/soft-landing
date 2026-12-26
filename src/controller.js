@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { AppServer } from './rpc.js';
 import { journalItem } from './journal.js';
 import { LimitMonitor } from './limits.js';
-import { checkResumeThread, continuationPrompt, observeTool, recoverActions, withGuidance } from './recovery.js';
+import { beginTurn, checkResumeThread, confirmTurn, continuationPrompt, observeTool, queueGuidance, recoverActions } from './recovery.js';
 import { assertSameHome, checkedOwner, mismatchedSetting, sameWorkspace } from './profile.js';
 import { RunStore, snapshot } from './store.js';
 import { parseAgentMessage } from './checkpoints.js';
@@ -178,7 +178,7 @@ export class Controller extends EventEmitter {
       // Older versions only recorded the status before sending turn/start.
       if (this.state.status === 'starting' && !this.state.turnId) this.state.startPending = true;
       this.state.config = storedConfig(this.config);
-      if (resumePrompt) this.state.pendingResumePrompt = withGuidance(this.state.pendingResumePrompt, resumePrompt);
+      queueGuidance(this.state, resumePrompt);
       // A manual pause belongs to the old turn, never to its continuation.
       this.state.pendingWarnings = (this.state.pendingWarnings || []).filter(w => w.key !== 'user');
       this.state.warnings ||= [];
@@ -282,7 +282,7 @@ export class Controller extends EventEmitter {
     if (this.finished || !this.ready) throw new Error('Controller is not ready');
     this.ready = false;
     if (resumePrompt) {
-      this.state.pendingResumePrompt = withGuidance(this.state.pendingResumePrompt, resumePrompt);
+      queueGuidance(this.state, resumePrompt);
       this.persist();
     }
     // Thread setup or user delay can outlive the preflight data while other sessions consume quota.
@@ -296,20 +296,9 @@ export class Controller extends EventEmitter {
     // Setup can cross the stop threshold and recover before this final read.
     // The next drop must still reach the new turn, including on first start.
     this.monitor.rearmHandoffs(this.state.limits.windows);
-    const { lastTurnCheckpointSaved, startPending, startAfterTurnId, pendingResumePrompt, unconfirmedResumePrompt } = this.state;
-    const previous = { lastTurnCheckpointSaved, startPending, startAfterTurnId, pendingResumePrompt, unconfirmedResumePrompt };
     const prompt = this.resuming || resumePrompt !== undefined ? continuationPrompt(this.state) : this.state.goal;
-    // Once the request may have left this process, its instructions are
-    // evidence only. A definite RPC rejection restores them for manual retry.
-    if (pendingResumePrompt) {
-      this.state.unconfirmedResumePrompt = withGuidance(unconfirmedResumePrompt, pendingResumePrompt);
-      delete this.state.pendingResumePrompt;
-    }
+    const previous = beginTurn(this.state, this.lastSeenTurnId);
     this.state.error = null;
-    this.state.startPending = true;
-    // A user may have worked on this thread since our last managed turn.
-    this.state.startAfterTurnId = this.lastSeenTurnId ?? this.state.lastTurnId;
-    this.state.lastTurnCheckpointSaved = false;
     this.state.status = 'starting';
     this.store.event('turn-start-requested', { threadId: this.state.threadId }); this.persist();
     const params = { threadId: this.state.threadId, input: [{ type: 'text', text: `${prompt}\nCurrent observed quota: ${JSON.stringify(this.state.limits.windows.map(w => ({ key: w.key, remaining: w.remaining, resetsAt: w.resetsAt })))}. Mode: ${this.config.mode}.` }] };
@@ -321,7 +310,7 @@ export class Controller extends EventEmitter {
       this.earlyEvents = [];
       this.turnRequested = true;
       const { turn } = await this.rpc.request('turn/start', params);
-      if (!this.finished) this.activateTurn(turn?.id);
+      if (!this.finished) this.activateTurn(turn?.id, previous);
     } catch (error) {
       // A definite rejection did not create a turn. Keep the last actual
       // turn's evidence available for manual retry.
@@ -358,21 +347,14 @@ export class Controller extends EventEmitter {
     for (const record of recovered) this.store.event('recovered-actions', record);
     this.emit('notice', 'Codex history contains actions missing from the local log. Their outcomes need verification.');
   }
-  activateTurn(id) {
+  activateTurn(id, previous) {
     if (typeof id !== 'string' || !id.trim() || id === this.state.lastTurnId || this.previousTurns?.has(id)) {
       throw new Error('Codex returned an unexpected turn ID. Inspect the saved thread before resuming.');
     }
     this.previousTurns = null;
     this.state.turnId = id;
     this.state.status = 'running';
-    delete this.state.startPending;
-    delete this.state.startAfterTurnId;
-    // Keep scope changes even if the new turn never reaches a checkpoint.
-    // A receipt confirms the start, not the outcome of an instruction.
-    if (this.state.unconfirmedResumePrompt) {
-      this.state.priorGuidance = withGuidance(this.state.priorGuidance, this.state.unconfirmedResumePrompt);
-    }
-    delete this.state.unconfirmedResumePrompt;
+    confirmTurn(this.state, previous);
     this.state.needsAttention = this.unsupportedRequest ?? null;
     const early = this.earlyEvents;
     // Drop provisional observations from other turns. Keep matching actions

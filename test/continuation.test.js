@@ -32,7 +32,7 @@ for (const [gate, option] of [['initial', '--prompt'], ['scoped', '--prompt-file
     const selected = ['--run', paused.id];
     const status = () => JSON.parse(run('status', [...selected, '--json']));
     const turns = () => readFileSync(join(cwd, 'turns.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
-    const guidance = 'Leave chapter two untouched.';
+    const guidance = 'Leave chapter two untouched. If this is the final edition:\n\nKeep the title.';
     const file = join(cwd, 'new guidance.md');
     if (option === '--prompt-file') writeFileSync(file, guidance);
     run('resume', [...selected, option, option === '--prompt-file' ? file : guidance], gate);
@@ -45,7 +45,9 @@ for (const [gate, option] of [['initial', '--prompt'], ['scoped', '--prompt-file
 
     if (gate === 'initial') {
       run('resume', [...selected, option, guidance], gate);
-      run('resume', [...selected, option, 'Keep the title.'], gate);
+      // The last paragraph of the conditional is now an unconditional
+      // instruction. A retry of that exact instruction should only count once.
+      for (let i = 0; i < 2; i++) run('resume', [...selected, option, 'Keep the title.'], gate);
       assert.equal(status().pendingResumePrompt, guidance + '\n\nKeep the title.');
     }
     run('resume', selected);

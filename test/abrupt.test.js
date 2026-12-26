@@ -48,8 +48,8 @@ async function start(t, scenario) {
     assert.ifError(result.error);
     return result;
   }
-  function resume() {
-    const result = run('resume', '--run', id);
+  function resume(...extra) {
+    const result = run('resume', '--run', id, ...extra);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(state().status, 'turn-completed');
     return JSON.parse(read('resume-input.txt').split('\n')[1]);
@@ -93,8 +93,13 @@ test('a lost turn receipt carries guidance as unconfirmed evidence, never as a f
   assert.ok(prompt.includes('.soft-landing/runs/' + id + '/events.jsonl'));
   assert.match(prompt, /Respect its restrictions/);
   assert.doesNotMatch(prompt, /User continuation: Record the review/);
-  assert.equal(state().unconfirmedResumePrompt, undefined);
-  assert.equal(state().priorGuidance, guidance);
+  assert.equal(state().unconfirmedResumePrompt, guidance);
+  assert.equal(state().priorGuidance, undefined);
+  const later = 'Review the footnotes.';
+  assert.equal(resume('--prompt', later).unconfirmedResumePrompt, guidance);
+  assert.equal(state().priorGuidance, later);
+  assert.equal(state().unconfirmedResumePrompt, guidance);
+  assert.equal(read('receipt.txt'), 'recorded\n');
 });
 
 test('after a hard kill, resume reports an unfinished command found only in the interrupted turn history', posix, async t => {

@@ -1,8 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { continuationPrompt, observeTool, recoverActions } from '../src/recovery.js';
+import { beginTurn, confirmTurn, continuationPrompt, observeTool, queueGuidance, recoverActions } from '../src/recovery.js';
 import { formatRunSummary } from '../src/runs.js';
 import { taskPreview } from '../src/terminal.js';
+
+test('a rejected start restores the exact retry boundary and all earlier uncertainty', () => {
+  const state = { lastTurnId: 'old', startPending: true, startAfterTurnId: 'old',
+    unconfirmedResumePrompt: 'Publish one receipt.', pendingResumePrompt: 'Leave my edits.' };
+  const paragraph = 'Keep the illustration.\n\nSkip pages 2–3.';
+  queueGuidance(state, paragraph);
+  const saved = structuredClone(state);
+  const previous = beginTurn(state, 'other');
+  assert.equal(state.startAfterTurnId, 'other');
+  assert.equal(state.unconfirmedResumePrompt, saved.unconfirmedResumePrompt + '\n\n' + saved.pendingResumePrompt);
+  Object.assign(state, previous);
+  queueGuidance(state, paragraph);
+  assert.deepEqual(JSON.parse(JSON.stringify(state)), saved);
+  const retry = beginTurn(state, 'other');
+  confirmTurn(state, retry);
+  assert.equal(state.unconfirmedResumePrompt, saved.unconfirmedResumePrompt);
+  assert.equal(state.priorGuidance, saved.pendingResumePrompt);
+  assert.equal(state.pendingGuidanceStart, undefined);
+});
 
 test('a long list of unconfirmed commands stays inspectable without crowding out the actual task', () => {
   const state = { id: 'notes', goal: 'Verify the notes.', tools: {}, pendingResumePrompt: 'Keep both files.' };

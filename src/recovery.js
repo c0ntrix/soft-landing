@@ -12,11 +12,44 @@ export function checkResumeThread(state) {
   if (!state.goal?.trim()) throw new Error('The saved task has no objective. Inspect its checkpoint before starting a new run.');
 }
 
-// Preserve restrictions from each blocked attempt in the order they were given.
-// Retrying the same command should not duplicate the last instruction.
-export function withGuidance(previous, text) {
-  if (!text || text === previous || previous?.endsWith('\n\n' + text)) return previous;
+function append(previous, text) {
   return previous ? previous + '\n\n' + text : text;
+}
+
+// A retry matches the last complete instruction, never just its final paragraph.
+export function queueGuidance(state, text) {
+  const previous = state.pendingResumePrompt;
+  if (!text || text === previous?.slice(state.pendingGuidanceStart)) return;
+  state.pendingGuidanceStart = previous ? previous.length + 2 : 0;
+  state.pendingResumePrompt = append(previous, text);
+}
+
+// From the last save before dispatch, treat the instructions as possibly
+// delivered. Only a definite rejection or a local hold can roll this back.
+const startFields = ['lastTurnCheckpointSaved', 'startPending', 'startAfterTurnId',
+  'pendingResumePrompt', 'pendingGuidanceStart', 'unconfirmedResumePrompt'];
+
+export function beginTurn(state, lastSeenTurnId) {
+  const previous = Object.fromEntries(startFields.map(key => [key, state[key]]));
+  if (state.pendingResumePrompt) {
+    state.unconfirmedResumePrompt = append(state.unconfirmedResumePrompt, state.pendingResumePrompt);
+    delete state.pendingResumePrompt;
+    delete state.pendingGuidanceStart;
+  }
+  state.startPending = true;
+  state.startAfterTurnId = lastSeenTurnId ?? state.lastTurnId;
+  state.lastTurnCheckpointSaved = false;
+  return previous;
+}
+
+export function confirmTurn(state, previous) {
+  delete state.startPending;
+  delete state.startAfterTurnId;
+  // This receipt only covers instructions sent with this turn. An earlier
+  // lost receipt stays uncertain even if every later turn succeeds.
+  if (previous.pendingResumePrompt) state.priorGuidance = append(state.priorGuidance, previous.pendingResumePrompt);
+  if (previous.unconfirmedResumePrompt) state.unconfirmedResumePrompt = previous.unconfirmedResumePrompt;
+  else delete state.unconfirmedResumePrompt;
 }
 
 function actionTarget(item) {
