@@ -5,14 +5,14 @@ body:
     id: environment
     attributes:
       label: Your setup
-      description: OS, CPU architecture, Soft Landing version and Codex version.
+      description: OS, CPU architecture, Soft Landing version, coding agent and its version.
     validations:
       required: true
   - type: textarea
     id: reproduce
     attributes:
       label: What happened?
-      description: Steps, expected result and actual result. Remove project secrets and account details.
+      description: Include the menu option or command, expected result and actual result. Remove private paths, secrets and account details.
     validations:
       required: true
   - type: textarea

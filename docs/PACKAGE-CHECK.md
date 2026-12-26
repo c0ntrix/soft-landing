@@ -36,8 +36,9 @@ gh attestation verify FILE.zip --repo c0ntrix/soft-landing
 
 Check the signing workflow and source revision against the release tag.
 GitHub documents [what a build attestation establishes](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds).
-The installers themselves are unsigned. Review [what they change](../SECURITY.md)
-and [install into an empty extraction folder](../INSTALLATION.md).
+The launchers and installers are unsigned. Review [what they change](../SECURITY.md)
+and [extract into an empty folder](../INSTALLATION.md#2-open-the-menu).
+Use **OPEN** from that folder or **INSTALL** for a Codex skill and shortcut.
 
 ## Rebuild from source
 
@@ -56,12 +57,16 @@ includes `SOURCE-FILES.json`. Rebuilding it ignores unrelated local notes.
 
 The [package workflow](https://github.com/c0ntrix/soft-landing/actions/workflows/release.yml)
 runs on Windows x64, macOS Apple silicon and macOS Intel. Each native job
-builds its ZIP, verifies the manifest and exercises a temporary installation.
+builds its ZIP, verifies the manifest and exercises both launch paths.
 
 - Reject damaged files and a truncated installer. Preserve an existing skill,
   its backup and unrelated shortcuts on update.
-- Launch the menu and CLI with the bundled runtime. Check paths with spaces,
-  non-ASCII characters, moved profile aliases and a missing Codex executable.
+- Run **OPEN** without installing. Try the offline example and connect a
+  local checkpoint client. Reject damaged app files and a mixed extracted
+  and installed profile.
+- Run **INSTALL** in a temporary profile. Launch the menu and CLI with the
+  bundled runtime. Check paths with spaces, non-ASCII characters, moved
+  profile aliases and a missing Codex executable.
 - Use a scripted app-server to start, checkpoint and resume a task. Ensure
   the offline preview works without access to a real account.
 

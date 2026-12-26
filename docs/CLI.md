@@ -76,7 +76,9 @@ loaded thread's provider on [supported servers](INTEGRATION.md).
 A reset time on the clock alone cannot confirm a refill.
 
 To change direction, add `--prompt "Keep the title."` or `--prompt-file FILE`
-to `resume`. Review the guidance in the summary or menu.
+to `resume`. Review the guidance in the summary or menu. Keep the original
+text until you can see it there. A wrong project, profile or account can
+stop the request before the new instructions are saved.
 
 | Label | What to check |
 | --- | --- |
@@ -85,15 +87,18 @@ to `resume`. Review the guidance in the summary or menu.
 | Earlier | A turn containing these instructions started. Check the actual outcome. |
 
 Menu option **4** offers the same offline review, most recent activity first.
-Press `s` for a [sharing preview](AGENT-SETUP.md#share-one-managed-codex-checkpoint).
-Use `n` and `p` to change pages. After selecting a task, `q` checks live
-quota, `y` resumes and Enter goes back. If a checked file changes while
-the preview is open, the menu shows the updated list and asks again.
+Use `n` and `p` to change pages and enter a number shown on the current
+page. For a managed task, `q` checks live quota, `y` resumes and Enter goes
+back. If Codex saved an agent checkpoint, `s` opens a
+[sharing preview](AGENT-SETUP.md#share-one-managed-codex-checkpoint).
+If a checked file changes during review, the menu shows the updated list
+and asks again.
 
 ## Scripts
 
 - `doctor --json` separates working setup (`ok`) from sufficient quota
-  (`canStart`). An unavailable sandbox may only surface on the first task.
+  with the defaults (`canStart`). An unavailable sandbox may only surface
+  on the first task.
 - `status --json` returns an array with counts of unconfirmed actions and
   deliveries. An empty project returns `[]`. `status --run ID --json`
   returns one object including tool and warning records.
@@ -106,8 +111,9 @@ the preview is open, the menu shows the updated list and asks again.
 | 1 | Invalid input, setup or storage error, or a start held before a turn. Check the message and any saved run ID. |
 | 2 | Failed setup check, blocking quota check, or a turn that needs attention, failed or was interrupted. |
 
-A completed turn can still lack a recent checkpoint. Check the result
-against your goal before treating the work as done.
+The `claude` preview passes through the Claude process's exit code. For a
+Codex task, a completed turn can still lack a recent checkpoint. Check the
+result against your goal before treating the work as done.
 
 ## Configuration
 
@@ -188,3 +194,7 @@ Verify that the controller and its app-server stopped. Check separately
 launched processes and external effects. Only then use
 `unlock --cwd "/path/to/project"` to remove a stale lock. Read the summary
 before resuming. Never run two clients against the same task.
+
+If the latest save failed, an earlier step may already be done. Compare
+the journal, Codex thread and current files. Check external receipts before
+repeating a command. A missing receipt alone cannot establish that it failed.

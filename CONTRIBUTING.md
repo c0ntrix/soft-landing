@@ -2,7 +2,8 @@
 
 Start with the behavior you want to improve. A useful bug report includes
 the steps, expected result, actual result, OS, CPU architecture and versions
-of Soft Landing and Codex. [Report a bug](https://github.com/c0ntrix/soft-landing/issues/new/choose)
+of Soft Landing and the coding agent you used. Include the menu option or
+CLI command. [Report a bug](https://github.com/c0ntrix/soft-landing/issues/new/choose)
 with a small redacted example. Keep private projects and task records out
 of reports. See [security reporting](SECURITY.md#reporting-problems).
 
@@ -13,6 +14,7 @@ Use Node.js 22+ in the repository root. No npm dependencies are required.
 ```sh
 node --test test/*.test.js
 node scripts/offline-demo.js
+node scripts/benchmark.js
 node src/menu.js
 ```
 

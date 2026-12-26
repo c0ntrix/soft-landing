@@ -59,6 +59,10 @@ At the [configured thresholds](CLI.md#configuration) the controller sends
 handoff asks Codex to end the turn at a safe boundary. If the grace period
 expires, the controller requests `turn/interrupt`.
 
+The controller rechecks queued notices when a reset time or window
+duration arrives late. If a five-hour rule turns a queued pause into a
+warning, a later drop to the pause threshold can still stop the turn.
+
 A matching receipt confirms delivery. Checkpoint validity and tool outcomes
 are separate facts. A turn ending before its handoff is confirmed needs
 attention until a matching receipt arrives. A later receipt cannot clear
@@ -77,9 +81,15 @@ the tools already seen. A later tool makes the earlier file state uncertain.
 On resume, conflicting historical notes trigger a warning. A historical
 checkpoint never acquires fingerprints from today's files.
 
+Repeated delivery of the same checkpoint message keeps the original
+fingerprints. Conflicting messages trigger a review warning. If publishing
+a newer checkpoint fails, the earlier one stays marked for review until
+the next successful save, even when both were in the same turn.
+
 - **State** is written to a temporary file and flushed before replacement.
-  A short file-sharing conflict retries the same rename. A persistent
-  failure stops the controller and can prevent recording the failure itself.
+  A short file-sharing conflict retries the same rename. After a disconnect
+  or a failed initial quota read, a failed local state write gets one more
+  attempt. A persistent failure can prevent recording the error itself.
 - **Journal** entries are flushed individually. A partial final line is
   preserved and separated from future records. Commands keep the last
   16,000 output characters. Large diffs and structured results use excerpts
@@ -95,12 +105,20 @@ turns against Codex history, flags missing actions and keeps gaps visible
 when history is incomplete. An accepted command can still have an uncertain
 external outcome. Verify it before retrying.
 
-A local hold or rejected start preserves new instructions. A lost start
-receipt leaves them as unconfirmed evidence. Only instructions sent with a
-confirmed turn move into its prior guidance. The controller never starts a
-new turn automatically, buys credits or redeems a reset.
+The review flags failed remote calls, multi-file edits and moves that
+may have taken effect in part. For failed commands, a reported interruption,
+a null exit code or a conventional signal exit can also mean a partial
+write. A normal failure can have side effects too. Check the command log
+and the destination before trying again.
 
-For beta 1 tasks, a retry could overwrite the previous failure with a
+A quota hold or rejected start preserves new instructions. A lost start
+receipt leaves them as unconfirmed evidence. Only instructions sent with a
+confirmed turn move into its prior guidance. A setup rejection or timeout
+can save a pending edit. An explicit project, profile or account mismatch
+can stop the attempt before that edit is stored. The controller never
+restarts work automatically, buys credits or redeems a reset.
+
+For 0.2.0-beta.1 tasks, a retry could overwrite the previous failure with a
 quota hold. Offline review checks the last 64 KiB of the journal for a
 start or completion record. Resume checks the thread for missing actions.
 If several turns could match, verify them manually. A pause without a
@@ -117,20 +135,27 @@ so a crashed client cannot leave the Codex controller locked out.
 
 Portable notes have no thread, quota monitor, raw tool log or Git snapshot.
 Review compares fingerprints without exposing hashes or file contents.
-The optional `--share` reference binds one managed checkpoint's notes,
-saved file checks and warnings to the offline preview. A fresh server
-rejects a changed reference. The reference does not authenticate clients.
-Trust the local agent and the project before connecting.
+The server checks the launch path and directory identity around each call.
+An unavailable or replaced folder invalidates the connection. The optional
+`--share` reference binds the reviewed folder, notes, saved file checks and
+warnings. These can flag active work or pending guidance without sending
+the guidance itself. A fresh server rejects a changed reference. The
+reference does not authenticate clients. Trust the agent and project
+before connecting.
 
 ## Claude Code preview
 
 The POSIX launcher runs an interactive Claude CLI with a session UUID and
 temporary settings. Its status line stores the most recent usable readings
 from the original session. A redraw alone cannot refresh the observation.
-A hook can ask Claude to save a portable checkpoint at the warning
-threshold. At the pause threshold, a hook stops the conversation after
-a tool batch or blocks the next user prompt. There is no preflight,
-background polling or automatic restart. Claude owns the conversation,
-permissions and sign-in.
+Increased usage or advancing request counters can refresh it. The preview
+ignores readings at reset or after three minutes.
+
+At the warning threshold, a hook can ask Claude to save a portable
+checkpoint. At the pause threshold, it requests a stop after a tool batch
+or blocks the next user prompt. If the event exceeds 4 MiB, the hook
+warns without requesting a pause. There is no preflight, background
+polling or automatic restart. Claude owns the conversation, permissions
+and sign-in.
 
 See the [offline inspection commands](CLI.md) and [validation report](TEST-REPORT.md).
