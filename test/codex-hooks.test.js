@@ -146,9 +146,16 @@ test('the most depleted critical window wins even when other data is missing', a
   assert.equal((await run(prompt, { rateLimits: { spendControlReached: true } })).decision, 'block');
 });
 
-test('a denial that arrives before a failed RPC still blocks the prompt', async t => {
+test('a denial or critical reading before a failed RPC still blocks a prompt and asks active work to stop', async t => {
   const { env } = fixture(t);
-  for (const params of [{ ordinaryUsageAllowed: false }, { rateLimits: { spendControlReached: true } }, {}]) {
+  for (const [params, hold] of [
+    [{ ordinaryUsageAllowed: false }, true],
+    [{ rateLimits: { spendControlReached: true } }, true],
+    [{ rateLimits: { primary: { usedPercent: 100 } } }, true],
+    [{ rateLimits: { secondary: { usedPercent: 90 } } }, true],
+    [{ rateLimits: { primary: { usedPercent: 25 } } }, false],
+    [{}, false],
+  ]) {
     const rpc = Object.assign(new EventEmitter(), {
       async initialize() { return {}; },
       async request() {
@@ -157,13 +164,16 @@ test('a denial that arrives before a failed RPC still blocks the prompt', async 
       },
       close() { this.closed = true; },
     });
-    const input = Readable.from([Buffer.from(payload(prompt))]);
-    const result = await quotaHook(prompt, { env, input, check: config => checkProfile(config, rpc) });
-    if (Object.keys(params).length) assert.equal(result.decision, 'block');
-    else assert.match(result.systemMessage, /could not check/);
-    assert.doesNotMatch(JSON.stringify(result), /private/);
-    assert.equal(rpc.closed, true);
-    assert.equal(rpc.listenerCount('notification'), 0);
+    for (const event of [prompt, tool]) {
+      const input = Readable.from([Buffer.from(payload(event, ''))]);
+      const result = await quotaHook(event, { env, input, check: config => checkProfile(config, rpc) });
+      if (!hold) assert.match(result.systemMessage, /could not check/);
+      else if (event === prompt) assert.equal(result.decision, 'block');
+      else assert.match(result.hookSpecificOutput.additionalContext, /end this turn/);
+      assert.doesNotMatch(JSON.stringify(result), /private/);
+      assert.equal(rpc.closed, true);
+      assert.equal(rpc.listenerCount('notification'), 0);
+    }
   }
 });
 

@@ -67,10 +67,10 @@ current instructions. Never pass a portable ID to `resume` or `limits`.
 
 ## Codex only
 
-Use `limits` on request for a live check with the default 20/10 thresholds.
-For custom values, use `limits --thresholds 30/15` with the user's pair or
-`limits --config FILE` with their settings. The standalone skill doesn't
-monitor quota in the background. Never redeem resets or buy credits.
+On request, use `limits --plugin` to check the default Codex profile with
+its plugin thresholds. Plain `limits` always uses 20/10. For an explicit
+pair, use `limits --thresholds 30/15` with the user's values. The standalone
+skill doesn't monitor quota. Never redeem resets or buy credits.
 
 Only for a request to start or resume a **separate monitored Codex task**,
 read [Managed Codex tasks](references/managed.md). An ordinary save,

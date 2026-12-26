@@ -1,13 +1,11 @@
 import { hash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { defaults, thresholdConfig, validateConfig } from '../soft-landing/app/src/config.js';
+import { pluginThresholds } from '../soft-landing/app/src/config.js';
 import { readQuotaOnce } from '../soft-landing/app/src/doctor.js';
 import { LimitMonitor, percentage } from '../soft-landing/app/src/limits.js';
 import { AppServer } from '../soft-landing/app/src/rpc.js';
-import { beginCheck, readSmall } from './checks.mjs';
+import { beginCheck } from './checks.mjs';
 
 const failure = { systemMessage: 'Soft Landing could not check the default Codex profile. No automatic pause for this event.' };
 const maxEvent = 4 * 1024 * 1024;
@@ -30,18 +28,6 @@ async function turnKey(event, input) {
   }
 }
 
-function settings(env) {
-  if (env.SOFT_LANDING_THRESHOLDS !== undefined) return thresholdConfig(env.SOFT_LANDING_THRESHOLDS);
-  const home = env.CODEX_HOME || join(homedir(), '.codex');
-  if (!isAbsolute(home)) throw new Error('Expected an absolute Codex home');
-  const file = readSmall(join(home, 'soft-landing.json'));
-  if (file === undefined) return defaults;
-  if (Object.keys(file).some(key => !['warningRemaining', 'handoffRemaining', 'weekdayThresholds'].includes(key))) {
-    throw new Error('Unexpected policy');
-  }
-  return validateConfig(file);
-}
-
 export async function checkProfile(config, rpc = new AppServer({
   args: ['--disable', 'plugins', '--disable', 'hooks', '--disable', 'apps'], timeoutMs: 4500,
 })) {
@@ -51,9 +37,10 @@ export async function checkProfile(config, rpc = new AppServer({
   try {
     return await readQuotaOnce(rpc, monitor, { excludeResetCreditDetails: true });
   } catch (error) {
-    // An update can announce a denial before the reply fails or disconnects.
+    // Keep an explicit denial or observed pause threshold even if the RPC
+    // fails next. A partial healthy update cannot confirm that all is well.
     const observed = monitor.evaluate(Date.now());
-    if (observed.blocked) return observed;
+    if (assess(observed).level === 'pause') return observed;
     throw error;
   } finally { clearTimeout(timeout); await rpc.close(); }
 }
@@ -86,7 +73,8 @@ function notice(event, level, window) {
     return {
       systemMessage: summary,
       decision: 'block',
-      reason: 'Soft Landing held this prompt before it ran. Submit it again in this chat when quota recovers. No new checkpoint was made.',
+      reason: 'Soft Landing held this prompt before it ran. ' + describe(window) +
+        ' Submit it again in this chat when quota recovers. No new checkpoint was made.',
     };
   }
   const action = critical ? 'Save now and end this turn.' : 'Save at the next safe point.';
@@ -113,7 +101,7 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
   let key, policy;
   try { key = await turnKey(event, input); }
   catch { return failure; }
-  try { policy = settings(env); }
+  try { policy = pluginThresholds(env); }
   catch { return { systemMessage: 'Soft Landing could not read its thresholds. Check SOFT_LANDING_THRESHOLDS or soft-landing.json. No pause applied.' }; }
   const tool = event === 'PostToolUse';
   const cache = beginCheck(env.PLUGIN_DATA, key, tool, now);

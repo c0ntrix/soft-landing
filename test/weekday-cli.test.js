@@ -42,7 +42,7 @@ function fixture(t, finalRead) {
       const { id, method, params } = JSON.parse(line);
       appendFileSync('requests.log', method + '\\n');
       const reply = result => send({ id, result });
-      if (method === 'initialize') reply({ userAgent: 'codex_soft_landing/0.180.0 (fixture)' });
+      if (method === 'initialize') reply({ userAgent: 'codex_soft_landing/0.180.0 (fixture)', codexHome: process.env.CODEX_HOME });
       else if (method === 'account/read') reply({ account: { type: 'chatgpt' } });
       else if (method === 'account/rateLimits/read') {
         appendFileSync('scopes.log', (params?.threadId || 'default') + '\\n');
@@ -61,9 +61,10 @@ function fixture(t, finalRead) {
     });
   `);
 
+  const env = {};
   function run(now, command, ...args) {
     const result = spawnSync(process.execPath, ['--require', clock, cli, command, '--cwd', cwd, ...args], {
-      cwd, env: { CODEX_BIN: process.execPath, SOFT_LANDING_TEST_NOW: String(now) },
+      cwd, env: { CODEX_BIN: process.execPath, SOFT_LANDING_TEST_NOW: String(now), ...env },
       encoding: 'utf8', windowsHide: true, timeout: 10000,
     });
     assert.ifError(result.error);
@@ -71,8 +72,38 @@ function fixture(t, finalRead) {
   }
 
   const requests = () => readFileSync(join(cwd, 'requests.log'), 'utf8');
-  return { cwd: realpathSync(cwd), run, config, setQuota, requests };
+  return { cwd: realpathSync(cwd), run, config, setQuota, requests, env };
 }
+
+test('limits --plugin uses the same profile file and environment override as the hook', t => {
+  const { cwd, run, env, config, requests } = fixture(t);
+  env.CODEX_HOME = cwd;
+  const profile = join(cwd, 'soft-landing.json');
+  const check = (...args) => run(monday, 'limits', '--plugin', ...args);
+  writeFileSync(profile, readFileSync(config));
+  assert.equal(run(monday, 'limits').status, 0);
+  const paused = check();
+  assert.equal(paused.status, 2, paused.stderr);
+  assert.match(paused.stdout, /5h thresholds.*35%.*25%/);
+  env.SOFT_LANDING_THRESHOLDS = '40/30';
+  assert.equal(check().status, 2);
+  env.SOFT_LANDING_THRESHOLDS = '15/5';
+  const open = check();
+  assert.equal(open.status, 0, open.stderr);
+  assert.match(open.stdout, /plugin thresholds.*15%.*5%/);
+  assert.equal(run(monday, 'limits').status, 0);
+  const before = requests();
+  delete env.SOFT_LANDING_THRESHOLDS;
+  writeFileSync(profile, 'private broken JSON');
+  const invalid = check();
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /thresholds/);
+  assert.doesNotMatch(invalid.stderr, /private/);
+  for (const pair of [['--run', 'abc'], ['--config', config], ['--thresholds', '30/15']]) {
+    assert.match(check(...pair).stderr, /--plugin on its own/);
+  }
+  assert.equal(requests(), before);
+});
 
 test('the CLI checks custom thresholds before a turn and saves them for resume', t => {
   const { cwd, run, setQuota, requests } = fixture(t);

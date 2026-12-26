@@ -1,13 +1,7 @@
-import { constants, lstatSync, mkdirSync, readFileSync, rmdirSync } from 'node:fs';
+import { lstatSync, mkdirSync, rmdirSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { readSmallJson } from '../soft-landing/app/src/inputs.js';
 import { atomicJson } from '../soft-landing/app/src/store.js';
-
-export function readSmall(file) {
-  const info = lstatSync(file, { throwIfNoEntry: false });
-  if (!info) return;
-  if (!info.isFile() || info.size > 16384) throw new Error('Invalid settings or cache');
-  return JSON.parse(readFileSync(file, { encoding: 'utf8', flag: constants.O_RDONLY | constants.O_NOFOLLOW }).replace(/^\uFEFF/, ''));
-}
 
 // An empty directory gives concurrent hook processes an exclusive claim. The
 // host kills hooks at nine seconds. A crashed process must not silence a turn.
@@ -35,7 +29,7 @@ function claim(path, retries = 0) {
 function recent(file, now) {
   // Keep the last notice longer than the polling interval to avoid asking
   // for another checkpoint every minute during a long turn.
-  return (readSmall(file) ?? []).filter(r => r && /^[a-f0-9]{64}$/.test(r.key) &&
+  return (readSmallJson(file) ?? []).filter(r => r && /^[a-f0-9]{64}$/.test(r.key) &&
     ['ok', 'unknown', 'warning', 'pause'].includes(r.level) && typeof r.tool === 'boolean' &&
     Number.isFinite(r.at) && r.at <= now && now - r.at < 6 * 3600000)
     .map(({ key, at, level, tool }) => ({ key, at, level, tool }));

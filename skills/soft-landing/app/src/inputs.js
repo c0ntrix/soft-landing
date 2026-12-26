@@ -1,4 +1,13 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { constants, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+
+// Hooks read only two small JSON files from their own profile and cache.
+export function readSmallJson(file) {
+  const info = lstatSync(file, { throwIfNoEntry: false });
+  if (!info) return;
+  if (!info.isFile() || info.size > 16384) throw new Error('Invalid settings or cache');
+  const flag = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  return JSON.parse(readFileSync(file, { encoding: 'utf8', flag }).replace(/^\uFEFF/, ''));
+}
 
 function pathError(error, label, path) {
   const missing = error.code === 'ENOENT' || error.code === 'ENOTDIR';

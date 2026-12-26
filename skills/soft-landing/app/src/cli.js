@@ -4,14 +4,14 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
+import { defaults, loadConfig, pluginThresholds, thresholdConfig, validateConfig } from './config.js';
 import { Controller, SignInRequired } from './controller.js';
 import { launchClaude } from './claude.js';
 import { serveMcp } from './mcp.js';
 import { checkpointTools, sharePreview } from './portable.js';
 import { version } from './environment.js';
 import { projectFolder, readInputFile } from './inputs.js';
-import { sameWorkspace } from './profile.js';
+import { codexEnv, sameWorkspace } from './profile.js';
 import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy, percentage, validateSavedMonitor } from './limits.js';
 import { RunStore, acquireLock, inspectCheckpointFiles, unlock, validRunId } from './store.js';
@@ -25,7 +25,7 @@ Usage:
   From a source checkout, run node src/cli.js followed by a command.
 
   doctor [--json]
-  limits [--thresholds WARN/PAUSE | --config FILE | --run ID]
+  limits [--plugin | --thresholds WARN/PAUSE | --config FILE | --run ID]
   start --prompt "TASK" [--thresholds WARN/PAUSE | --config FILE]
   start --prompt-file FILE [--thresholds WARN/PAUSE | --config FILE]
   save [--cwd DIRECTORY] [--json]
@@ -42,6 +42,7 @@ Usage:
 
 By default, warn at ${defaults.warningRemaining}% remaining and request a pause at ${defaults.handoffRemaining}%.
 Use --thresholds 30/15 to warn at 30% and request a pause at 15%.
+Use limits --plugin to check quota with your Codex plugin thresholds.
 Use --cwd DIRECTORY to select a project. The current folder is the default except for mcp.
 The save command reads one UTF-8 JSON object from stdin and stores a portable checkpoint offline.
 Include goal and nextStep strings. Optional lists are completed, open, tests, uncertain and files.
@@ -60,12 +61,12 @@ const string = { type: 'string' };
 const flag = { type: 'boolean' };
 const options = {
   cwd: string, config: string, thresholds: string, run: string, resume: string, prompt: string, 'prompt-file': string,
-  list: flag, summary: flag, files: flag, 'share-preview': flag, share: string, json: flag, latest: flag,
+  list: flag, summary: flag, files: flag, 'share-preview': flag, share: string, json: flag, latest: flag, plugin: flag,
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
 };
 const taskOptions = ['config', 'prompt', 'prompt-file'];
 const commands = {
-  doctor: ['json'], status: ['run', 'list', 'summary', 'files', 'share-preview', 'json'], limits: ['config', 'thresholds', 'run'],
+  doctor: ['json'], status: ['run', 'list', 'summary', 'files', 'share-preview', 'json'], limits: ['plugin', 'config', 'thresholds', 'run'],
   start: [...taskOptions, 'thresholds'], resume: [...taskOptions, 'run'], unlock: [], mcp: ['share'],
   claude: ['thresholds', 'resume'], save: ['json'], review: ['run', 'latest'],
 };
@@ -102,6 +103,7 @@ function parseCommand(args) {
   if (seen.has('thresholds') && seen.has('config')) throw new Error('Use either --thresholds or --config.');
   if (seen.has('thresholds') && seen.has('run')) throw new Error('Use either limits --run or limits --thresholds.');
   if (seen.has('latest') && seen.has('run')) throw new Error('Use either review --run ID or review --latest.');
+  if (values.plugin && (values.config || values.thresholds || values.run)) throw new Error('Use limits --plugin on its own.');
   return { command, values };
 }
 
@@ -382,6 +384,10 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
   if (saved) config = savedSettings(cwd, saved, values.config);
   // Use the settings shown at confirmation even if the file has since changed.
   else if (reviewedConfig) config = validateConfig(reviewedConfig);
+  else if (values.plugin) {
+    config = pluginThresholds(codexEnv());
+    console.log(`Codex plugin thresholds | warn at ${config.warningRemaining}% | pause at ${config.handoffRemaining}%`);
+  }
   else if (values.thresholds) config = thresholdConfig(values.thresholds);
   else config = loadConfig(values.config);
   if (command === 'limits') return checkLimits(config, saved, menu);
