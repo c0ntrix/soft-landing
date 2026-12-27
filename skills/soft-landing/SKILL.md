@@ -68,7 +68,9 @@ path even if it doesn't exist yet. Record how to verify the result.
 After a successful save, make the returned `portable-` ID a local link to
 `.soft-landing/runs/<ID>/notes.txt` in the project. If the chat cannot
 open local links, give the path. If `notesUnavailable` is true, give the
-ID alone and explain the text copy could not be saved. Report the counts
+ID alone and explain the text copy could not be saved. When handing off
+work, mention that a new text copy ends with a review request the user
+can paste into a chat in the original project folder. Report the counts
 `fingerprintedCount` and `absentCount` in plain language. Say "notes only"
 if no files were listed. For a nonzero
 `uncheckedCount`, use `status --run ID --files` to identify unchecked paths.

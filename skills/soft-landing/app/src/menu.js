@@ -11,6 +11,7 @@ import { SignInRequired } from './controller.js';
 import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
 import { pickTask } from './task-picker.js';
 import { highlight, plain, quotaPreview, taskPreview } from './terminal.js';
+import { reviewPrompt } from './text.js';
 import { findCodex, spawnAgent, version } from './environment.js';
 import { bindProject, checkedFolder } from './inputs.js';
 import { codexEnv, sameWorkspace } from './profile.js';
@@ -147,12 +148,8 @@ async function savedTasks(folder) {
     } else {
       const warning = relatedSaveWarning(cwd, run);
       if (warning) console.log(highlight(warning, 'yellow'));
-      console.log('Copy to a chat in the same project');
-      console.log('  Use Soft Landing. Review this save.');
-      console.log('  ' + plain(run.id));
-      console.log('  Check files and unconfirmed actions.');
-      console.log('  Report what changed, then stop.');
-      console.log('Or use review_checkpoint via MCP.');
+      console.log(reviewPrompt(run.id));
+      console.log('\nOr use review_checkpoint via MCP.');
     }
     return ask('\nPress Enter to return to the menu: ');
   }

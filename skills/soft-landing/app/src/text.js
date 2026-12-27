@@ -14,6 +14,21 @@ export function escapeJsonControls(text) {
     c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 }
 
+// Only the generated or RunStore-validated ID belongs in the chat prompt.
+// Let the terminal wrap it visually so a copy preserves the full ID.
+export function reviewPrompt(id) {
+  return [
+    'Copy to a chat with Soft Landing',
+    'in the original project folder',
+    '',
+    '  Use Soft Landing. Review this save.',
+    '  ' + id,
+    '  Check files and unconfirmed actions.',
+    '  No edits or retries.',
+    '  Report what changed, then stop.',
+  ].join('\n');
+}
+
 // A snapshot to open in any text editor. Include only the user-facing
 // fields and keep multiline entries indented under their original label.
 export function formatSavedNotes(note, { id, absent, unchecked }) {
@@ -41,5 +56,6 @@ export function formatSavedNotes(note, { id, absent, unchecked }) {
     }
   }
   lines.push('', 'Later changes won’t appear here. Verify the last action before repeating it.');
+  lines.push('Moved the folder? Use status --pick to review offline.', '', reviewPrompt(id));
   return lines.join('\n') + '\n';
 }

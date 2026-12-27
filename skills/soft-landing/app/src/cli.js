@@ -19,6 +19,7 @@ import { doctor, readQuotaOnce } from './doctor.js';
 import { assess, checkProfile, windowLabels } from './plugin-quota.js';
 import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns, taskHeading } from './runs.js';
 import { agentText, escapeJsonControls, liveQuota, plain, quotaNotice, statusLabel, statusRow, taskPreview, taskResult } from './terminal.js';
+import { reviewPrompt } from './text.js';
 
 const help = `Soft Landing ${version}
 With the skill, add this to your prompt
@@ -271,6 +272,7 @@ async function pickStatus(path) {
   if (warning) console.log(warning);
   console.log(taskPreview(state, inspectCheckpointFiles(folder.cwd, state.checkpoint)));
   console.log('\nSave ID: ' + plain(state.id));
+  if (canReviewPortable(folder.cwd, state)) console.log(reviewPrompt(state.id));
 }
 
 function showStatus(cwd, values) {

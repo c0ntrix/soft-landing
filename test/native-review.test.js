@@ -356,6 +356,7 @@ test('a copied save points to offline notes without authorizing a handoff', t =>
   assert.doesNotMatch(failure, /review --run|Check the draft/);
   const preview = run(['status', '--pick', ...folder], 0, '1\n');
   assert.match(preview, /Offline review only.*original project folder[\s\S]*Check the draft/);
+  assert.doesNotMatch(preview, /Copy to a chat|Use Soft Landing/);
   assert.equal(JSON.parse(run(['review', '--run', original.id])).id, original.id);
 });
 
@@ -392,6 +393,7 @@ test('an unreliable date cannot put a portable save behind a full page of older 
   undated.save({ ...undated.load(), checkpoint: recent.load().checkpoint });
   const review = single.run(['status', '--pick'], 0, '1\n');
   assert.match(review, /Date unavailable[\s\S]*Check the draft/);
+  assert.doesNotMatch(review, /Copy to a chat|Use Soft Landing/);
 });
 
 test('duplicate fields on disk cannot hide restrictions during offline pickup', t => {

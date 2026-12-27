@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { RunStore } from '#app/store.js';
 import { checkpointTools } from '#app/portable.js';
 import { listRuns } from '#app/runs.js';
+import { readEvent } from '../skills/codex/event.mjs';
 
 // Package verification runs this suite with the installed runtime and menu.
 const menu = process.argv[2] === '--installed-app'
@@ -312,7 +313,7 @@ test('status --pick shows one offline review by number, even with no working age
     assert.doesNotMatch(cancelled.stdout, /Read the receipt|Private|Save ID/);
     const supervised = await offlineMenu(root, cwd, [[prompt, '2']], { entry, args });
     assert.match(supervised.stdout, /Private unrelated action/);
-    assert.doesNotMatch(supervised.stdout, /Resume this task|Read the receipt/);
+    assert.doesNotMatch(supervised.stdout, /Resume this task|Read the receipt|Copy to a chat|Use Soft Landing/);
     return offlineMenu(root, cwd, [[prompt, '1']], { entry, args });
   });
   assert.equal(stderr, '');
@@ -329,7 +330,9 @@ test('if another save arrives during selection the picker keeps the chosen ID an
   const cwd = join(root, 'project');
   mkdirSync(cwd);
   const { call } = checkpointTools(cwd);
-  const save = nextStep => JSON.parse(call('save_checkpoint', { goal: 'Confirm the upload.', nextStep }));
+  const save = nextStep => JSON.parse(call('save_checkpoint', {
+    goal: 'Confirm the upload.', files: ['private-draft.md'], nextStep,
+  }));
   const selected = save('Check the remote listing.');
   let latest;
   const { stdout, stderr } = await offlineMenu(root, cwd, [
@@ -342,6 +345,18 @@ test('if another save arrives during selection the picker keeps the chosen ID an
   assert.ok(stdout.includes(latest.id));
   assert.ok(!stdout.includes('Save ID: ' + latest.id));
   assert.doesNotMatch(stdout, /Upload received/);
+  const prompt = stdout.split('\nSave ID: ' + selected.id + '\n')[1];
+  assert.match(prompt, /^Copy to a chat with Soft Landing\nin the original project folder\n\n  Use Soft Landing/);
+  assert.ok(prompt.includes('\n  ' + selected.id + '\n'));
+  assert.ok(!prompt.includes(latest.id));
+  assert.doesNotMatch(prompt, /Confirm the upload|remote listing|private-draft/);
+  const notes = readFileSync(join(cwd, '.soft-landing', 'runs', selected.id, 'notes.txt'), 'utf8');
+  assert.ok(notes.endsWith('Moved the folder? Use status --pick to review offline.\n\n' + prompt));
+  const event = await readEvent('UserPromptSubmit', [Buffer.from(JSON.stringify({
+    hook_event_name: 'UserPromptSubmit', session_id: 'new', prompt: notes.split('\n\n').at(-1),
+  }))]);
+  assert.equal(event.invite, true);
+  assert.equal(event.activationOnly, false);
 });
 
 test('a narrow picker keeps the damaged-save warning visible on every page', async t => {
@@ -409,11 +424,15 @@ test('portable reviews offer the agent only for valid notes in the original proj
     } else {
       const help = review.slice(review.indexOf('Copy to a chat')).trimEnd().split('\n');
       assert.deepEqual(help, [
-        'Copy to a chat in the same project',
+        'Copy to a chat with Soft Landing',
+        'in the original project folder',
+        '',
         '  Use Soft Landing. Review this save.',
         '  ' + id,
         '  Check files and unconfirmed actions.',
+        '  No edits or retries.',
         '  Report what changed, then stop.',
+        '',
         'Or use review_checkpoint via MCP.',
       ]);
       for (const line of help) assert.ok(line.trim() === id || line.length < 40, line);
