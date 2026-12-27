@@ -71,7 +71,8 @@ If saving fails, summarize progress here and say the save was unconfirmed.
 Match the user's task and constraints to the conversation and the saved
 goal before continuing. Use the ID they supplied or the latest confirmed
 ID for that task in this chat. Even the only save in a project can belong
-to a different task.
+to a different task. In a Git worktree, check the intended branch
+before editing. Two branches can have identical files.
 
 After an interruption, a save may be missing or older than the last
 action. Without a matching ID, check this chat, tool results and relevant

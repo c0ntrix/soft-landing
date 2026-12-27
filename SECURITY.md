@@ -128,6 +128,10 @@ rules and the root `.gitignore`. New managed and portable records also
 carry their own ignore rule. Interrupted portable saves can leave hidden
 temporary folders.
 
+Managed tasks also record the commit ID and a fingerprint of the local
+Git branch when available. Someone who knows a likely branch name could
+check it against the fingerprint. Portable saves omit this Git snapshot.
+
 Keep the project and its task records in place while Codex is running.
 Exclude `.soft-landing/` from cleanup tools that remove ignored files.
 The controller checks its lock and active run folder before writes. A

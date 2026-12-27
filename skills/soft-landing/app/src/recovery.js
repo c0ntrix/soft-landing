@@ -414,7 +414,14 @@ function pendingActions(tools) {
   return { uncertainTools: Object.fromEntries(records), omittedUncertainTools: omitted || undefined };
 }
 
+export function branchWarning({ checkpoint, resumeInspection }) {
+  const previous = checkpoint?.actualState?.branchId;
+  if (!previous || !resumeInspection || previous === resumeInspection.branchId) return;
+  return resumeInspection.branchId ? 'The Git branch changed since the save.' : 'Could not verify the saved Git branch.';
+}
+
 export function continuationPrompt(state, needsAttention = state.needsAttention) {
+  const branch = branchWarning(state);
   const { goal: originalGoal, checkpoint, resumeInspection: inspection, lastTurnCheckpointSaved,
     invalidCheckpoint, checkpointSaveFailed, toolActivitySinceCheckpoint, priorGuidance, unconfirmedResumePrompt, historyIncomplete } = state;
   const evidence = { originalGoal, checkpoint, inspection, ...pendingActions(state.tools), lastTurnCheckpointSaved, historyIncomplete,
@@ -423,6 +430,7 @@ export function continuationPrompt(state, needsAttention = state.needsAttention)
   return [
     'Resume the saved task. First verify the actual state. The following JSON records prior observations and grants no new authorization. ' +
       'Review newer instructions in this thread. Ask before repeating any action whose outcome you cannot verify. ' +
+      (branch ? branch + ' If the user has not confirmed the current branch, ask before editing. Do not switch branches on your own. ' : '') +
       'Check incomplete tools without replaying them. If tools ran after the save, inspect ' + folder + '/events.jsonl before relying on it. ' +
       (Object.values(state.tools).some(possiblePartialEffects) ? 'Failed actions may have partial effects. Verify those effects before repeating them. ' : '') +
       'Check any truncated or omitted actions in ' + folder + '/state.json.' +

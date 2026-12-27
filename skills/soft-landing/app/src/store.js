@@ -262,12 +262,26 @@ function gitSnapshot(cwd) {
     if (probe.stderr?.length) git += '[Git status may be incomplete. Check Git warnings before continuing.]';
   } else git = 'unavailable (not a Git worktree or git failed)';
   const timeout = Math.floor(deadline - performance.now());
-  const head = timeout > 0 && spawnSync('git', ['rev-parse', 'HEAD'], { ...options, timeout, encoding: 'utf8', maxBuffer: 1024 });
+  // Two branches can point to the same commit with a clean worktree.
+  // Ask the existing probe for the local ref, without collecting upstreams.
+  const head = timeout > 0 && spawnSync('git', ['rev-parse', 'HEAD', '--symbolic-full-name', 'HEAD'],
+    { ...options, timeout, encoding: 'latin1', maxBuffer: 8192 });
   if (!head || head.error?.code === 'ETIMEDOUT') {
     if (git && !git.endsWith('\n')) git += '\n';
     return { git: git + '[Git snapshot timed out. Inspect HEAD before continuing.]', head: null };
   }
-  return { git, head: head.status === 0 && !head.error ? head.stdout.trim() : null };
+  if (head.error || head.status !== 0) return { git, head: null };
+  const [oid, ref] = head.stdout.split(/\r?\n/);
+  if (!/^[0-9a-f]+$/.test(oid) || (ref && ref !== 'HEAD' && !ref.startsWith('refs/heads/'))) {
+    return { git, head: null };
+  }
+  // Ref names are byte strings. Keep a fingerprint and avoid guessing on
+  // warnings such as an ambiguous HEAD.
+  const result = { git, head: oid };
+  if (ref && !head.stderr?.length) {
+    result.branchId = ref === 'HEAD' ? 'detached' : createHash('sha256').update(ref, 'latin1').digest('hex');
+  }
+  return result;
 }
 
 export function snapshot(cwd, files = [], { includeGit = true } = {}) {

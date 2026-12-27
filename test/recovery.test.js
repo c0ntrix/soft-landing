@@ -4,6 +4,20 @@ import { beginTurn, confirmTurn, continuationPrompt, observeTool, queueGuidance,
 import { formatRunSummary } from '#app/runs.js';
 import { taskPreview } from '#app/terminal.js';
 
+test('only a changed or unverifiable saved branch prompts the agent to confirm before edits', () => {
+  const prompt = (before, after) => continuationPrompt({
+    tools: {}, checkpoint: { actualState: { head: 'abc', branchId: before } },
+    resumeInspection: { head: 'abc', branchId: after },
+  }).split('\n')[0];
+  for (const [before, after] of [['one', 'two'], ['one', 'detached'], ['detached', 'one']]) {
+    assert.match(prompt(before, after), /Git branch changed.*ask before editing.*Do not switch branches/);
+  }
+  assert.match(prompt('one', undefined), /Could not verify the saved Git branch.*ask before editing/);
+  for (const [before, after] of [['one', 'one'], [undefined, 'two'], [undefined, undefined]]) {
+    assert.doesNotMatch(prompt(before, after), /Git branch/);
+  }
+});
+
 test('a rejected start restores the exact retry boundary and all earlier uncertainty', () => {
   const state = { lastTurnId: 'old', startPending: true, startAfterTurnId: 'old',
     unconfirmedResumePrompt: 'Publish one receipt.', pendingResumePrompt: 'Leave my edits.' };

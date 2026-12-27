@@ -3,7 +3,7 @@ import { AppServer } from './rpc.js';
 import { journalItem } from './journal.js';
 import { LimitMonitor } from './limits.js';
 import {
-  beginTurn, checkResumeThread, completionCheckpoint, confirmTurn, continuationPrompt, handoffWarning,
+  beginTurn, branchWarning, checkResumeThread, completionCheckpoint, confirmTurn, continuationPrompt, handoffWarning,
   observeTool, prepareHistory, queueGuidance, recoverActions, StreamedMessages, toolOutcome,
 } from './recovery.js';
 import { assertSameHome, checkedOwner, mismatchedSetting, sameWorkspace } from './profile.js';
@@ -263,6 +263,8 @@ export class Controller extends EventEmitter {
     if (resumeId) {
       // Persist a preflight view before loading history. Never replay a timed-out start.
       this.state.resumeInspection = snapshot(this.cwd, this.state.checkpoint?.files || []);
+      const branch = branchWarning(this.state);
+      if (branch) this.emit('notice', branch + ' Check the intended branch before editing.');
       this.store.event('resume-inspection', this.state.resumeInspection);
       this.persist();
       this.resumeActivity = new Set();

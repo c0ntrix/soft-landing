@@ -166,6 +166,14 @@ turns against Codex history, flags missing actions and keeps gaps visible
 when history is incomplete. An accepted command can still have an uncertain
 external outcome. Verify it before retrying.
 
+Two branches can point to the same commit with identical files. For a
+managed task, the existing Git check also records a fingerprint of the
+local branch name or marks a detached `HEAD`. If this differs at resume
+or a previously known branch can’t be verified, Soft Landing warns you
+and asks Codex to confirm the intended branch before editing. This is
+advisory. Earlier saves, branches without a commit and unavailable Git
+readings may have no branch to compare. Portable saves never run Git.
+
 If the thread has newer activity than the saved turn, Soft Landing asks
 you and Codex to check for later instructions. New, unmatched activity
 during the resume checks can stop the attempt before a turn starts.

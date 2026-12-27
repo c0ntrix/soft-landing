@@ -102,6 +102,59 @@ test('portable records stay out of routine Git adds even with custom parent rule
   assert.doesNotMatch(add.stdout, /portable-|state\.json/);
 });
 
+test('managed saves distinguish branches at the same commit without storing their names', t => {
+  const cwd = workspace(t);
+  const command = gitFixture(t, cwd);
+  if (!command) return;
+  const git = (...args) => {
+    const result = command(...args);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  git('symbolic-ref', 'HEAD', 'refs/heads/private-base');
+  assert.equal(snapshot(cwd).branchId, undefined);
+  const commit = () => git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+    'commit', '--allow-empty', '--quiet', '-m', 'Example');
+  commit();
+  const base = snapshot(cwd);
+  git('checkout', '-qb', 'private-branch');
+  git('branch', '--set-upstream-to=private-base');
+  const other = snapshot(cwd);
+  assert.match(base.branchId, /^[a-f0-9]{64}$/);
+  assert.match(other.branchId, /^[a-f0-9]{64}$/);
+  assert.notEqual(other.branchId, base.branchId);
+  assert.equal(other.head, base.head);
+  assert.equal(other.git, base.git);
+  assert.doesNotMatch(JSON.stringify([other, base]), /private-/);
+  commit();
+  assert.equal(snapshot(cwd).branchId, other.branchId);
+  git('checkout', '--quiet', '--detach');
+  assert.equal(snapshot(cwd).branchId, 'detached');
+  assert.equal(savePortable(cwd, cp).checkpoint.actualState.branchId, undefined);
+});
+
+test('Git ref bytes stay distinct and ambiguous output cannot establish a branch', t => {
+  const cwd = workspace(t);
+  const id = 'a'.repeat(40);
+  let head;
+  const probe = t.mock.method(childProcess, 'spawnSync', (_, args) => args.includes('status')
+    ? { status: 0, stdout: Buffer.alloc(0) } : head);
+  syncBuiltinESMExports();
+  try {
+    const read = (ref, stderr = '') => {
+      head = { status: 0, stderr, stdout: id + '\r\n' + ref + '\r\n' };
+      return snapshot(cwd);
+    };
+    const first = read('refs/heads/\xff');
+    assert.match(first.branchId, /^[a-f0-9]{64}$/);
+    assert.notEqual(first.branchId, read('refs/heads/\xfe').branchId);
+    assert.equal(read('refs/heads/example', 'ambiguous').branchId, undefined);
+    const tag = read('refs/tags/HEAD', 'ambiguous');
+    assert.equal(tag.head, null);
+    assert.equal(tag.branchId, undefined);
+  } finally { probe.mock.restore(); syncBuiltinESMExports(); }
+});
+
 test('large git snapshots end after a complete path and flag truncation for resume', t => {
   const cwd = workspace(t);
   if (!gitFixture(t, cwd)) return;
@@ -139,7 +192,7 @@ test('Git probes share a deadline and timeouts preserve file fingerprints and co
       now += elapsed;
       return status;
     }
-    assert.deepEqual(args, ['rev-parse', 'HEAD']);
+    assert.deepEqual(args, ['rev-parse', 'HEAD', '--symbolic-full-name', 'HEAD']);
     assert.equal(options.timeout, 1000);
     return timedOut;
   });
