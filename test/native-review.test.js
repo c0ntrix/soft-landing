@@ -148,6 +148,97 @@ test('review --list escapes and bounds goal previews without revealing other not
   assert.doesNotMatch(run(['status', '--list', ...target]), /Login/);
 });
 
+test('a later save for the same goal is visible even if the reply was lost and the files match', t => {
+  const { cwd, run, save } = project(t);
+  const { call } = checkpointTools(cwd);
+  writeFileSync(join(cwd, 'draft.md'), 'No changes');
+  const goal = 'Check the review request';
+  const file = ['draft.md'];
+  const { id } = JSON.parse(call('save_checkpoint', { goal, nextStep: 'Submit the request.', files: file }));
+  const first = new RunStore(cwd, id);
+  const earlier = first.load();
+  earlier.checkpoint.at = '2026-01-01T00:00:00.000Z';
+  first.save(earlier);
+  const later = JSON.parse(call('save_checkpoint', { goal, nextStep: 'Do not submit again. Receipt R-158.', files: file }));
+  const record = new RunStore(cwd, later.id);
+  const saved = record.load();
+  saved.checkpoint.at = '2026-01-02T00:00:00.000Z';
+  record.save(saved);
+  // A list of only the most recent page misses both saves.
+  for (let day = 3; day <= 13; day++) save('portable-unrelated-' + day, day);
+  assert.ok(JSON.parse(call('list_checkpoints', {})).checkpoints.every(entry => entry.goal !== goal));
+  const result = run(['review', '--run', id]);
+  const review = JSON.parse(result);
+  assert.deepEqual(review, JSON.parse(call('review_checkpoint', { id })));
+  assert.equal(review.id, id);
+  assert.equal(review.files[0].status, 'unchanged');
+  assert.equal(review.checkpoint.nextStep, 'Submit the request.');
+  for (const output of [review.guidance, run(['status', '--run', id, '--summary']),
+    JSON.parse(run(['status', '--run', id, '--json'])).checkpointWarning]) {
+    assert.match(output, /later save.*same goal/i);
+    assert.ok(output.includes(later.id));
+    assert.ok(output.includes(saved.checkpoint.at));
+    assert.match(output, /verify.*before repeating/i);
+    assert.doesNotMatch(output, /R-158|unrelated|Do not submit/);
+  }
+  assert.doesNotMatch(result, /R-158|unrelated|Do not submit/);
+  assert.doesNotMatch(run(['review', '--run', later.id]), /later save/i);
+  assert.deepEqual(first.load(), earlier);
+});
+
+test('same-goal warnings use the complete goal and never choose between tied saves', t => {
+  const { cwd, run, save } = project(t);
+  const goal = 'Draft '.repeat(39);
+  function draft(id, day, changes = {}, location = cwd) {
+    const store = save('portable-' + id, day);
+    const state = store.load();
+    store.save({ ...state, cwd: location, checkpoint: { ...state.checkpoint, goal, ...changes } });
+    return store.id;
+  }
+  const id = draft('selected', 1);
+  const review = () => JSON.parse(run(['review', '--run', id])).guidance;
+  draft('other', 7, { goal: goal + 'another task' });
+  draft('moved', 6, {}, join(cwd, 'another-folder'));
+  draft('broken', 5, { nextStep: '' });
+  draft('invalid', 4, { at: '2026-02-31T00:00:00.000Z' });
+  new RunStore(cwd, 'managed').save({ cwd, goal, status: 'paused', checkpoint: { goal, at: '2026-03-01' } });
+  assert.doesNotMatch(review(), /same goal|portable-|managed/);
+  draft('peer', 1);
+  assert.match(review(), /same goal and timestamp.*portable-peer.*order is unknown/i);
+  assert.doesNotMatch(review(), /later save/i);
+  draft('one', 2);
+  assert.match(review(), /later save.*portable-one/i);
+  assert.doesNotMatch(review(), /portable-peer/i);
+  draft('two', 2);
+  assert.match(review(), /same goal.*share.*timestamp/i);
+  assert.doesNotMatch(review(), /portable-/);
+});
+
+test('an oversized neighboring record cannot swamp a targeted review', t => {
+  const { run, save } = project(t);
+  const selected = save('portable-first', 1);
+  const broken = save('portable-giant', 2);
+  broken.save({ ...broken.load(), padding: 'x'.repeat(1024 * 1024) });
+  const result = run(['review', '--run', selected.id]);
+  assert.equal(JSON.parse(result).id, selected.id);
+  assert.doesNotMatch(result, /portable-giant/);
+  assert.match(JSON.parse(result).guidance, /Could not check every save/);
+  const page = JSON.parse(run(['review', '--list']));
+  assert.deepEqual(page.checkpoints.map(entry => entry.id), [selected.id]);
+  assert.match(page.warning, /damaged/);
+  assert.match(run(['review', '--latest'], 1), /damaged/);
+});
+
+test('the offline picker warns without substituting a later matching save', t => {
+  const { run, save } = project(t);
+  const first = save('portable-first', 1);
+  const second = save('portable-second', 2);
+  const output = run(['status', '--pick'], 0, '2\n');
+  assert.ok(output.includes('Save ID: ' + first.id));
+  assert.match(output, /later save.*same goal/i);
+  assert.ok(output.includes(second.id));
+});
+
 test('review only selects a portable checkpoint automatically when the choice is clear', t => {
   const { cwd, run, save } = project(t);
   assert.match(run(['review'], 1), /No portable saves/);

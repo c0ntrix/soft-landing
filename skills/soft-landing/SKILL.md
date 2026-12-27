@@ -89,6 +89,9 @@ Use `review --run ID` for a `portable-` ID. Ignore `notes.txt` during
 recovery. It's a static copy for the user. Run the review on its own and read
 the file checks before opening files. A `created` receipt needs inspection.
 An `absent` or `missing` receipt doesn't prove a request failed.
+If another save has the same goal, the last reply may have been lost.
+Keep the requested ID. Flag the other save and verify the outcome before
+repeating work. Ask which save applies if the conversation doesn't say.
 If an ID is unavailable, check the ID and project folder with the user.
 On a moved copy, offer the user `status --pick` in a terminal for offline
 review. Don't open unrelated saves or resume from a different folder.

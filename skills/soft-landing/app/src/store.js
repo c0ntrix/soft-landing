@@ -23,8 +23,10 @@ function storageRoot(cwd) { return directory(join(cwd, '.soft-landing')); }
 export function runsRoot(cwd) { return directory(join(storageRoot(cwd), 'runs')); }
 
 const readFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-function readJson(file) {
-  if (!lstatSync(file).isFile()) throw new Error(`Expected a regular file at ${file}`);
+function readJson(file, maxBytes = Infinity) {
+  const info = lstatSync(file);
+  if (!info.isFile()) throw new Error(`Expected a regular file at ${file}`);
+  if (info.size > maxBytes) throw new Error('Unusually large portable save. Check the original notes before continuing.');
   // Lossy decoding can turn an existing path into an apparently missing file.
   const bytes = readFileSync(file, { flag: readFlags });
   if (!isUtf8(bytes)) throw new SyntaxError('Invalid UTF-8 in saved JSON.');
@@ -416,11 +418,14 @@ export class RunStore {
   }
   load() {
     const dir = this.dir;
-    const recovery = this.id.startsWith(portablePrefix)
+    const portableId = this.id.startsWith(portablePrefix);
+    const recovery = portableId
       ? 'Check the original chat and current files before relying on an earlier save.'
       : `Inspect checkpoint-*.json and events.jsonl in ${dir} before continuing.`;
     let state;
-    try { state = readJson(join(dir, 'state.json')); }
+    // Searching for a later save should not read a huge damaged neighbor.
+    // Portable notes are capped at 32 KiB plus paths and file fingerprints.
+    try { state = readJson(join(dir, 'state.json'), portableId ? 512 * 1024 : Infinity); }
     catch (error) {
       if (error instanceof SyntaxError) throw new Error(`Invalid JSON in state.json for run ${this.id}. ${recovery}`);
       if (error.code !== 'ENOENT') throw error;
@@ -429,7 +434,7 @@ export class RunStore {
     }
     if (state?.id !== this.id) throw new Error(`Saved task does not match run ${this.id}. ${recovery}`);
     const portable = state.kind === 'portable';
-    if (portable !== this.id.startsWith(portablePrefix) ||
+    if (portable !== portableId ||
         (portable && (state.status !== 'saved' || state.threadId != null || state.config != null ||
           state.checkpoint?.source !== 'portable' || !Array.isArray(state.checkpoint.files)))) {
       throw new Error(`Invalid portable save for run ${this.id}. ${recovery}`);

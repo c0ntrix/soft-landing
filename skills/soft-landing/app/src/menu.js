@@ -5,8 +5,9 @@ import { isAbsolute, join } from 'node:path';
 import { ask, confirm, discardInputWhile, unsafeInput } from './menu-input.js';
 import { claudeSessionProblem, hookLimitNotice, launchClaude } from './claude.js';
 import { mcpSetup } from './mcp-config.js';
-import { canReviewPortable } from './portable.js';
+import { canReviewPortable, relatedSaveWarning } from './portable.js';
 import { main, PreviewChanged, printSharePreview } from './cli.js';
+import { SignInRequired } from './controller.js';
 import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
 import { pickTask } from './task-picker.js';
 import { highlight, plain, quotaPreview, taskPreview } from './terminal.js';
@@ -144,6 +145,8 @@ async function savedTasks(folder) {
       console.log('Offline review only.');
       console.log(moved ? 'Open the original project folder\nto continue or share this task.' : 'These notes cannot be shared.');
     } else {
+      const warning = relatedSaveWarning(cwd, run);
+      if (warning) console.log(highlight(warning, 'yellow'));
       console.log('Copy to a chat in the same project');
       console.log('  Use Soft Landing. Review this save.');
       console.log('  ' + plain(run.id));
@@ -183,6 +186,11 @@ async function savedTasks(folder) {
       if (note) args.push(`--prompt=${note}`);
       try { return await runCodex(args, context); }
       catch (error) {
+        if (note && error instanceof SignInRequired) {
+          console.error('\n' + error.message);
+          console.error('Press Enter to return to the menu. Choose 5 to sign in, then 4 to review the task. Use a to add any missing note.');
+          continue;
+        }
         if (!(error instanceof PreviewChanged)) throw error;
         console.log('\n' + error.message + '\n');
         context.reviewedFiles = showCheckpoint(cwd, run, error.files);

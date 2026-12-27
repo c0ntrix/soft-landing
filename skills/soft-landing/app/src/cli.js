@@ -8,7 +8,7 @@ import { defaults, loadConfig, pluginSettings, thresholdConfig, validateConfig }
 import { Controller, SignInRequired } from './controller.js';
 import { launchClaude } from './claude.js';
 import { serveMcp } from './mcp.js';
-import { canReviewPortable, checkpointTools, sharePreview } from './portable.js';
+import { canReviewPortable, checkpointTools, relatedSaveWarning, sharePreview } from './portable.js';
 import { version } from './environment.js';
 import { jsonFieldError, bindProject, projectFolder, readInputFile } from './inputs.js';
 import { codexEnv, sameWorkspace } from './profile.js';
@@ -240,13 +240,14 @@ function reviewCheckpoint({ cwd, run, latest, list, offset = 0 }) {
 
 // Keep local recovery available, but don't present another project's notes
 // and this folder's file checks as a current handoff.
-function statusWarning(cwd, run) {
+function statusWarning(cwd, run, selected = false) {
   if (run.cwd && run.cwd !== cwd && !sameWorkspace(run.cwd, cwd)) {
     return 'Offline review only. File checks use this folder. Open the original project folder to continue or share this task.';
   }
   if (run.kind === 'portable' && !canReviewPortable(cwd, run)) {
     return 'Offline review only. The saved notes are unavailable for handoff.';
   }
+  if (selected) return relatedSaveWarning(cwd, run);
 }
 
 // Corrupt saves can include invalid IDs, free-form statuses or annotated dates.
@@ -263,7 +264,7 @@ async function pickStatus(path) {
     console.log('Open the folder where you saved or use --cwd DIRECTORY.');
   } });
   if (!state) return;
-  const warning = statusWarning(folder.cwd, state);
+  const warning = statusWarning(folder.cwd, state, true);
   if (warning) console.log(warning);
   console.log(taskPreview(state, inspectCheckpointFiles(folder.cwd, state.checkpoint)));
   console.log('\nSave ID: ' + plain(state.id));
@@ -277,7 +278,7 @@ function showStatus(cwd, values) {
   }
   const state = values.run && new RunStore(cwd, values.run).load();
   if (values.files || values.summary) {
-    const warning = statusWarning(cwd, state);
+    const warning = statusWarning(cwd, state, true);
     if (warning) console.log(warning);
     const text = values.files ? escapeJsonControls(formatRunFiles(cwd, state)) : formatRunSummary(state);
     return console.log(plain(text));
@@ -297,7 +298,7 @@ function showStatus(cwd, values) {
     updatedAt: run.kind === 'portable' ? run.checkpoint?.at : run.updatedAt, kind: run.kind,
     pendingResumePrompt: run.pendingResumePrompt, unconfirmedResumePrompt: run.unconfirmedResumePrompt,
     checkpoint: run.checkpointFile, nextStep: run.checkpoint?.nextStep,
-    checkpointWarning: [statusWarning(cwd, run), checkpointWarning(run)].filter(Boolean).join(' ') || undefined,
+    checkpointWarning: [statusWarning(cwd, run, Boolean(state)), checkpointWarning(run)].filter(Boolean).join(' ') || undefined,
     error: run.error, needsAttention: run.needsAttention,
     ...(values.json && !state ? {
       unknownActions: run.tools && Object.values(run.tools).filter(needsVerification).length,
@@ -420,8 +421,19 @@ async function runTask({ cwd, config, store, saved, prompt, menu, reviewedFiles 
     if (!['turn-completed', 'paused'].includes(state.status)) process.exitCode = 2;
     return state;
   } catch (error) {
-    if (menu && error instanceof SignInRequired) {
-      throw new Error('Task saved. Choose 5 to sign in with ChatGPT, then 4 to return to this task.', { cause: error });
+    if (error instanceof SignInRequired) {
+      // An explicit sign-in refusal leaves the reviewed task unchanged.
+      if (resume && prompt) {
+        const message = menu
+          ? 'ChatGPT sign-in required. This attempt did not save or send your note. Copy it before leaving.'
+          : `${error.message} This attempt did not save or send your instructions. ` +
+            `Check status --run ${store.id} --summary in this project and include any missing instructions when you resume.`;
+        throw new SignInRequired(message, { cause: error });
+      }
+      if (menu) {
+        const status = resume ? 'Task not resumed.' : 'Task saved.';
+        throw new Error(`${status} Choose 5 to sign in with ChatGPT, then 4 to return to this task.`, { cause: error });
+      }
     }
     if (observed && !observed.canStart && controller.state.status === 'waiting-for-budget') {
       console.log(liveQuota(observed, config));

@@ -230,6 +230,29 @@ function accountFixture(t) {
   return { cwd, run, log, original, invoke };
 }
 
+test('a signed-out CLI resume reports unsaved instructions and preserves existing guidance', t => {
+  const { cwd, log, invoke } = accountFixture(t);
+  const store = new RunStore(cwd, 'held');
+  store.save({
+    cwd, status: 'waiting-for-budget', goal: 'Queue the review.', config: { mode: 'finish' },
+    pendingResumePrompt: 'Keep my title.',
+  });
+  const saved = store.load();
+  const args = ['resume', '--run', store.id];
+  const note = 'Review already queued. Do not send it again.';
+  writeFileSync(join(cwd, 'note.txt'), note);
+  for (const extra of [['--prompt', note], ['--prompt-file', 'note.txt'], []]) {
+    const result = invoke([...args, ...extra], { TEST_SIGNED_OUT: '1' });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /ChatGPT login required/);
+    if (extra.length) assert.match(result.stderr, /did not save or send your instructions.*status --run held --summary/i);
+    else assert.doesNotMatch(result.stderr, /your instructions/);
+    assert.doesNotMatch(result.stdout + result.stderr, /Task saved|Review already queued/);
+    assert.equal(readFileSync(log, 'utf8'), 'initialize\ninitialized\naccount/read\n');
+    assert.deepEqual(store.load(), saved);
+  }
+});
+
 test('live quota previews see a denial during initialization without modifying the saved task', t => {
   const { cwd, run, log, original, invoke } = accountFixture(t);
   const start = invoke(['start', '--prompt', 'Review the draft.'], original);

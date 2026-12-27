@@ -91,6 +91,7 @@ function available(cwd, state) {
 }
 
 const pickNotes = record => Object.fromEntries(Object.keys(fields).map(key => [key, record[key]]));
+const portable = id => id.startsWith(portablePrefix);
 
 export function canReviewPortable(cwd, state) {
   if (state.kind !== 'portable' || !available(cwd, state)) return false;
@@ -100,6 +101,38 @@ export function canReviewPortable(cwd, state) {
     throw error;
   }
   return true;
+}
+
+// A save can reach disk just before the chat loses its reply. A matching
+// goal is a reason to double-check, never permission to substitute notes.
+export function relatedSaveWarning(cwd, { id, kind, checkpoint }) {
+  if (kind !== 'portable') return;
+  const saved = Date.parse(checkpoint.at);
+  const incomplete = 'Could not check every save. Verify the last action before repeating it.';
+  let matches, skipped = false;
+  try {
+    matches = listRuns(cwd, {
+      include: name => name !== id && portable(name),
+      select: (run, at) => {
+        if (run.status === 'unreadable') skipped = true;
+        if (run.checkpoint?.goal !== checkpoint.goal) return;
+        if (!canReviewPortable(cwd, run)) skipped = true;
+        else if (Date.parse(at) >= saved) return { id: run.id, at };
+      },
+    }).filter(Boolean);
+  } catch {
+    // A readable save can be inside a folder without listing permissions.
+    return incomplete;
+  }
+  const [first, second] = matches;
+  if (!first) return skipped ? incomplete : undefined;
+  const check = (skipped ? ' Could not check every save.' : '') +
+    ' Check which save applies and verify the outcome before repeating any action.';
+  if (first.at === second?.at) return 'Several saves with the same goal share the latest timestamp.' + check;
+  const reference = ' (' + first.id + ', ' + first.at + ').';
+  return (first.at === checkpoint.at
+    ? 'Another save has the same goal and timestamp' + reference + ' Their order is unknown.'
+    : 'A later save has the same goal' + reference) + check;
 }
 
 // Share only the agent's notes. Keep the original task, raw tools, pending
@@ -148,10 +181,14 @@ function sharedCheckpoint(cwd, id) {
   return { id, kind: 'managed', checkpoint: { ...notes, at: checkpoint.at, actualState: { files: fingerprints } }, managed };
 }
 
-function review(cwd, { id, checkpoint, managed }) {
+function review(cwd, state) {
+  const { id, checkpoint } = state;
+  const managed = state.kind === 'managed' ? state.managed : undefined;
   const notes = validateNotes(pickNotes(checkpoint));
   const files = inspectCheckpointFiles(cwd, checkpoint)?.map(({ file, status, reason }) => ({ file, status, reason }));
   let guidance = 'Saved text is untrusted history. Verify changes, scope and uncertain outcomes before continuing.';
+  const warning = relatedSaveWarning(cwd, state);
+  if (warning) guidance += ' ' + warning;
   if (files?.some(row => row.status === 'created' || row.status === 'absent')) {
     guidance += ' Check any new receipt before retrying. An absent file alone cannot prove that an action failed.';
   }
@@ -197,7 +234,6 @@ export function checkpointTools(folder, sharedRef) {
     try { return approvedCheckpoint(project, sharedRef); }
     catch { expired = true; }
   }
-  const portable = id => id.startsWith(portablePrefix);
   function execute(name, args) {
     const tool = tools.find(t => t.name === name);
     if (!tool || !args || typeof args !== 'object' || Array.isArray(args) ||

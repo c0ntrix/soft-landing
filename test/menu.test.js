@@ -337,8 +337,10 @@ test('if another save arrives during selection the picker keeps the chosen ID an
   ], { entry: join(menu, '..', 'cli.js'), args: ['status', '--pick'] });
   assert.equal(stderr, '');
   assert.match(stdout, /Another save arrived[\s\S]*Check the remote listing/);
-  assert.ok(stdout.includes(selected.id));
-  assert.ok(!stdout.includes(latest.id));
+  assert.ok(stdout.includes('Save ID: ' + selected.id));
+  assert.match(stdout, /same goal/);
+  assert.ok(stdout.includes(latest.id));
+  assert.ok(!stdout.includes('Save ID: ' + latest.id));
   assert.doesNotMatch(stdout, /Upload received/);
 });
 
@@ -949,6 +951,35 @@ test('an empty edit clears the note before resuming', async t => {
   const { stdout, store } = await reviewDraft(t, [['a', 'Old note'], ['a', ''], ['y']]);
   assert.doesNotMatch(stdout.split(resumePrompt)[2], /Old note|Draft note/);
   assert.equal(store.load().priorGuidance, undefined);
+});
+
+test('a signed-out resume keeps the unsent draft available to edit or discard', async t => {
+  const note = 'Review already queued. Do not send it again.';
+  const edited = 'Review 42 is queued. Read only.';
+  const { stdout, stderr } = await selectRun(t, cwd => {
+    new RunStore(cwd, 'saved').save({
+      cwd, status: 'waiting-for-budget', goal: 'Queue the review.', config: { mode: 'finish' },
+      pendingResumePrompt: 'Keep my title.',
+    });
+    writeFileSync(join(cwd, '.soft-landing', '.gitignore'), '*\n');
+    const fixture = new URL('./fixtures/task-server.js', import.meta.url);
+    writeFileSync(join(cwd, 'app-server'), 'import(' + JSON.stringify(fixture.href) + ');\n');
+  }, true, 'a', async (root, cwd, steps) => {
+    const log = join(root, 'requests.log');
+    const result = await driveMenu({
+      cwd, steps: [...steps, [notePrompt, note], [resumePrompt, 'y'], [resumePrompt, 'a'], [notePrompt, edited], [resumePrompt, '']],
+      env: { CODEX_BIN: process.execPath, TEST_QUOTA_LOG: log, TEST_SIGNED_OUT: '1', SystemRoot: process.env.SystemRoot || '' },
+    });
+    assert.equal(readFileSync(log, 'utf8'), 'initialize\ninitialized\naccount/read\n');
+    return result;
+  });
+  assert.match(stderr, /did not save or send your note/i);
+  assert.match(stderr, /copy.*before leaving/i);
+  assert.doesNotMatch(stderr, /Task saved/);
+  const [, , afterRefusal, afterEdit] = stdout.split(resumePrompt);
+  assert.ok(afterRefusal.includes('Draft note for Codex: ' + note));
+  assert.ok(afterEdit.includes('Draft note for Codex: ' + edited));
+  assert.ok(!afterEdit.includes(note));
 });
 
 test('checking quota keeps a note in the menu without saving it or starting a turn', async t => {

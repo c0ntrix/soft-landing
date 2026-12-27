@@ -47,6 +47,13 @@ export class Controller extends EventEmitter {
     rpc.on('request', msg => {
       if (!this.recording || this.finished) return;
       try {
+        if (this.initialUpdates) {
+          // A token refresh can arrive before account/read has returned.
+          // Reject it now, but don't write a draft into an unverified task.
+          this.unsupportedRequest = `Unsupported server request: ${msg.method}`;
+          rpc.reject(msg.id, 'Soft Landing cannot approve requests during account setup.');
+          return;
+        }
         this.store.event('unsupported-server-request', { method: msg.method, id: msg.id });
         rpc.reject(msg.id, 'Soft Landing cannot approve this request. Save a checkpoint and ask the user through the final response.');
         this.unsupportedRequest = this.state.needsAttention = `Unsupported server request: ${msg.method}`;
@@ -251,7 +258,16 @@ export class Controller extends EventEmitter {
     }
     this.initialUpdates = [];
     this.recording = true;
-    await this.connect(queuedRun);
+    try { await this.connect(queuedRun); }
+    catch (error) {
+      // A late disconnect must not save a rejected sign-in's draft.
+      this.finish();
+      throw error;
+    }
+    if (this.unsupportedRequest) {
+      this.state.needsAttention = this.unsupportedRequest;
+      this.abortPreflight(new Error(this.unsupportedRequest));
+    }
     if (!this.state.limits.canStart) {
       this.state.status = 'waiting-for-budget'; this.persist();
       throw new Error('No safe start: quota is critical, missing, expired or stale. Recheck with limits and resume manually later.');

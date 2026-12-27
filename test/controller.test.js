@@ -918,6 +918,35 @@ test('a login timeout preserves only the local instruction while a refused login
   assert.deepEqual(store.state, saved);
 });
 
+test('an unsolicited request cannot commit a resume draft before sign-in or start work after rejection', async t => {
+  for (const account of [null, { type: 'chatgpt' }]) {
+    const { c, rpc, store, events } = create();
+    t.after(() => c.close());
+    store.save({ ...c.state, goal: 'Submit the draft.', status: 'waiting-for-budget', pendingResumePrompt: 'Keep my edits.' });
+    const before = store.load();
+    const login = holdRequest(rpc, 'account/read');
+    const rejected = [];
+    rpc.reject = id => rejected.push(id);
+    const preparing = c.prepare({ resume: true, resumePrompt: 'Do not submit again.' });
+    await login.started;
+    rpc.emit('request', { id: 'auth', method: 'account/chatgptAuthTokens/refresh' });
+    assert.deepEqual(rejected, ['auth']);
+    assert.deepEqual(store.load(), before);
+    assert.deepEqual(events, []);
+    login.reply({ account });
+    await assert.rejects(preparing, account ? /Unsupported server request/ : /ChatGPT login required/);
+    rpc.emit('disconnect', new Error('closed after response'));
+    if (account) {
+      assert.match(store.state.needsAttention, /Unsupported server request/);
+      assert.match(store.state.pendingResumePrompt, /Do not submit again/);
+    } else {
+      assert.deepEqual(store.load(), before);
+      assert.deepEqual(events, []);
+    }
+    assert.ok(!rpc.calls.some(call => call.method.startsWith('thread/') || call.method.startsWith('turn/')));
+  }
+});
+
 test('a failed quota read preserves guidance and a long uncertain command stays available offline', async t => {
   const { c, rpc, store } = create();
   const command = 'inspect ' + 'x'.repeat(8000);

@@ -403,6 +403,16 @@ test('a started turn or unsent instructions invalidate sharing without disclosin
   }
 });
 
+test('portable reviews never expose metadata reserved for a shared managed task', t => {
+  const { cwd, call, run } = project(t);
+  const { id } = call('save_checkpoint', notes);
+  const store = new RunStore(cwd, id);
+  const expected = call('review_checkpoint', { id });
+  store.save({ ...store.load(), managed: { warning: 'private metadata', threadId: 'private thread' } });
+  assert.deepEqual(call('review_checkpoint', { id }), expected);
+  assert.deepEqual(JSON.parse(run(['review', '--run', id]).stdout), expected);
+});
+
 test('a damaged portable task cannot become a Codex task or leak local diagnostics', t => {
   const { cwd, call, run } = project(t);
   const { id } = call('save_checkpoint', notes);
