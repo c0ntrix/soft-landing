@@ -79,12 +79,21 @@ def verify_source_rebuild(base, node, env):
     cli = [node, base / 'soft-landing/app/src/cli.js']
     draft = project / 'draft.md'
     draft.write_text('First')
-    notes = {'goal': 'Draft a note', 'files': [draft.name], 'nextStep': 'Review it'}
+    receipt = project / 'receipt.json'
+    notes = {'goal': 'Draft a note', 'files': [draft.name, receipt.name], 'nextStep': 'Review it'}
     saved = json.loads(offline([*cli, 'save', '--json'], cwd=project, input=json.dumps(notes)))
+    assert (saved['fingerprintedCount'], saved['absentCount'], saved['uncheckedCount']) == (1, 1, 0)
     draft.write_text('Revised')
-    review = json.loads(offline([*cli, 'review', '--run', saved['id']], cwd=project))
+    receipt.write_text('{"status":"queued"}')
+    listing = json.loads(offline([*cli, 'review', '--list'], cwd=project))
+    [preview] = listing['checkpoints']
+    assert preview == dict(id=saved['id'], at=saved['at'], goal=notes['goal'], kind='portable')
+    review = json.loads(offline([*cli, 'review', '--run', preview['id']], cwd=project))
     assert review['id'] == saved['id'] and review['checkpoint']['goal'] == notes['goal']
-    assert review['files'][0]['status'] == 'changed'
+    assert review['files'] == [{'file': draft.name, 'status': 'changed'}, {'file': receipt.name, 'status': 'created'}]
+    picked = offline([*cli, 'status', '--pick'], cwd=project, input='1\n')
+    assert all(text in picked for text in (saved['id'], notes['nextStep'], 'Changed', draft.name, 'Created', receipt.name))
+    assert draft.read_text() == 'Revised' and json.loads(receipt.read_text()) == {'status': 'queued'}
 
     if os.name == 'nt':
         # Exercise the skill's PowerShell recipe with the shipped runtime.
@@ -157,7 +166,7 @@ def verify(target, codex_check=False):
         assert actual == set(manifest) | {'CONTENTS.sha256.json'}
         verify_doc_paths(package)
         assert {'INSTALLATION.md', 'docs/CLI.md', 'docs/banner.svg', 'docs/PACKAGE-CHECK.md',
-                'docs/AGENT-SETUP.md', 'docs/BENCHMARK.md'} <= actual
+                'docs/AGENT-SETUP.md', 'docs/BENCHMARK.md', 'docs/DEMO.md'} <= actual
         assert not actual.intersection({'docs/LAUNCH.md', 'docs/RELEASE-PLAN.md'})
         for name, digest in manifest.items():
             assert hashlib.sha256((package / name).read_bytes()).hexdigest() == digest, name
@@ -280,7 +289,7 @@ def verify(target, codex_check=False):
         # The menu imports the controller. Claude invokes its hook separately.
         # Reject omissions even if the package's own manifest also lacks the file.
         original = manifest_file.read_bytes()
-        for module in ('controller.js', 'claude.js', 'claude-hooks.js'):
+        for module in ('controller.js', 'demo.js', 'task-picker.js', 'claude.js', 'claude-hooks.js'):
             dependency = payload / 'app/src' / module
             saved = dependency.rename(base / module)
             incomplete = manifest.copy()
@@ -340,6 +349,7 @@ def verify(target, codex_check=False):
         assert VERSION in help_text.splitlines()[0].split()
         assert 'Replace --help with a command' in help_text
         assert '  status --run ID --files' in help_text.splitlines()
+        assert 'status --pick' in help_text and 'review --list' in help_text
         assert offline([node, '--version']).strip() == json.loads((app / 'runtime/runtime.json').read_text())['version']
         demo = offline([node, cli, 'demo'], cwd=project)
         assert 'Simulated pause' in demo and 'Created     receipt.json' in demo and 'Review queued' in demo
