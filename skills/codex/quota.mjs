@@ -86,9 +86,15 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
     catch { result = { level: 'unknown' }; }
     try { cache.remember?.(result.level); } catch { /* Keep the live decision. */ }
     if (tool && cache.notified?.(result.level)) return {};
-    const response = context.invite && policy.onMentionOnly && result.level === 'ok'
-      ? { systemMessage: 'Soft Landing is checking quota in this chat.' }
-      : notice(event, result.level, result.window);
+    // An invitation on its own has no task to save. Keep holds in force
+    // and let the next request get its own reading and any save request.
+    if (context.activationOnly && result.level === 'warning') {
+      return { systemMessage: 'Soft Landing is checking quota in this chat. Default Codex profile · ' + describe(result.window) };
+    }
+    if ((context.activationOnly || (context.invite && policy.onMentionOnly)) && result.level === 'ok') {
+      return { systemMessage: 'Soft Landing is checking quota in this chat.' };
+    }
+    const response = notice(event, result.level, result.window);
     if (tool && result.level === 'pause' && context.foreground !== false) {
       const remembered = context.foreground && rememberPause(env.PLUGIN_DATA, context.session);
       if (!remembered) {

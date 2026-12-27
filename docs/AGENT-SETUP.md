@@ -19,10 +19,13 @@ give the task in the same message.
 
 > Use Soft Landing. Fix the login timeout and run the tests.
 
-You can also send `Use Soft Landing` on its own. Checks start with
-that prompt and continue in the chat. A mention inside a sentence,
-a file or a tool result won't activate them. Other chats
-make no Soft Landing usage requests. Codex remembers your choice when
+You can also send `Use Soft Landing` on its own. The plugin checks
+quota without requesting a save for that message. The pause threshold
+still applies.
+
+Checks continue in that chat. A mention inside a sentence, a file or
+a tool result won't activate them. Other chats make no Soft Landing
+usage requests. Codex remembers your choice when
 you resume the same thread. Claude Code remembers it for the running
 conversation. After a restart or `/clear`, mention Soft Landing again
 or run `/soft-landing-quota on`. In the interactive Claude Code client,

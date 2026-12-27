@@ -337,11 +337,21 @@ test('only an invitation confirms activation and tells a missing reading from a 
 test('a missing notification surface cannot suppress a warning, a hold or a tool stop', async () => {
   const f = await fixture({ on_mention_only: true }, { toast() { throw new Error('No UI'); } });
   f.usage(window(82));
-  const warning = await f.event(prompt, {}, { prompt: 'Use Soft Landing.' });
+  const warning = await f.event(prompt, {}, { prompt: 'Use Soft Landing. Fix the timeout.' });
   assert.match(warning.additionalContext[0], /18% remaining/);
   f.usage(window(90));
   assert.equal((await f.event(batch)).preventContinuation, true);
   assert.ok((await f.event(prompt)).block);
+});
+
+test('a standalone invitation shows a low reading without asking to save until there is a task', async () => {
+  const notices = [];
+  const f = await fixture({ on_mention_only: true }, { toast: message => notices.push(message) });
+  f.usage(window(85));
+  assert.deepEqual(await f.event(prompt, {}, { prompt: 'Use Soft Landing' }), {});
+  assert.match(notices[0], /Checks on.*15% remaining/);
+  assert.deepEqual(await f.event(batch), {});
+  assert.match((await f.event(prompt)).additionalContext[0], /15% remaining.*save progress/);
 });
 
 test('a first prompt can enable checks before Claude has reported any usage', async () => {

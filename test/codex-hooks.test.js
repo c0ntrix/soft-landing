@@ -237,14 +237,18 @@ test('turning on checks by itself leaves the reminder for the next task', async 
   const markers = () => readdirSync(env.PLUGIN_DATA).filter(name => name.startsWith('paused-'));
   const paused = markers();
   assert.equal(paused.length, 1);
+  const low = await ask('Use Soft Landing', 'low', 15);
+  assert.match(low.systemMessage, /checking quota.*15% remaining/);
+  assert.equal(low.hookSpecificOutput, undefined);
+  assert.deepEqual(await run(tool, 15, 'low'), {});
   for (const text of ['Use Soft Landing', '  USE soft landing. \n']) {
     const reply = await ask(text, 'on', 85);
     assert.match(reply.systemMessage, /checking quota/);
     assert.equal(reply.hookSpecificOutput, undefined);
     assert.deepEqual(markers(), paused);
   }
-  const resume = await ask('Use Soft Landing. Continue.', 'task', 85);
-  assert.match(resume.hookSpecificOutput.additionalContext, /verify the last action/);
+  const resume = await ask('Use Soft Landing. Continue.', 'task', 15);
+  assert.match(resume.hookSpecificOutput.additionalContext, /verify the last action[\s\S]*15% remaining.*save progress/);
   assert.deepEqual(markers(), []);
   assert.deepEqual(await ask('Continue.', 'again', 85), {});
 });

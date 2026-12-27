@@ -76,7 +76,7 @@ async function check($, event, next, stateFor) {
   }
   // A read-only turn can be followed by edits in the same quota window.
   // Limit save requests to one per turn, even if a different limit takes over.
-  if (prompt) state.warned = false;
+  if (prompt) state.warned = activationOnly;
   const usage = await read($);
   // Compare before subtraction to include fractional thresholds.
   if (usage && usage.used + state.pause >= 100) {
@@ -99,10 +99,10 @@ async function check($, event, next, stateFor) {
     result = { ...result, additionalContext: [...(result.additionalContext || []), hint] };
   }
   if (!usage) {
-    if (invited) notify($, 'Checks on for this chat. Waiting for Claude Code to report quota.');
+    if (invited || activationOnly) notify($, 'Checks on for this chat. Waiting for Claude Code to report quota.');
     return result;
   }
-  if (invited) notify($, 'Checks on for this chat. ' + describe(usage));
+  if (invited || activationOnly) notify($, 'Checks on for this chat. ' + describe(usage));
   if (state.warned || usage.used + state.warning < 100) return result;
   state.warned = true;
   const text = 'Soft Landing · ' + describe(usage) +
