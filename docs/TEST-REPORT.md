@@ -174,39 +174,39 @@ compatibility. The scripted clients did not choose when to save.
 
 ## Packages and upgrades
 
-The [0.4.0-beta.3 release workflow](https://github.com/c0ntrix/soft-landing/actions/runs/52031543113)
+The [0.4.0-beta.4 release workflow](https://github.com/c0ntrix/soft-landing/actions/runs/52036379072)
 ran the offline suite and [installer checks](PACKAGE-CHECK.md) on three
 platforms. The suite also ran in a Debian ARM64 VM with Git 2.47.3.
 
 | Platform | Passed | Skipped | Failed |
 | --- | ---: | ---: | ---: |
-| Apple silicon Mac | 581 | 4 | 0 |
-| Intel Mac | 581 | 4 | 0 |
-| Windows x64 | 559 | 25 | 0 |
-| Debian ARM64, Node.js 22.0.0 | 581 | 4 | 0 |
-| Debian ARM64, Node.js 24.24.0 | 581 | 4 | 0 |
+| Apple silicon Mac | 607 | 4 | 0 |
+| Intel Mac | 607 | 4 | 0 |
+| Windows x64 | 583 | 27 | 0 |
+| Debian ARM64, Node.js 22.0.0 | 607 | 4 | 0 |
+| Debian ARM64, Node.js 24.24.0 | 607 | 4 | 0 |
 
-We downloaded [all five ZIPs](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.3)
+We downloaded [all five ZIPs](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.4)
 and verified their checksums and GitHub build attestations against the
 tag, commit and release workflow. On Apple silicon we rebuilt all five
 from the published source ZIP with the pinned runtime archives and
 network access disabled. The ZIPs and checksums matched byte for byte.
 The rebuilt Mac installer passed the same package checks.
 
-We upgraded the published Apple silicon download from 0.4.0-beta.2 in
-a custom profile. The offline picker showed the original save ID
-and the review flagged an edit and a new receipt. A separate task
-resumed in the same thread with a scripted Codex server. A manual edit
-and the single receipt survived.
+We upgraded the public Apple silicon build from 0.4.0-beta.3 to
+0.4.0-beta.4 in a custom profile. The offline picker showed the
+original save ID. The review flagged an edit and a new receipt. A
+separate task resumed in the same thread with a scripted Codex server.
+A manual edit and the single receipt survived.
 
-We installed both plugins from the public 0.4.0-beta.3 tag. In separate
+We installed both plugins from the public 0.4.0-beta.4 tag. In separate
 upgrade trials with a local Git mirror, Codex CLI 0.178.0 marked both
 hooks for review again. Claude Code 2.1.358 needed a marketplace refresh
 before it found the update. Selected-chat settings and custom thresholds
 survived. [Update instructions](AGENT-SETUP.md#update-or-remove)
 
-The [previous package report](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.2/docs/TEST-REPORT.md#packages-and-upgrades)
-covers upgrades from 0.3.0-beta.2 and 0.4.0-beta.1.
+The [previous package report](https://github.com/c0ntrix/soft-landing/blob/31625c069c3ce6d851743b09eefe606fb8037a45/docs/TEST-REPORT.md#packages-and-upgrades)
+covers the upgrade from 0.4.0-beta.2.
 
 ## Reproduce the offline checks
 
