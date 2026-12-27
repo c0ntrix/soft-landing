@@ -2,6 +2,12 @@
 
 ## 0.4.0-beta.7
 
+- When you first mention Soft Landing during a command, Codex gets a
+  reminder to check what already ran if the quota drops during setup.
+- A supervised task remembers newer work across quota holds. Review
+  the saved step again before sharing. A known earlier turn cannot
+  confirm a new instruction, even if Codex omits it from later history.
+- Keep warnings about failed or interrupted turns after a quota hold.
 - Include the beta 6 changes in the desktop downloads. The Intel Mac
   runner timed out before GitHub published packages for that tag.
 - Keep the 15-second deadline for each CLI call in the offline benchmark.

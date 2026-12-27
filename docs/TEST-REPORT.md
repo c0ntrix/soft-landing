@@ -1,5 +1,42 @@
 # What we tested
 
+## Turning on checks halfway through a command in 0.4.0-beta.7
+
+We started a command without activating Soft Landing. While it was
+running, we sent the first invitation. We used Codex CLI 0.178.0 and
+the bundled 0.180.0-alpha.5.1 CLI with a local scripted provider and
+simulated quota readings.
+
+- A standalone check at 14% followed by a tool result at 7% asked for a
+  short account of work already underway. It did not request a file.
+- An invitation that included the task at 16% followed by a result at
+  7% asked Codex to save and pause. After a simulated reset, the next
+  prompt carried one reminder to verify the last action.
+- At 8% the invitation itself was held. The notice said to check
+  earlier work before retrying.
+
+These tests verify which instructions the plugin sent. A held prompt
+cannot make the model write a save.
+
+## A newer action in a supervised task
+
+We used a temporary project and a scripted Codex app-server connection.
+The saved step said to submit a review request. A later turn in the
+same thread had already run a command. We held the continuation before
+dispatch, then tried the old read-only share and opened a fresh preview.
+
+The old share no longer opened. The preview labeled the instruction as
+a saved step and warned about newer work. We also tested a disconnect,
+a cancellation, a failed journal write and a second hold before history
+loaded. Failed and interrupted turns kept their warnings even when they
+had saved valid notes.
+
+In separate tests we removed turns from successive history responses
+and lost or replayed a start reply. A previously observed manual turn
+could not confirm a new instruction or supply a missing command. The
+local task stores turn IDs for these checks. It does not import the
+manual turn's text or command into the share.
+
 ## A slow test runner in 0.4.0-beta.7
 
 On the Intel Mac runner, the [beta 6 tag build](https://github.com/c0ntrix/soft-landing/actions/runs/52048948309)

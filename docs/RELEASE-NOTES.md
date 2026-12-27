@@ -16,6 +16,12 @@ resend it after the reset. [How to tell the difference](https://github.com/c0ntr
 
 ### What else changed
 
+- If you turn checks on during a command, a held invitation reminds
+  you to check what ran. A first invitation can't recover earlier
+  activity that the plugin never saw.
+- If a supervised task sees newer work in its Codex thread before a
+  quota hold, the saved step stays marked for review. Preview it again
+  before sharing. Earlier turn IDs cannot confirm a new instruction.
 - In an idle Codex chat, send `Use Soft Landing` to see which chat mode
   is loaded even if the quota check fails or the prompt is held.
 - In Claude Code, `/soft-landing-quota` now shows which chats get checks
