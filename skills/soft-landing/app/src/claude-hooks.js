@@ -157,7 +157,7 @@ function observe(dir, policy, config, status, timestamp) {
   }
   if (!limiting) return { stale };
   const pause = limiting.used + config.handoffRemaining >= 100;
-  const detail = `${labels[limiting.key]} ${percentage(100 - limiting.used)} left`;
+  const detail = `${labels[limiting.key]} ${percentage(100 - limiting.used, limiting.used)} left`;
   return { detail, pause, warning, episode, stale, cached: limiting.cached };
 }
 

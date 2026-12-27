@@ -1,12 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LimitMonitor, validateSavedMonitor } from '#app/limits.js';
+import { LimitMonitor, percentage, validateSavedMonitor } from '#app/limits.js';
 import { validateConfig } from '#app/config.js';
 
 const now = 1000000, reset = 5000;
 const window = (usedPercent, resetsAt = reset, windowDurationMins = 300) => ({ usedPercent, resetsAt, windowDurationMins });
 const payload = (primary = 0, secondary = 0, resetsAt = reset) => ({ rateLimits: { limitId: 'codex', primary: window(primary, resetsAt), secondary: window(secondary, resetsAt + 10000, 10080) } });
 const make = (config = {}) => new LimitMonitor(validateConfig(config));
+
+test('displayed percentages preserve the side of a rounded boundary', () => {
+  for (const [used, expected] of [
+    [0, '100%'], [100, '0%'], [0.5259, '99.4741%'], [89.8, '10.2%'],
+    [89.9999999999, '>10%'], [90.0000000001, '<10%'],
+    [99.9999999999, '>0%'], [0.0000000001, '<100%'],
+  ]) assert.equal(percentage(100 - used, used), expected);
+  assert.equal(percentage(20), '20%');
+});
 
 test('a known denial survives missing data in the same or another watched pool', () => {
   for (const reason of [{ spendControlReached: true }, { rateLimitReachedType: 'primary' }]) {

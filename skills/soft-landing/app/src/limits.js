@@ -293,9 +293,13 @@ export class LimitMonitor {
   saved() { return { sent: this.sent, expected: this.expected, ordinaryUsageBlocked: this.ordinaryUsageBlocked }; }
 }
 
-// Round subtraction noise in the UI only. Decisions use the original reading.
-export function percentage(value) {
-  return Number(value.toFixed(8)) + '%';
+// Match the threshold comparison with the original usage. Subtracting a
+// second time can manufacture a difference even for an exact decimal.
+export function percentage(remaining, used) {
+  const rounded = Number(remaining.toFixed(8));
+  const sum = Number.isFinite(used) ? rounded + used : 100;
+  const relation = sum === 100 ? '' : sum < 100 ? '>' : '<';
+  return relation + rounded + '%';
 }
 
 export function formatFiveHourPolicy(policy) {

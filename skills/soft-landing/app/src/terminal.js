@@ -170,7 +170,7 @@ export function liveQuota(result, config) {
     const duplicate = result.windows.some(other => other !== window && windowLabel(other) === label);
     const name = duplicate ? label + ' (' + window.key + ')' : label;
     const reset = Number.isFinite(window.resetsAt) && localTime(window.resetsAt * 1000);
-    lines.push(name + '   ' + percentage(window.remaining) + ' remaining   ' +
+    lines.push(name + '   ' + percentage(window.remaining, window.usedPercent) + ' remaining   ' +
       (reset ? 'Resets ' + reset + ' local time' : 'Reset time unknown'));
   }
   if (result.health === 'blocked') lines.push('Codex reports an account limit.');
@@ -187,7 +187,7 @@ export function quotaNotice(record, limits) {
     if (w.key === 'data') return w.reason || 'Quota unavailable';
     const window = limits?.windows.find(item => item.key === w.key);
     const name = window ? windowLabel(window) + '   ' : '';
-    return name + percentage(w.remaining) + ' remaining';
+    return name + percentage(w.remaining, window?.remaining === w.remaining ? window?.usedPercent : undefined) + ' remaining';
   });
   return plain([...reasons, record.handoff ? 'Pause requested' : 'Save requested'].join('   '));
 }

@@ -80,7 +80,7 @@ test('only an explicit invitation can start checks in one chat, including the in
   assert.deepEqual(await run(prompt, 8, 'two', 'elsewhere'), {});
   assert.match((await run(prompt, 24, 'two', 'private session')).systemMessage, /24%/);
   assert.match((await run(tool, 8, 'two', 'private session')).systemMessage, /pause/);
-  assert.match((await ask('  use soft landing.\nNext task', 88)).systemMessage, /checking quota/);
+  assert.match((await ask('  use soft landing.\nNext task', 88)).systemMessage, /Selected chats[\s\S]*88% remaining[\s\S]*Ask to save at 30% · Hold prompts at 15%/);
   assert.equal(reads(), 4);
   const markers = readdirSync(env.PLUGIN_DATA).filter(name => name.startsWith('active-'));
   assert.equal(markers.length, 1);
@@ -92,6 +92,45 @@ test('only an explicit invitation can start checks in one chat, including the in
   assert.equal(reads(), 4);
 });
 
+test('an explicit check shows the measured window and its effective limits without a second read', async t => {
+  const { home, ask, run, reads } = fixture(t);
+  const all = await ask('Use Soft Landing', 'all', 68);
+  assert.deepEqual(all, { systemMessage:
+    'Soft Landing · All chats\nDefault Codex profile · 5h · 68% remaining.\nAsk to save at 20% · Hold prompts at 10%.' });
+  assert.deepEqual(await run(prompt, 68, 'ordinary'), {});
+  assert.equal(reads(), 2);
+
+  const days = Object.fromEntries('mon tue wed thu fri sat sun'.split(' ').map(day =>
+    [day, { warningRemaining: 35.2, handoffRemaining: 25.1 }]));
+  writeFileSync(join(home, 'soft-landing.json'), JSON.stringify({
+    onMentionOnly: true, weekdayThresholds: { timeZone: 'Europe/Berlin', days },
+  }));
+  const twoWindows = remaining => ({ rateLimits: { limitId: 'private profile',
+    primary: { windowDurationMins: 300, usedPercent: 100 - remaining },
+    secondary: { windowDurationMins: 10080, usedPercent: 77 },
+  } });
+  const healthy = await ask('Use Soft Landing', 'week', twoWindows(80));
+  assert.match(healthy.systemMessage, /Selected chats[\s\S]*7d · 23% remaining.\nAsk to save at 20% · Hold prompts at 10%/);
+  const low = await ask('Use Soft Landing', 'short', twoWindows(30));
+  assert.match(low.systemMessage, /5h · 30% remaining.\nAsk to save at 35.2% · Hold prompts at 25.1%/);
+  assert.equal(low.hookSpecificOutput, undefined);
+  assert.doesNotMatch(JSON.stringify([healthy, low]), /private/);
+  const unavailable = await ask('Use Soft Landing', 'offline', null);
+  assert.match(unavailable.systemMessage, /could not check/);
+  assert.doesNotMatch(unavailable.systemMessage, /%/);
+  assert.equal(reads(), 5);
+});
+
+test('a rounded display cannot imply an admitted invitation should have been held', async t => {
+  const { ask } = fixture(t);
+  const admitted = await ask('Use Soft Landing', 'admit', 10.0000000001);
+  assert.match(admitted.systemMessage, />10% remaining/);
+  assert.equal(admitted.decision, undefined);
+  const held = await ask('Use Soft Landing', 'hold', 9.9999999999);
+  assert.equal(held.decision, 'block');
+  assert.match(held.reason, /<10% remaining/);
+});
+
 test('the standalone invitation and both shipped prompts activate a selected Codex chat', async t => {
   const { run, home } = fixture(t);
   writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
@@ -101,7 +140,7 @@ test('the standalone invitation and both shipped prompts activate a selected Cod
     manifest.interface.defaultPrompt];
   for (const [i, text] of prompts.entries()) {
     const raw = JSON.stringify({ ...JSON.parse(payload(prompt, 'one', 'session-' + i)), prompt: text });
-    assert.match((await run(prompt, 80, '', '', raw)).systemMessage, /checking quota/);
+    assert.match((await run(prompt, 80, '', '', raw)).systemMessage, /Selected chats[\s\S]*% remaining/);
     assert.equal((await run(prompt, 5, 'two', 'session-' + i)).decision, 'block');
   }
 });
@@ -238,12 +277,12 @@ test('turning on checks by itself leaves the reminder for the next task', async 
   const paused = markers();
   assert.equal(paused.length, 1);
   const low = await ask('Use Soft Landing', 'low', 15);
-  assert.match(low.systemMessage, /checking quota.*15% remaining/);
+  assert.match(low.systemMessage, /Selected chats[\s\S]*15% remaining/);
   assert.equal(low.hookSpecificOutput, undefined);
   assert.deepEqual(await run(tool, 15, 'low'), {});
   for (const text of ['Use Soft Landing', '  USE soft landing. \n']) {
     const reply = await ask(text, 'on', 85);
-    assert.match(reply.systemMessage, /checking quota/);
+    assert.match(reply.systemMessage, /Selected chats[\s\S]*% remaining/);
     assert.equal(reply.hookSpecificOutput, undefined);
     assert.deepEqual(markers(), paused);
   }
@@ -259,7 +298,7 @@ test('a healthy prefixed resume gets both the acknowledgement and the one-time r
   await ask('Use Soft Landing. Fix the bug.', 'work', 18);
   assert.match((await run(tool, 7, 'work')).systemMessage, /pause/);
   const next = await ask('Use Soft Landing. Continue.', 'resume', 85);
-  assert.match(next.systemMessage, /checking quota/);
+  assert.match(next.systemMessage, /Selected chats[\s\S]*% remaining/);
   assert.match(next.hookSpecificOutput?.additionalContext ?? '', /verify the last action/);
   assert.deepEqual(await run(prompt, 85, 'unrelated'), {});
 });

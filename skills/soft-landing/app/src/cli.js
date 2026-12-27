@@ -142,7 +142,7 @@ export function displayLimits(result, { plugin = false } = {}) {
     const reset = Number.isFinite(w.resetsAt) ? new Date(w.resetsAt * 1000).toLocaleString() : 'unknown';
     const minutes = Number.isFinite(w.windowDurationMins) ? w.windowDurationMins : '?';
     const name = plain(w.key).replace(/\s+/g, ' ');
-    console.log(`${name}: ${percentage(w.remaining)} remaining | ${minutes} min | reset ${reset}`);
+    console.log(`${name}: ${percentage(w.remaining, w.usedPercent)} remaining | ${minutes} min | reset ${reset}`);
   }
   for (const issue of result.issues) console.log(plain(issue).replace(/\s+/g, ' '));
   if (!plugin && result.health === 'fresh' && !result.canStart) console.log('Pause threshold reached. New turns are on hold.');

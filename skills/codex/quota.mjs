@@ -14,13 +14,19 @@ function describe(window) {
   const duration = minutes === 300 ? '5h' : minutes === 10080 ? '7d'
     : Number.isSafeInteger(minutes) && minutes > 0 ? minutes + 'm' : '';
   const reset = Number.isFinite(resetsAt) ? ' Resets ' + new Date(resetsAt * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC.' : '';
-  return (duration && duration + ' · ') + percentage(remaining) + ' remaining.' + reset;
+  return (duration && duration + ' · ') + percentage(remaining, window.usedPercent) + ' remaining.' + reset;
 }
 
-function notice(event, { level, window }, { activationOnly, acknowledge }) {
-  const checking = 'Soft Landing is checking quota in this chat.';
+function confirmation(window, policy, fiveHourPolicy) {
+  const mode = policy.onMentionOnly ? 'Selected chats' : 'All chats';
+  const limits = window.profiled ? fiveHourPolicy : policy.config;
+  return 'Soft Landing · ' + mode + '\nDefault Codex profile · ' + describe(window) +
+    '\nAsk to save at ' + limits.warningRemaining + '% · Hold prompts at ' + limits.handoffRemaining + '%.';
+}
+
+function notice(event, { level, window }, { activationOnly, confirmed }) {
   if (level === 'unknown') return failure;
-  if (level === 'ok') return acknowledge ? { systemMessage: checking } : {};
+  if (level === 'ok') return confirmed ? { systemMessage: confirmed } : {};
   const critical = level === 'pause';
   const reading = 'Default Codex profile · ' + describe(window);
   const summary = 'Soft Landing · ' + reading;
@@ -35,7 +41,7 @@ function notice(event, { level, window }, { activationOnly, acknowledge }) {
     };
   }
   if (activationOnly) {
-    if (!critical) return { systemMessage: checking + ' ' + reading };
+    if (!critical) return { systemMessage: confirmed || summary };
     return {
       systemMessage: summary + ' Asking Codex to pause.',
       hookSpecificOutput: {
@@ -46,7 +52,7 @@ function notice(event, { level, window }, { activationOnly, acknowledge }) {
   }
   const action = critical ? 'Save now and end this turn.' : 'Save at the next safe point.';
   return {
-    systemMessage: summary + (critical ? ' Asking Codex to save and pause.' : ' Asking Codex to save progress.'),
+    systemMessage: (confirmed || summary) + (critical ? ' Asking Codex to save and pause.' : ' Asking Codex to save progress.'),
     hookSpecificOutput: {
       hookEventName: event,
       additionalContext: summary + ' For this turn only. ' + action +
@@ -93,16 +99,20 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
   const cache = beginCheck(env.PLUGIN_DATA, context.key, tool, now);
   try {
     if (cache.skip) return {};
-    let result;
-    try { result = assess(await check(policy.config)); }
-    catch { result = { level: 'unknown' }; }
+    let status, result;
+    try {
+      status = await check(policy.config);
+      result = assess(status);
+    } catch { result = { level: 'unknown' }; }
     // A tool can load the skill even when the user gave no task. Only
     // inherit that flag for a matching tool turn, never for a new prompt.
     const activationOnly = tool ? cache.activationOnly : context.activationOnly;
     try { cache.remember?.(result.level, activationOnly); } catch { /* Keep the live decision. */ }
     if (tool && cache.notified?.(result.level)) return {};
     const acknowledge = context.activationOnly || (context.invite && policy.onMentionOnly);
-    const response = notice(event, result, { activationOnly, acknowledge });
+    const confirmed = acknowledge && result.window && result.level !== 'pause' &&
+      confirmation(result.window, policy, status.fiveHourPolicy);
+    const response = notice(event, result, { activationOnly, confirmed });
     if (tool && !activationOnly && result.level === 'pause' && context.foreground !== false) {
       const remembered = context.foreground && rememberPause(env.PLUGIN_DATA, context.session);
       if (!remembered) {

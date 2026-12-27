@@ -10,7 +10,8 @@ export function assess(status) {
   if (critical) return { level: 'pause', window: critical };
   const warning = windows.find(w => w.severity === 'warning');
   if (warning) return { level: 'warning', window: warning };
-  return { level: windows.length && status.health === 'fresh' ? 'ok' : 'unknown' };
+  if (windows.length && status.health === 'fresh') return { level: 'ok', window: windows[0] };
+  return { level: 'unknown' };
 }
 
 const compatible = (a, b) => a.resetsAt == null || b.resetsAt == null || a.resetsAt === b.resetsAt;
