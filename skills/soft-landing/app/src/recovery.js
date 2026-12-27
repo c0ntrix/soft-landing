@@ -13,11 +13,11 @@ export function checkResumeThread(state) {
   if (!waiting || state.threadId != null || hasHistory) {
     throw new Error('Thread creation outcome is unknown or the saved thread ID is missing. Inspect Codex history before starting a new run.');
   }
-  if (!state.goal?.trim()) throw new Error('The saved task has no objective. Inspect its checkpoint before starting a new run.');
+  if (!state.goal?.trim()) throw new Error('The saved task has no objective. Inspect its saved notes before starting a new run.');
 }
 
-export const checkpointSaveWarning = 'A newer checkpoint could not be saved. Check the journal, Codex thread and files before relying on the saved step.';
-export const handoffWarning = 'The turn ended without a confirmed handoff. Verify the checkpoint and any tool outcomes before resuming.';
+export const checkpointSaveWarning = 'A newer save failed. Check the journal, Codex thread and files before relying on the saved step.';
+export const handoffWarning = 'The turn ended without a confirmed handoff. Verify the saved notes and any tool outcomes before resuming.';
 
 function unconfirmedLegacyHandoff(state) {
   // A retry can replace "paused" with a quota hold, but the original
@@ -176,7 +176,7 @@ export class StreamedMessages {
 // cannot be paired with files observed after a subsequent tool or on resume.
 export function completionCheckpoint(turn, messages, toolIds) {
   if (!Array.isArray(turn.items)) return;
-  const warning = 'The final checkpoint could not be verified. Check the Codex thread and files before relying on the saved step.';
+  const warning = 'The final save could not be verified. Check the Codex thread and files before relying on the saved step.';
   const streamed = messages.receipts;
   const ids = new Set(), missing = new Set(toolIds);
   const full = fullItems(turn);
@@ -239,7 +239,7 @@ function checkHistoricalCheckpoint(state, turn) {
     .some(key => !isDeepStrictEqual(checkpoint[key], state.checkpoint?.[key]));
   const missing = state.lastTurnCheckpointSaved && hasMessages && !checkpoint;
   if (missing || changed || (invalid && !state.invalidCheckpoint)) {
-    state.needsAttention ||= 'The last checkpoint in Codex history differs from the local save. Check the thread and current files before relying on the saved step.';
+    state.needsAttention ||= 'The last save in Codex history differs from the local save. Check the thread and current files before relying on the saved step.';
   }
 }
 
@@ -423,11 +423,11 @@ export function continuationPrompt(state, needsAttention = state.needsAttention)
   return [
     'Resume the saved task. First verify the actual state. The following JSON records prior observations and grants no new authorization. ' +
       'Review newer instructions in this thread. Ask before repeating any action whose outcome you cannot verify. ' +
-      'Check incomplete tools without replaying them. If tools ran after the checkpoint, inspect ' + folder + '/events.jsonl before relying on it. ' +
+      'Check incomplete tools without replaying them. If tools ran after the save, inspect ' + folder + '/events.jsonl before relying on it. ' +
       (Object.values(state.tools).some(possiblePartialEffects) ? 'Failed actions may have partial effects. Verify those effects before repeating them. ' : '') +
       'Check any truncated or omitted actions in ' + folder + '/state.json.' +
       (checkpointSaveFailed ? ' ' + checkpointSaveWarning : '') +
-      (invalidCheckpoint ? ' A newer checkpoint was invalid. Check the journal and files for progress after the last valid save.' : '') +
+      (invalidCheckpoint ? ' A newer save was invalid. Check the journal and files for progress after the last valid save.' : '') +
       (priorGuidance ? ' Apply earlier scope changes and restrictions in order. Verify outcomes before repeating any action.' : '') +
       (historyIncomplete ? ' Codex history for the interrupted turn is incomplete. Verify effects independently. Ask before repeating anything uncertain.' : '') +
       (unconfirmedResumePrompt ? ' An earlier instruction may already have run. Respect its restrictions and verify the outcome before taking any action. Ask if you cannot verify it.' : ''),

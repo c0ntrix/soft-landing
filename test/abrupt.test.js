@@ -38,7 +38,7 @@ async function start(t, scenario) {
   });
   let output = '';
   for (const pipe of [child.stdout, child.stderr]) pipe.on('data', data => { output += data; });
-  await until(() => output.includes('[Checkpoint saved]') || child.exitCode !== null);
+  await until(() => output.includes('[Progress saved]') || child.exitCode !== null);
   const id = output.match(/Run: ([\w-]+)/)?.[1];
   assert.ok(id, output);
   const state = () => JSON.parse(read('.soft-landing/runs/' + id + '/state.json'));

@@ -101,7 +101,7 @@ export async function serveMcp({ tools, call, input = process.stdin, output = pr
     const now = performance.now();
     while (recentCalls.length && recentCalls[0] <= now - 1000) recentCalls.shift();
     if (recentCalls.length >= 10) {
-      return result({ content: [{ type: 'text', text: 'Too many checkpoint calls. Wait one second before trying again.' }], isError: true });
+      return result({ content: [{ type: 'text', text: 'Too many tool calls. Wait one second before trying again.' }], isError: true });
     }
     recentCalls.push(now);
     try {

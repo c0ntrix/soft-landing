@@ -88,7 +88,7 @@ function printRow(row) {
 console.log('Offline recovery benchmark. Scripted server, real local writes. No account or model.');
 console.log('Soft Landing ' + version);
 const rows = cases.map(([scenario, label]) => measure(scenario, label));
-console.log('Every checkpoint still says "' + rows[0].nextStep + '"\n');
+console.log('Every save still says "' + rows[0].nextStep + '"\n');
 console.log('Interrupted writes               Receipts   Offline   Resume');
 rows.forEach(printRow);
 console.log('\nControls (excluded from totals)');

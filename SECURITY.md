@@ -58,7 +58,7 @@ delivery.
 
 **OPEN** verifies the bundled runtime and app files, then runs the menu
 from the extracted folder. It adds no skill or shortcut. Starting an agent,
-signing in or saving a checkpoint can still write to disk.
+signing in or saving progress can still write to disk.
 
 **INSTALL** checks and copies the skill and runtime to your Codex profile
 and tries to add a desktop launcher. It leaves existing installations and
@@ -91,15 +91,15 @@ tasks may lack these fields. Verify your sign-in before resuming.
 
 ## What other agents can read
 
-The local [MCP server](docs/AGENT-SETUP.md) can save and review portable
-checkpoints for the selected folder. It compares listed files locally.
+The local [MCP server](docs/AGENT-SETUP.md) lets clients create and review
+portable saves in the selected folder. It compares listed files locally.
 Tool results can include the notes, filenames and comparison results.
 The client can send them to a remote model. Use trusted projects and clients,
 keep local settings out of shared commits and check paths before approving
 a server. The server does not start commands from saved notes.
 
 A client can see **every portable save** in that project. The server
-omits managed Codex tasks unless you [share one checkpoint](docs/AGENT-SETUP.md#share-one-managed-codex-checkpoint).
+omits managed Codex tasks unless you [share a save](docs/AGENT-SETUP.md#share-one-managed-codex-save).
 An agent with file access can still read `.soft-landing/` directly. Inspect
 the preview for private text. It omits command logs and queued prompts, but
 an agent can repeat sensitive text in its notes. Treat saved notes as
@@ -122,7 +122,7 @@ The preview cannot enforce a spending limit.
 
 Prompts, tool results, file paths and Git status can include sensitive text.
 The controller saves them in `<project>/.soft-landing/`. On first start or
-resume, or when saving a portable save, it creates
+resume, or when creating a portable save, it creates
 `.soft-landing/.gitignore` with a `*` rule if absent. It preserves existing
 rules and the root `.gitignore`. New managed and portable records also
 carry their own ignore rule. Interrupted portable saves can leave hidden

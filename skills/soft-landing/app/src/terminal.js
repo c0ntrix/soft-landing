@@ -189,7 +189,7 @@ export function quotaNotice(record, limits) {
     const name = window ? windowLabel(window) + '   ' : '';
     return name + percentage(w.remaining) + ' remaining';
   });
-  return plain([...reasons, record.handoff ? 'Pause requested' : 'Checkpoint requested'].join('   '));
+  return plain([...reasons, record.handoff ? 'Pause requested' : 'Save requested'].join('   '));
 }
 
 export function taskResult(state, menu) {

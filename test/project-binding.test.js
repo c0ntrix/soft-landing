@@ -79,7 +79,7 @@ for (const shared of [false, true]) {
     if (shared) {
       const stale = spawnSync(process.execPath, [cli, 'mcp', '--cwd', cwd, ...args], { cwd: base, encoding: 'utf8' });
       assert.equal(stale.status, 1);
-      assert.match(stale.stderr, /checkpoint changed/);
+      assert.match(stale.stderr, /shared save changed/);
       assert.doesNotMatch(stale.stderr, /Private/);
     }
     const fresh = connect(t, cwd);
@@ -133,7 +133,7 @@ test('a byte-for-byte copy at the same path requires a new sharing preview', t =
   cpSync(original, cwd, { recursive: true });
   const fresh = sharePreview(cwd, 'managed');
   assert.deepEqual(fresh.review, old.review);
-  assert.throws(() => checkpointTools(cwd, old.args[1]), /checkpoint changed/);
+  assert.throws(() => checkpointTools(cwd, old.args[1]), /shared save changed/);
   assert.doesNotThrow(() => checkpointTools(cwd, fresh.args[1]));
 });
 

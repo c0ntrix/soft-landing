@@ -14,13 +14,14 @@ or change the setting yourself.
 | Codex | Set `"onMentionOnly": true` in `~/.codex/soft-landing.json` or the file in your custom `CODEX_HOME`. |
 | Claude Code | Enable **Only when I ask** in the plugin’s settings in `/config`. |
 
-Start a prompt with the sentence `Use Soft Landing.` followed by your task.
-Include the period. For example, try
+Start your prompt with `Use Soft Landing.` Include the period when you
+give the task in the same message.
 
 > Use Soft Landing. Fix the login timeout and run the tests.
 
-Checks start with that prompt and continue in the chat. A mention inside
-a sentence, a file or a tool result won't activate them. Other chats
+You can also send `Use Soft Landing` on its own. Checks start with
+that prompt and continue in the chat. A mention inside a sentence,
+a file or a tool result won't activate them. Other chats
 make no Soft Landing usage requests. Codex remembers your choice when
 you resume the same thread. Claude Code remembers it for the running
 conversation. After a restart or `/clear`, mention Soft Landing again
@@ -438,12 +439,15 @@ node /path/to/soft-landing/src/cli.js mcp --cwd /path/to/project
 
 Each server accepts up to ten tool calls per second.
 
-## Share one managed Codex checkpoint
+<a name="share-one-managed-codex-checkpoint"></a>
+
+## Share one managed Codex save
 
 By default the MCP server lists only portable saves. An agent with
-file access can still read `.soft-landing/` directly. To share a Codex
-checkpoint through MCP, choose **4** in the menu, select a task with an
-agent checkpoint and enter `s` to preview what the client will receive.
+file access can still read `.soft-landing/` directly. To share a save
+from a managed Codex task through MCP, choose **4** in the menu.
+Select a task where Codex has saved progress and press `s` to preview
+what the client will receive.
 
 1. Read the notes, filenames, file checks and warnings. Look for secrets
    in the notes. If Codex may still be working, wait for it to stop and
@@ -474,7 +478,8 @@ contain sensitive text. The reference covers the project folder, saved
 notes, fingerprints and warnings. File checks reflect the current files.
 Soft Landing checks the share when connecting and again when listing or
 reviewing it. A failed or interrupted turn adds a warning without exposing
-the error message. If the notes or warnings change, the Codex share expires.
+the error message. If the notes or warnings change, the Codex share
+expires. This can happen when an update changes the text of a warning.
 Portable saves remain available on the open connection. A restart
 with the expired reference fails. Use **4** then `s` for a fresh preview,
 or use **7** for portable saves alone. If the project folder itself
@@ -487,5 +492,5 @@ The client may retain information it already received.
 MCP alone cannot monitor quota, pause a running agent or restore its
 conversation. Request a save while the agent can still respond. The client
 may send tool results to its model provider. Use only trusted clients and
-projects, omit secrets and keep `.soft-landing/` private. A checkpoint
-doesn't contain backup copies of your files. [Security guide](../SECURITY.md)
+projects, omit secrets and keep `.soft-landing/` private. A save doesn't
+contain backup copies of your files. [Security guide](../SECURITY.md)

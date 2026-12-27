@@ -122,13 +122,13 @@ test('absent, invalid and expired meters never become quota estimates or prompt 
   assert.deepEqual(readdirSync(dir), ['policy.json']);
 });
 
-test('one checkpoint request per warning episode, including when a prompt arrives first', t => {
+test('one save request per warning episode, including when a prompt arrives first', t => {
   const { status, hook, advance } = fixture(t);
   assert.match(status({ five_hour: meter(79.9) }), /5h 20.1% left/);
   assert.deepEqual(hook('PostToolBatch'), {});
   assert.match(status({ five_hour: meter(80) }), /warning.*5h 20% left/);
   const { systemMessage, hookSpecificOutput: warning } = hook('PostToolBatch');
-  assert.match(systemMessage, /requested a checkpoint.*portable-.*menu 4/);
+  assert.match(systemMessage, /asked Claude to save progress.*portable-.*menu 4/);
   assert.equal(warning.hookEventName, 'PostToolBatch');
   assert.match(warning.additionalContext, /mcp__soft-landing__save_checkpoint/);
   assert.match(warning.additionalContext, /unconfirmed actions in uncertain/);
@@ -152,7 +152,7 @@ test('the tightest window stops the next batch and blocks prompts until a fresh 
   const pause = hook('PostToolBatch');
   assert.equal(pause.continue, false);
   assert.match(pause.stopReason, /7d 10% left/);
-  assert.match(pause.stopReason, /checkpoint may be missing.*menu 4/);
+  assert.match(pause.stopReason, /save may be missing.*menu 4/);
   const block = hook('UserPromptSubmit');
   assert.equal(block.decision, 'block');
   assert.equal(block.hookSpecificOutput.suppressOriginalPrompt, true);
@@ -162,7 +162,7 @@ test('the tightest window stops the next batch and blocks prompts until a fresh 
   assert.match(status({ five_hour: meter(86), seven_day: null }), /pause.*last reported 7d/);
   assert.deepEqual(hook('PostToolBatch'), pause);
   assert.match(status({ seven_day: meter(5, epoch + 7200) }), /warning.*5h 14% left/);
-  assert.match(hook('PostToolBatch').hookSpecificOutput.additionalContext, /checkpoint/);
+  assert.match(hook('PostToolBatch').hookSpecificOutput.additionalContext, /mcp__soft-landing__save_checkpoint/);
 });
 
 test('a delayed reading from an older period cannot undo a new pause or refresh its age', t => {

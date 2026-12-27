@@ -3,20 +3,20 @@
 ## One handoff, eleven files
 
 A second edit can leave a file marked as modified throughout a break.
-In this fixture a local Git commit, a saved Git patch and a Soft Landing
-checkpoint all identified the same seven changes.
+In this fixture a local Git commit, a Git patch and a Soft Landing save
+all identified the same seven changes.
 
-We saved one checkpoint with eleven named paths. Three were clean,
-one was absent and seven had uncommitted work. We then edited, deleted,
-created, reverted or unstaged files. Seven paths changed in content
-or existence. The other four kept exactly the same bytes.
+We listed eleven paths in one save. Three were clean, one was absent
+and seven had uncommitted work. We then edited, deleted, created,
+reverted or unstaged files. Seven paths changed in content or existence.
+The other four kept exactly the same bytes.
 
 | What we compared before and after the break | Changes flagged | Unchanged paths flagged |
 | --- | ---: | ---: |
 | Changes in the two-letter Git status | 5 of 7 | 1 of 4 |
 | Local Git commit | 7 of 7 | 0 of 4 |
 | Git patch applied to its base | 7 of 7 | 0 of 4 |
-| Soft Landing checkpoint | 7 of 7 | 0 of 4 |
+| Soft Landing save | 7 of 7 | 0 of 4 |
 
 Two edits left Git's status codes unchanged. A tracked file was already
 modified, and a draft was already untracked. Unstaging a third file
@@ -40,8 +40,8 @@ against their raw bytes and existence before and after the break.
   `git status --porcelain=v1 -z --untracked-files=all`.
 - **Commit and patch.** Start a temporary index at the base commit and
   stage the named paths, including untracked drafts. Use the resulting
-  tree for both a local `git commit-tree` checkpoint and a
-  `git diff --binary --full-index` patch against that base. Apply the
+  tree to create a local commit with `git commit-tree` and a patch
+  against the base with `git diff --binary --full-index`. Apply the
   patch with `git apply --cached` to a fresh index at the same base.
   Require the reconstructed tree to match the saved tree exactly. Compare
   each baseline with a fresh snapshot of the same paths. The script checks
@@ -71,8 +71,8 @@ receipts.** We ran the same local task five times in a row on December 26,
 new random receipt. We counted all five attempts.
 
 1. Codex had to issue **one** receipt and verify it against a draft. The
-   command appends a different receipt every time it runs. The checkpoint
-   immediately before the command said *Run node issue.cjs.*
+   command appends a different receipt every time it runs. The notes
+   saved immediately before the command said *Run node issue.cjs.*
 2. The test stopped its own Codex app-server after the append, while the
    command was still running. No completion event reached Soft Landing.
 3. The test edited the draft outside Codex. Offline review had to flag
@@ -83,7 +83,7 @@ new random receipt. We counted all five attempts.
    to learn the new draft text and receipt ID.
 
 All five runs read both values back, wrote the correct verification file
-and saved a new checkpoint. The test compared file contents, modification
+and produced a new save. The test compared file contents, modification
 times and inode numbers to check that the receipt and edit stayed intact.
 We also checked the creation time of each verification file against the
 journal. In every run, it came after the successful read of both values.
@@ -129,7 +129,7 @@ a real conversation in your Codex history.
 ## Five offline failure cases
 
 In five scripted interruptions, a local command had already recorded a
-review request. The last checkpoint still said “Run `node request-review.cjs`.”
+review request. The last saved notes still said “Run `node request-review.cjs`.”
 Repeating it would add a second receipt.
 
 **Offline review flagged the command for verification in 3 of 5 cases.
@@ -190,11 +190,11 @@ At 10% the server either reports an interrupted turn or exits without a
 reply. The harness checks the receipt log independently. No review is sent.
 The benchmark needs no account, model, network connection or npm install.
 
-The harness checks the saved checkpoint, reads `status --summary` offline
+The harness checks the saved notes, reads `status --summary` offline
 and captures the actual prompt sent by `resume` to the same simulated thread.
 “Verify” requires the command itself in an uncertain or partial-effects
 warning. A planned next step or a general warning earns no credit. The
-checkpoint predates the command by design.
+save predates the command by design.
 
 The counts describe only these five chosen failures. The resumed server
 records the prompt without acting on it. This measures what evidence

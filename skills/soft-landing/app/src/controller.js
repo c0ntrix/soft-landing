@@ -304,7 +304,7 @@ export class Controller extends EventEmitter {
       this.lastSeenTurnId = thread.turns?.at(-1)?.id;
       this.recordHistory(thread.turns);
       if (this.lastSeenTurnId && this.lastSeenTurnId !== this.state.lastTurnId) {
-        const warning = 'The latest Codex turn may contain activity outside the saved checkpoint. Review newer instructions and verify outcomes before repeating any action.';
+        const warning = 'The latest Codex turn may contain work missing from the saved notes. Review newer instructions and verify outcomes before repeating any action.';
         this.resumeAttention = [this.state.needsAttention, warning].filter(Boolean).join(' ');
         this.emit('notice', warning);
       }
@@ -435,7 +435,7 @@ export class Controller extends EventEmitter {
       if (error) {
         this.state.invalidCheckpoint = true;
         this.store.event('invalid-checkpoint', { message: error });
-        this.emit('notice', `Invalid checkpoint: ${error}`);
+        this.emit('notice', `Could not save progress. ${error}.`);
         continue;
       }
       // Publish checkpoint and freshness together, keeping prior evidence
@@ -565,7 +565,7 @@ export class Controller extends EventEmitter {
         if (receipt === 'duplicate') return;
         this.emit('message', text);
         if (receipt === 'conflict') {
-          this.state.needsAttention ||= 'Conflicting checkpoint messages. Check the Codex thread and files before relying on the saved step.';
+          this.state.needsAttention ||= 'Conflicting progress notes. Check the Codex thread and files before relying on the saved step.';
         } else this.saveBlocks(blocks);
       }
       this.persist();

@@ -396,7 +396,7 @@ export class RunStore {
     if (portable !== this.id.startsWith(portablePrefix) ||
         (portable && (state.status !== 'saved' || state.threadId != null || state.config != null ||
           state.checkpoint?.source !== 'portable' || !Array.isArray(state.checkpoint.files)))) {
-      throw new Error(`Invalid portable checkpoint for run ${this.id}. ${recovery}`);
+      throw new Error(`Invalid portable save for run ${this.id}. ${recovery}`);
     }
     const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
     const invalidText = ['createdAt', 'goal', 'status', 'error', 'threadId', 'turnId', 'lastTurnId', 'startAfterTurnId',

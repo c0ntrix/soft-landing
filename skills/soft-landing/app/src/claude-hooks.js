@@ -168,7 +168,7 @@ function requestCheckpoint(dir, episode, hookEventName, detail) {
   const additionalContext = `Soft Landing quota warning (last reported ${detail}). For unsaved progress, call ${saveTool}. ` +
     'Include goal, completed, open, files, tests and nextStep. Put unconfirmed actions in uncertain. ' +
     'Verify before retrying. Omit secrets. Report the returned ID or say if the save failed.';
-  const systemMessage = 'Soft Landing requested a checkpoint. Look for an ID starting with portable- and verify it in menu 4.';
+  const systemMessage = 'Soft Landing asked Claude to save progress. Look for an ID starting with portable- and verify it in menu 4.';
   return { systemMessage, hookSpecificOutput: { hookEventName, additionalContext } };
 }
 
@@ -193,7 +193,7 @@ export function claudeEvent(dir, mode, input, now, hookProject) {
   }
   if (pause) {
     const reason = `Claude last reported ${detail}. Check quota and unconfirmed actions before continuing. ` +
-      'A checkpoint may be missing. Verify its ID in Soft Landing menu 4 before switching agents. ' +
+      'A save may be missing. Verify its ID in Soft Landing menu 4 before switching agents. ' +
       'If missing, reopen this session after reset and ask Claude to save.';
     if (event === 'PostToolBatch') return { continue: false, stopReason: `Soft Landing paused after the tool batch. ${reason}` };
     return { decision: 'block', reason: `Soft Landing blocked this prompt. ${reason}`,

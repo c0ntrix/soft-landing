@@ -79,13 +79,13 @@ offline picker must both report the edit and the new receipt.
 
 - Reject damaged files and a truncated installer. Preserve an existing skill,
   its backup and unrelated shortcuts on update.
-- Run **OPEN** without installing. Try the offline example and connect a
-  local checkpoint client. Reject damaged app files and a mixed extracted
-  and installed profile.
+- Run **OPEN** without installing. Try the offline example and check that
+  the local MCP server lists all three tools. Reject damaged app files
+  and profiles that mix settings from extracted and installed copies.
 - Run **INSTALL** in a temporary profile. Launch the menu and CLI with the
   bundled runtime. Check paths with spaces, non-ASCII characters, moved
   profile aliases and a missing Codex executable.
-- Use a scripted app-server to start, checkpoint and resume a task. Ensure
+- Use a scripted app-server to start, save and resume a task. Ensure
   the offline preview works without access to a real account.
 
 The [validation report](TEST-REPORT.md) covers separate signed-in tests.

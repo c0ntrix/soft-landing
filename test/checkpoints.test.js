@@ -21,8 +21,8 @@ test('independent checkpoint failures stay in order and do not swallow the next 
     const result = parseAgentMessage(block(checkpoint) + block({}) + start + broken + block(next));
     assert.equal(result.text, '');
     assert.deepEqual(result.blocks, [
-      { checkpoint }, { error: 'Checkpoint missing goal' },
-      { error: 'Checkpoint missing closing tag' }, { checkpoint: next },
+      { checkpoint }, { error: 'Progress note lacks goal' },
+      { error: 'Progress note lacks a closing tag' }, { checkpoint: next },
     ]);
   }
 });
@@ -30,7 +30,7 @@ test('independent checkpoint failures stay in order and do not swallow the next 
 test('a later duplicate key cannot remove a warning from a managed save', () => {
   const damaged = block(checkpoint).replace('"uncertain":[]', '"uncerta\\u0069n":["private"],"uncertain":[]');
   const result = parseAgentMessage(damaged + block(checkpoint));
-  assert.deepEqual(result.blocks, [{ error: 'Checkpoint must include each field only once' }, { checkpoint }]);
+  assert.deepEqual(result.blocks, [{ error: 'Progress note must include each field only once' }, { checkpoint }]);
 });
 
 test('invalid checkpoint fields and JSON produce a notice without echoing private text', () => {
@@ -38,7 +38,7 @@ test('invalid checkpoint fields and JSON produce a notice without echoing privat
     block({ ...checkpoint, goal: ' ' }), block({ ...checkpoint, tests: {} })]) {
     const result = parseAgentMessage(text);
     assert.equal(result.blocks.length, 1);
-    assert.match(result.blocks[0].error, /^Checkpoint/);
+    assert.match(result.blocks[0].error, /^Progress note/);
     assert.doesNotMatch(JSON.stringify(result), /private text/);
   }
   assert.deepEqual(parseAgentMessage('ordinary message'), { text: 'ordinary message', blocks: [] });

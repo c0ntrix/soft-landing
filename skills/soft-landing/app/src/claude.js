@@ -32,7 +32,7 @@ function settings(dir) {
 }
 
 export async function launchClaude(cwd, { warningRemaining, handoffRemaining }, { resume, menu = false } = {}) {
-  if (process.platform === 'win32') throw new Error('The Claude quota preview needs a POSIX terminal. Use menu option 7 for portable checkpoints on Windows.');
+  if (process.platform === 'win32') throw new Error('The Claude quota preview needs a POSIX terminal. Use menu option 7 for portable saves on Windows.');
   const problem = resume !== undefined && claudeSessionProblem(cwd, resume);
   if (problem) throw new Error(problem);
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('Run claude in an interactive terminal to see the quota indicator and permission prompts.');
@@ -60,8 +60,8 @@ export async function launchClaude(cwd, { warningRemaining, handoffRemaining }, 
     console.log('Warn at ' + warningRemaining + '% left. Request a pause at ' + handoffRemaining + '% on a tool batch or prompt.');
     console.log('No check before launch. Without a recent reading, automatic pauses are off.');
     if (!menu) console.log(hookLimitNotice);
-    console.log('Keep the session ID to reopen Claude. Menu 4 shows portable checkpoint IDs.');
-    console.log('Claude can read portable checkpoints in this project.');
+    console.log('Keep the session ID to reopen Claude. Menu 4 shows portable save IDs.');
+    console.log('Claude can read portable saves in this project.');
     process.on('SIGINT', interrupt);
     process.on('SIGTERM', terminate);
     process.on('SIGHUP', terminate);

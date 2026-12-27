@@ -30,8 +30,14 @@ function project(t) {
   return { temp, cwd, run, call };
 }
 
-test('two clients exchange a checkpoint without launching a model or returning file contents', t => {
+test('two clients exchange a save without launching a model or returning file contents', t => {
   const { cwd, run } = project(t);
+  const { tools } = checkpointTools(cwd);
+  assert.deepEqual(tools.map(tool => tool.name), ['save_checkpoint', 'list_checkpoints', 'review_checkpoint']);
+  for (const { description } of tools) {
+    assert.match(description, /\bsaves?\b/i);
+    assert.doesNotMatch(description, /checkpoint/i);
+  }
   const connect = (name, args = {}) => {
     const params = {
       name, arguments: args,
@@ -202,7 +208,7 @@ test('portable writes reject extra authority, invalid paths and oversized notes 
   assert.deepEqual(call('list_checkpoints').checkpoints, []);
 });
 
-test('managed tasks stay private except for the explicitly shared agent checkpoint', t => {
+test('managed tasks stay private except for the explicitly shared Codex save', t => {
   const { cwd, call, run } = project(t);
   const store = new RunStore(cwd, 'managed');
   const state = {
@@ -210,7 +216,7 @@ test('managed tasks stay private except for the explicitly shared agent checkpoi
     tools: { upload: { status: 'outcome-unknown', command: 'Private command' } },
   };
   store.checkpoint({ ...notes, source: 'controller-initial', goal: state.goal }, state);
-  assert.throws(() => sharePreview(cwd, store.id), /agent checkpoint/);
+  assert.throws(() => sharePreview(cwd, store.id), /managed task.*Codex saved progress.*status --run ID --summary/);
   assert.throws(() => sharePreview(cwd, 'unknown'), /No saved state/);
   store.checkpoint({ ...notes, files: ['./draft.md', '../Private', 'C:\\Private'], source: 'agent' }, state);
   assert.deepEqual(call('list_checkpoints').checkpoints, []);
@@ -218,7 +224,7 @@ test('managed tasks stay private except for the explicitly shared agent checkpoi
   assert.throws(() => checkpointTools(cwd, store.id), /share-preview/);
   assert.equal(run(['mcp', '--cwd', cwd, '--run', store.id]).status, 1);
   const status = ['status', '--run', store.id];
-  assert.ok(run([...status, '--summary']).stdout.includes('Checkpoint goal: ' + notes.goal));
+  assert.ok(run([...status, '--summary']).stdout.includes('Saved goal: ' + notes.goal));
   assert.equal(JSON.parse(run([...status, '--json']).stdout).checkpointGoal, notes.goal);
   assert.ok(taskPreview(store.load(), []).includes(notes.goal));
   const preview = run([...status, '--share-preview']);
@@ -240,7 +246,7 @@ test('managed tasks stay private except for the explicitly shared agent checkpoi
   assert.equal(result.managed.omittedFiles, 2);
   assert.deepEqual(result.files, [{ file: './draft.md', status: 'unchanged' }]);
   store.checkpoint({ ...notes, goal: 'Private future', source: 'agent' }, state);
-  assert.match(run(['mcp', '--cwd', cwd, ...args]).stderr, /checkpoint changed/);
+  assert.match(run(['mcp', '--cwd', cwd, ...args]).stderr, /shared save changed/);
   const updated = JSON.parse(server.call('list_checkpoints', {}));
   assert.deepEqual(updated.checkpoints, []);
   assert.match(updated.warning, /preview.*reconnect/i);
@@ -270,7 +276,7 @@ test('sharing pins the saved record while still comparing the current files', t 
   assert.equal(JSON.parse(server.call('review_checkpoint', { id: store.id })).files[0].status, 'changed');
   state.toolActivitySinceCheckpoint = true;
   store.save(state);
-  assert.throws(() => checkpointTools(cwd, args[1]), /checkpoint changed/);
+  assert.throws(() => checkpointTools(cwd, args[1]), /shared save changed/);
 });
 
 test('new managed warnings invalidate a share without exposing local diagnostics', t => {
@@ -281,7 +287,7 @@ test('new managed warnings invalidate a share without exposing local diagnostics
   const before = sharePreview(cwd, store.id);
   state.needsAttention = 'Private diagnostic';
   store.save(state);
-  assert.throws(() => checkpointTools(cwd, before.args[1]), /checkpoint changed/);
+  assert.throws(() => checkpointTools(cwd, before.args[1]), /shared save changed/);
   const { args, review } = sharePreview(cwd, store.id);
   assert.match(review.managed.warning, /Tools ran after/);
   assert.match(review.managed.warning, /needs attention/);
@@ -311,7 +317,7 @@ test('failed and interrupted turns expire a live share without disclosing diagno
 
     store.save({ ...state, status, error: 'Private service error', lastTurnId: 'private-turn' });
     assert.throws(() => server.call('review_checkpoint', request), /preview.*reconnect/i);
-    assert.throws(() => checkpointTools(cwd, before.args[1]), /checkpoint changed/);
+    assert.throws(() => checkpointTools(cwd, before.args[1]), /shared save changed/);
     assert.deepEqual(JSON.parse(server.call('review_checkpoint', { id })), portable);
     const { args, review } = sharePreview(cwd, store.id);
     assert.match(review.managed.warning, new RegExp(status));
@@ -337,7 +343,7 @@ test('a started turn or unsent instructions invalidate sharing without disclosin
     [{ unconfirmedResumePrompt: 'private possibly sent' }, /instructions/],
   ]) {
     store.save({ ...state, ...change });
-    assert.throws(() => checkpointTools(cwd, previous), /checkpoint changed/);
+    assert.throws(() => checkpointTools(cwd, previous), /shared save changed/);
     const { review } = sharePreview(cwd, store.id);
     assert.match(review.managed.warning, warning);
     assert.doesNotMatch(JSON.stringify(review), /private/);
@@ -360,7 +366,7 @@ test('a damaged portable task cannot become a Codex task or leak local diagnosti
   store.save({ ...state, kind: undefined });
   const result = run(['resume', '--config', config, '--run', id]);
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /Invalid portable checkpoint/);
+  assert.match(result.stderr, /Invalid portable save/);
   store.save({ ...state, checkpoint: { ...state.checkpoint, at: { toString: 'broken' } } });
   assert.deepEqual(call('list_checkpoints').checkpoints, []);
   assert.throws(() => call('review_checkpoint', { id }), /Choose an ID/);

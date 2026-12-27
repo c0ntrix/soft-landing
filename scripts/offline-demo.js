@@ -45,23 +45,23 @@ try {
   const started = run('start', '--prompt', 'Draft a release note.');
   const paused = JSON.parse(run('status').stdout);
   assert.equal(paused.status, 'paused');
-  assert.match(started.stderr, /20% remaining.*Checkpoint requested/);
+  assert.match(started.stderr, /20% remaining.*Save requested/);
   assert.match(started.stderr, /10% remaining.*Pause requested/);
   assert.deepEqual(paused.warnings.map(w => w.handoff), [false, true]);
   assert.deepEqual(paused.warnings.map(warning => warning.status), ['accepted', 'accepted']);
-  assert.ok(started.stdout.includes('[Checkpoint saved] ' + paused.checkpoint));
+  assert.ok(started.stdout.includes('[Progress saved] ' + paused.checkpoint));
   console.log('20% remaining: budget warning accepted.');
-  console.log('10% remaining: orderly pause requested and checkpoint saved.');
+  console.log('10% remaining. Pause requested and progress saved.');
 
   console.log('\nSimulate edits while paused: change the draft and remove the outline.');
   writeFileSync(join(cwd, 'draft.md'), editedDraft);
   rmSync(join(cwd, 'outline.md'));
   const selectedRun = ['--run', paused.id];
   const before = contents();
-  console.log('\nRead the checkpoint summary (status --summary):');
+  console.log('\nRead the saved notes (status --summary)');
   console.log(run('status', ...selectedRun, '--summary').stdout.trimEnd());
   assert.deepEqual(contents(), before, 'Summary must leave the workspace and saved run unchanged');
-  console.log('\nCompare checkpoint files (status --files):');
+  console.log('\nCompare files with the save (status --files)');
   console.log(run('status', ...selectedRun, '--files').stdout.trimEnd());
   assert.deepEqual(contents(), before, 'File preview must leave the workspace and saved run unchanged');
 
@@ -72,7 +72,7 @@ try {
   assert.notEqual(completed.checkpoint, paused.checkpoint);
   assert.equal(readFileSync(join(cwd, 'review-receipt.txt'), 'utf8'), 'sample review recorded\n');
   assert.equal(readFileSync(join(cwd, 'draft.md'), 'utf8'), editedDraft);
-  console.log('Resume completed and saved a new checkpoint. The draft edit stayed intact and the review was not repeated.');
+  console.log('The task resumed and saved progress. The draft edit stayed intact and the review ran once.');
 } finally {
   rmSync(cwd, { recursive: true, force: true });
 }

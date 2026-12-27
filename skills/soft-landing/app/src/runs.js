@@ -50,15 +50,15 @@ export function checkpointWarning(state) {
   const warnings = [];
   if (state.historyIncomplete) warnings.push('The interrupted turn has not been fully checked against Codex history. Verify its actions before continuing.');
   if (state.checkpointSaveFailed) warnings.push(checkpointSaveWarning);
-  if (state.invalidCheckpoint) warnings.push('The latest checkpoint was invalid. Verify progress since the last valid save.');
+  if (state.invalidCheckpoint) warnings.push('The latest save was invalid. Check the files for newer work.');
   if (state.lastTurnCheckpointSaved === false) {
     const fallback = state.checkpoint && state.checkpoint.source !== 'controller-initial'
-      ? 'Showing the previous checkpoint.'
-      : 'No valid agent checkpoint has been saved yet.';
-    warnings.push(`No new valid checkpoint was saved for the last turn. ${fallback}`);
+      ? 'Showing the previous save.'
+      : 'No valid progress notes from the agent yet.';
+    warnings.push(`The last turn has no new valid save. ${fallback}`);
   }
   if (state.toolActivitySinceCheckpoint) {
-    warnings.push('Tools ran after this checkpoint. Check their outcomes before continuing.');
+    warnings.push('Tools ran after this save. Check their outcomes before continuing.');
   }
   return warnings.join(' ') || undefined;
 }
@@ -67,8 +67,7 @@ export function formatRunFiles(cwd, state) {
   const files = compareCheckpointFiles(cwd, state.checkpoint);
   const checkpoint = state.checkpointFile ? ` (${JSON.stringify(state.checkpointFile)})` : '';
   const preview = files?.length ? files.join('\n') : files ? 'No files listed.' : 'File list not recorded.';
-  const heading = state.kind === 'portable' ? 'Files compared with this save' : 'Checkpoint files';
-  return `${heading}${checkpoint}\n${preview}`;
+  return `Files compared with this save${checkpoint}\n${preview}`;
 }
 
 function summaryList(label, items, empty = 'None recorded') {
@@ -155,7 +154,7 @@ export function reviewDetails(state) {
     !state.turnId && !state.lastTurnId && !state.startPending &&
     ['created', 'ready', 'waiting-for-budget'].includes(state.status);
   if (!checkpointStatus && state.kind !== 'portable' && state.lastTurnCheckpointSaved !== true && !beforeFirstTurn) {
-    checkpointStatus = `Last turn checkpoint status: ${missing}`;
+    checkpointStatus = `Last turn save status: ${missing}`;
   }
   const notes = [];
   if (actions && (pending.length > actions.length || actions.some(a => a.shortened))) {
@@ -174,28 +173,26 @@ export function formatRunSummary(state) {
   const { actions, unknownDeliveries, checkpointStatus, notes, policy } = reviewDetails(state);
   const unknownActions = actions?.map(({ id, type, partial, text }) =>
     `${id} (${type || 'tool'}${partial ? '' : ', outcome-unknown'})${text ? `: ${text}` : ''}`);
-  const initial = checkpoint?.source === 'controller-initial' ? ' (controller initial)' : '';
+  const initial = checkpoint?.source === 'controller-initial' ? ' (initial task only)' : '';
   const portable = state.kind === 'portable';
-  const saved = portable ? 'Saved' : 'Checkpoint';
   const when = portable ? portableTime(checkpoint?.at) : state.checkpointFile || checkpoint?.at;
-  const suffix = portable ? '' : ' in checkpoint';
   const lines = [
     `${portable ? 'Save ID' : 'Run'}: ${state.id || missing}`,
     `Status: ${state.status || missing}`,
     portable && 'Portable save. No Codex thread or quota is attached.',
     ...notes,
     `Goal: ${state.goal || checkpoint?.goal || missing}`,
-    state.goal && checkpoint?.goal && checkpoint.goal !== state.goal && `${saved} goal: ${checkpoint.goal}`,
+    state.goal && checkpoint?.goal && checkpoint.goal !== state.goal && `Saved goal: ${checkpoint.goal}`,
     state.priorGuidance && `Earlier guidance: ${state.priorGuidance}`,
     state.unconfirmedResumePrompt && `Unconfirmed guidance: ${state.unconfirmedResumePrompt}`,
     state.pendingResumePrompt && `Pending guidance: ${state.pendingResumePrompt}`,
-    `${saved}: ${when || missing}${initial}`,
+    `Saved: ${when || missing}${initial}`,
     checkpointStatus,
-    summaryList('Completed' + suffix, checkpoint?.completed),
-    summaryList(portable ? 'Tests' : 'Tests recorded in checkpoint', checkpoint?.tests, missing),
-    summaryList('Open' + suffix, checkpoint?.open),
-    summaryList('Uncertain' + suffix, checkpoint?.uncertain),
-    `${saved} next step: ${checkpoint?.nextStep || missing}`,
+    summaryList('Completed', checkpoint?.completed),
+    summaryList('Tests', checkpoint?.tests, missing),
+    summaryList('Open', checkpoint?.open),
+    summaryList('Uncertain', checkpoint?.uncertain),
+    `Saved next step: ${checkpoint?.nextStep || missing}`,
     summaryList('Unknown actions', unknownActions),
   ];
   if (unknownDeliveries.length) lines.push(summaryList('Unknown warning deliveries', unknownDeliveries));

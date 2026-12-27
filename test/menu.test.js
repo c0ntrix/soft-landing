@@ -267,7 +267,7 @@ test('Desktop menu explains when no checkpoint was saved', async t => {
   }, true, '');
   assert.equal(stderr, '');
   const [beforeResume] = stdout.split(resumePrompt);
-  assert.match(beforeResume, /No valid agent checkpoint has been saved yet/);
+  assert.match(beforeResume, /No valid progress notes from the agent yet/);
   assert.match(beforeResume, /Files +File list not recorded\./);
   assert.doesNotMatch(beforeResume, /preview sharing/);
 });
@@ -286,7 +286,7 @@ test('a task held before its first turn shows its own thresholds and access', as
   assert.match(preview, /5-hour window: 25% remaining/);
   assert.match(preview, /Saved thresholds: warn at 48%, pause at 30%/);
   assert.match(preview, /read-only sandbox/);
-  assert.doesNotMatch(preview, /Last turn checkpoint|preview sharing|can edit project files/);
+  assert.doesNotMatch(preview, /Last turn save|preview sharing|can edit project files/);
 });
 
 test('status --pick shows one offline review by number, even with no working agent', async t => {
@@ -482,7 +482,7 @@ for (const [scenario, error] of [
     }, false);
     assert.match(stdout, /Cannot read saved state/);
     assert.match(stderr, error);
-    assert.ok(!stdout.includes('Checkpoint files') && !stdout.includes(resumePrompt));
+    assert.ok(!stdout.includes('Files compared with this save') && !stdout.includes(resumePrompt));
   });
 }
 
@@ -876,7 +876,7 @@ for (const [label, choice] of [
     assert.equal(runs[0].status, 'turn-completed');
     assert.deepEqual(runs[0].config.weekdayThresholds, profile);
     assert.equal(runs[0].warnings[0].warnings[0].severity, 'warning');
-    assert.match(stderr, /5-hour window.*100% remaining.*Checkpoint requested/);
+    assert.match(stderr, /5-hour window.*100% remaining.*Save requested/);
     assert.doesNotMatch(stderr, /"severity"|SOFT LANDING WARNING/);
   });
 }

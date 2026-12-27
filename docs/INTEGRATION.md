@@ -15,9 +15,10 @@ the conversation, permissions and tools. Both plugins include the same
 | Pause before a prompt | Hold it without dispatch | Hold it without dispatch |
 
 With [selective activation](AGENT-SETUP.md#choose-which-chats-to-protect),
-only a user prompt starting with `Use Soft Landing.` starts automatic
-checks in that chat. Codex remembers the conversation in plugin data.
-Claude Code keeps the choice for the running session.
+start a prompt with `Use Soft Landing.` or send `Use Soft Landing` on
+its own. Only user prompts can turn on checks in this way. Codex
+remembers the chat in plugin data. Claude Code keeps the choice for
+the running session.
 
 The Codex hook runs a local app-server over stdio. It omits reset-credit
 details. The first successful tool after a warning can trigger an immediate
@@ -67,7 +68,7 @@ flowchart LR
   C <-->|JSON-RPC over stdio| A[Codex app-server]
   A --> Q[Account quota]
   A --> T[Managed thread]
-  C --> S[Checkpoint and journal]
+  C --> S[Saved progress and journal]
 ```
 
 ## Starting a turn
@@ -114,36 +115,37 @@ can report 100 as a placeholder. It supplies no usable measurement.
 Account restrictions still apply.
 
 At the [configured thresholds](CLI.md#configuration) the controller sends
-`turn/steer` to the active turn. The warning asks for a checkpoint. The
-handoff asks Codex to end the turn at a safe boundary. If the grace period
-expires, the controller requests `turn/interrupt`.
+`turn/steer` to the active turn. The warning asks Codex to save progress.
+The handoff asks Codex to end the turn at a safe boundary. If the grace
+period expires, the controller requests `turn/interrupt`.
 
 The controller rechecks queued notices when a reset time or window
 duration arrives late. If a five-hour rule turns a queued pause into a
 warning, a later drop to the pause threshold can still stop the turn.
 
-A matching receipt confirms delivery. Checkpoint validity and tool outcomes
-are separate facts. A turn ending before its handoff is confirmed needs
-attention until a matching receipt arrives. A later receipt cannot clear
-a recording error.
+A matching receipt confirms delivery. It doesn't establish whether the
+save is valid or a tool succeeded. A turn ending before its handoff is
+confirmed needs attention until a matching receipt arrives. A later
+receipt cannot clear a recording error.
 
 ## What survives an interruption
 
 Each run has its own folder under `.soft-landing/runs/`. The agent reports
 progress in a JSON block. The controller validates it, records file hashes
-and Git status, then saves a checkpoint and replaces the state file. A bad
-final block leaves the last valid checkpoint in place with a warning.
-If a final message never arrived separately, the controller checks the
-ordered item list in the live completion. It accepts a missing checkpoint
-only when the list is complete, agrees with observed messages and covers
-the tools already seen. A later tool makes the earlier file state uncertain.
-On resume, conflicting historical notes trigger a warning. A historical
-checkpoint never acquires fingerprints from today's files.
+and Git status, then writes the save and replaces the state file. A bad
+final block leaves the last valid save in place with a warning.
+If the final message never arrives separately, the controller can recover
+the missing notes from the ordered list of items in the live completion.
+It does so only when the list is complete, agrees with observed messages
+and covers the tools already seen. A later tool makes the earlier file
+state uncertain. On resume, conflicting historical notes trigger a warning.
+The controller never adds fingerprints from today's files to an earlier save.
 
-Repeated delivery of the same checkpoint message keeps the original
-fingerprints. Conflicting messages trigger a review warning. If publishing
-a newer checkpoint fails, the earlier one stays marked for review until
-the next successful save, even when both were in the same turn.
+If the same progress message arrives twice, the controller keeps the
+original fingerprints. Conflicting messages trigger a review warning.
+If a new save fails, the controller flags the previous save for review,
+even if both attempts were in the same turn. The flag stays until the
+next successful save.
 
 - **State** is written to a temporary file and flushed before replacement.
   A short file-sharing conflict retries the same rename. After a disconnect
@@ -192,7 +194,9 @@ If several turns could match, verify them manually. A pause without a
 matching handoff receipt needs attention even if a later quota hold
 replaced the saved pause status.
 
-## Portable checkpoints
+<a name="portable-checkpoints"></a>
+
+## Portable saves
 
 The [local MCP server](AGENT-SETUP.md) reads one project and offers three
 tools. Each save uses a new `portable-` ID. It writes one state file and
@@ -222,8 +226,8 @@ fresh pause early. If a newer confirmed reading also calls for a pause
 or warning, it still applies when the peak expires. Each reading expires
 at reset or after three minutes, whichever comes first.
 
-At the warning threshold, a hook can ask Claude to save a portable
-checkpoint once. Check for the returned ID before relying on that save.
+At the warning threshold, a hook can ask Claude once to create a
+portable save. Check for the returned ID before relying on that save.
 At the pause threshold, it requests a stop after a tool batch
 or blocks the next user prompt. If the event exceeds 4 MiB, the hook
 warns without requesting a pause. There is no preflight, background

@@ -267,7 +267,7 @@ async function pickStatus(path) {
 function showStatus(cwd, values) {
   if (values['share-preview']) {
     const args = printSharePreview(cwd, values.run);
-    console.log('To share this checkpoint, append these two strings to the MCP server arguments and restart the client.');
+    console.log('To share this save, append these two strings to the MCP server arguments and restart the client.');
     return printJson(JSON.stringify(args));
   }
   const state = values.run && new RunStore(cwd, values.run).load();
@@ -402,7 +402,7 @@ async function runTask({ cwd, config, store, saved, prompt, menu, reviewedFiles 
       const message = record ? quotaNotice(record, observed) : plain(text);
       console.error(`[Soft Landing] ${message}`);
     });
-    controller.on('checkpoint', name => console.log(menu ? '  Checkpoint saved' : `[Checkpoint saved] ${name}`));
+    controller.on('checkpoint', name => console.log(menu ? '  Progress saved' : `[Progress saved] ${name}`));
     if (menu) {
       controller.once('running', () => console.log('Codex is running. Press Ctrl+C once to request a pause.'));
       console.log('\nChecking quota before starting…');

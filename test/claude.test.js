@@ -45,6 +45,8 @@ test('Claude launches once with temporary hooks and a scoped MCP server, leaving
   const result = run(['--thresholds', '30/15']);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /over 4 MiB skips the pause check/);
+  assert.match(result.stdout, /Menu 4 shows portable save IDs/);
+  assert.match(result.stdout, /Claude can read portable saves in this project/);
   const { args, dir, settings, policy, mcp, modes, cwd: actual } = read();
   const id = policy.sessionId;
   assert.match(id, /^[\da-f-]{36}$/);
@@ -102,5 +104,5 @@ test('Claude rejects malformed or noninteractive launches before spawning a clie
 test('Windows users have a portable alternative to POSIX hooks', { skip: process.platform !== 'win32' }, () => {
   const result = spawnSync(process.execPath, [cli, 'claude'], { encoding: 'utf8', timeout: 10000 });
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /option 7/);
+  assert.match(result.stderr, /option 7 for portable saves/);
 });

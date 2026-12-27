@@ -81,7 +81,7 @@ test('quota output distinguishes windows, warnings and user-initiated pauses', (
   assert.match(text, /Weekly window \(main\/primary\).*10\.2% remaining.*Resets .*local time/);
   assert.match(text, /second\/primary.*79% remaining.*Reset time unknown/);
   assert.match(quotaNotice({ handoff: true, warnings: [weekly] }, result), /Weekly window.*10\.2% remaining.*Pause requested/);
-  assert.match(quotaNotice({ handoff: false, warnings: [full] }, result), /79% remaining.*Checkpoint requested/);
+  assert.match(quotaNotice({ handoff: false, warnings: [full] }, result), /79% remaining.*Save requested/);
   assert.match(quotaNotice({ handoff: true, warnings: [{ key: 'user' }] }), /Ctrl\+C.*Pause requested/);
   assert.match(quotaNotice({ handoff: true, warnings: [{ key: 'data', reason: 'Quota stale' }] }), /Quota stale.*Pause requested/);
 });

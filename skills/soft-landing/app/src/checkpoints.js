@@ -16,16 +16,16 @@ const close = '</soft-landing-checkpoint>';
 function decode(body) {
   let value;
   try { value = JSON.parse(body); }
-  catch { return { error: 'Checkpoint must contain valid JSON' }; }
+  catch { return { error: 'Progress note must contain valid JSON' }; }
   for (const key of ['goal', 'nextStep']) {
-    if (typeof value?.[key] !== 'string' || !value[key].trim()) return { error: 'Checkpoint missing ' + key };
+    if (typeof value?.[key] !== 'string' || !value[key].trim()) return { error: 'Progress note lacks ' + key };
   }
   for (const key of ['completed', 'files', 'tests', 'open', 'uncertain']) {
     if (!Array.isArray(value[key]) || value[key].some(item => typeof item !== 'string')) {
-      return { error: 'Checkpoint requires string array ' + key };
+      return { error: 'Progress note requires a list of strings for ' + key };
     }
   }
-  if (jsonFieldError(body, value)) return { error: 'Checkpoint must include each field only once' };
+  if (jsonFieldError(body, value)) return { error: 'Progress note must include each field only once' };
   return { checkpoint: value };
 }
 
@@ -36,7 +36,7 @@ function decode(body) {
  * @returns {{text: string, blocks: CheckpointBlock[]}}
  */
 export function parseAgentMessage(message) {
-  if (typeof message !== 'string') return { text: '', blocks: [{ error: 'Checkpoint message must be text' }] };
+  if (typeof message !== 'string') return { text: '', blocks: [{ error: 'Progress note must be text' }] };
   const blocks = [];
   let text = '', offset = 0;
   for (let start; (start = message.indexOf(open, offset)) >= 0;) {
@@ -55,7 +55,7 @@ export function parseAgentMessage(message) {
       }
     }
     const closed = message.startsWith(close, end);
-    blocks.push(closed ? decode(message.slice(body, end)) : { error: 'Checkpoint missing closing tag' });
+    blocks.push(closed ? decode(message.slice(body, end)) : { error: 'Progress note lacks a closing tag' });
     offset = closed ? end + close.length : end;
   }
   return { text: text + message.slice(offset), blocks };

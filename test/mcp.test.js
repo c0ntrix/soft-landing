@@ -90,7 +90,7 @@ test('a burst of checkpoint calls is bounded per server and can retry after one 
   assert.equal(calls.length, 11);
   assert.ok(replies.slice(0, 10).every(reply => !reply.result.isError));
   assert.equal(replies[10].result.isError, true);
-  assert.match(replies[10].result.content[0].text, /Wait one second/);
+  assert.match(replies[10].result.content[0].text, /Too many tool calls\. Wait one second/);
   assert.deepEqual(replies[11].result.tools, tools);
   assert.equal(replies[12].result.isError, false);
 });

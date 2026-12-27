@@ -107,13 +107,13 @@ test('CLI summarizes the last valid checkpoint and unknown actions without chang
   assert.equal(summary.status, 0, summary.stderr);
   assert.ok(summary.stdout.includes(state.checkpointFile));
   for (const expected of [
-    'Status: paused', 'Showing the previous checkpoint.', 'Draft saved',
-    'Tests recorded in checkpoint:', 'node --test test/notes.test.js — 3 passed',
+    'Status: paused', 'Showing the previous save.', 'Draft saved',
+    'Tests:', 'node --test test/notes.test.js — 3 passed',
     'Review footnotes', 'Delivery receipt unavailable', 'publish notes', 'outcome-unknown',
-    'Verify', 'Checkpoint next step: Read the draft and check the receipt.',
+    'Verify', 'Saved next step: Read the draft and check the receipt.',
   ]) assert.ok(summary.stdout.includes(expected), summary.stdout);
   assert.doesNotMatch(summary.stdout, /npm run lint/);
-  assert.ok(summary.stdout.indexOf('Checkpoint next step:') < summary.stdout.indexOf('Unknown actions:'));
+  assert.ok(summary.stdout.indexOf('Saved next step:') < summary.stdout.indexOf('Unknown actions:'));
   assert.match(summary.stdout.trimEnd(), /Safe next step: Verify .*before continuing\.$/);
 
   const normal = status('--run', store.id);
@@ -121,7 +121,7 @@ test('CLI summarizes the last valid checkpoint and unknown actions without chang
   assert.deepEqual(JSON.parse(normal.stdout), {
     id: store.id, status: 'paused', goal: state.goal, threadId: state.threadId,
     checkpoint: state.checkpointFile, nextStep: state.checkpoint.nextStep,
-    checkpointWarning: 'No new valid checkpoint was saved for the last turn. Showing the previous checkpoint.',
+    checkpointWarning: 'The last turn has no new valid save. Showing the previous save.',
     tools: state.tools,
   });
   assert.deepEqual(contents(), before);
@@ -138,9 +138,9 @@ test('CLI labels missing legacy summary fields and keeps the saved next step', t
   assert.equal(summary.status, 0, summary.stderr);
   assert.ok(summary.stdout.includes(state.checkpointFile));
   for (const expected of [
-    'Status: Not recorded', 'Last turn checkpoint status: Not recorded',
-    'Tests recorded in checkpoint: Not recorded', 'Unknown actions: Not recorded',
-    'Checkpoint next step: Verify the draft.',
+    'Status: Not recorded', 'Last turn save status: Not recorded',
+    'Tests: Not recorded', 'Unknown actions: Not recorded',
+    'Saved next step: Verify the draft.',
   ]) assert.ok(summary.stdout.includes(expected), summary.stdout);
   assert.deepEqual(contents(), before);
 });
@@ -158,10 +158,10 @@ test('CLI summary distinguishes an initial checkpoint from confirmed progress', 
   const summary = status('--run', store.id, '--summary');
   assert.equal(summary.status, 0, summary.stderr);
   for (const expected of [
-    `Checkpoint: ${state.checkpointFile} (controller initial)`,
-    'No valid agent checkpoint has been saved yet.',
-    'Completed in checkpoint: None recorded',
-    'Tests recorded in checkpoint: Not recorded', 'Unknown actions: None recorded',
+    `Saved: ${state.checkpointFile} (initial task only)`,
+    'No valid progress notes from the agent yet.',
+    'Completed: None recorded',
+    'Tests: Not recorded', 'Unknown actions: None recorded',
   ]) assert.ok(summary.stdout.includes(expected), summary.stdout);
   assert.deepEqual(contents(), before);
 });
@@ -352,7 +352,7 @@ test('a beta 1 save cannot carry a previous beta 2 checkpoint approval past a la
   });
   const before = contents();
   const result = JSON.parse(status('--run', store.id).stdout);
-  assert.match(result.checkpointWarning, /Tools ran after this checkpoint/);
+  assert.match(result.checkpointWarning, /Tools ran after this save/);
   assert.equal(result.updatedAt, undefined);
   assert.equal(store.load().lastTurnCheckpointSaved, undefined);
   assert.deepEqual(contents(), before);
@@ -363,7 +363,7 @@ test('tool activity after an otherwise valid checkpoint is visible in both statu
   const store = new RunStore(cwd);
   store.save({ cwd, status: 'paused', lastTurnCheckpointSaved: true, toolActivitySinceCheckpoint: true });
   const warning = JSON.parse(status('--run', store.id).stdout).checkpointWarning;
-  assert.match(warning, /Tools ran after this checkpoint/);
+  assert.match(warning, /Tools ran after this save/);
   assert.ok(status('--run', store.id, '--summary').stdout.includes(warning));
 });
 

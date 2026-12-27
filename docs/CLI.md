@@ -198,13 +198,13 @@ Use `--prompt-file task.md` for a multiline task. File arguments are relative
 to the shell's working directory. `--cwd` selects the project and defaults to
 that same directory. Git is optional.
 
-**Pause** with Ctrl+C once. Keep the terminal open while Codex saves a
-checkpoint. A second Ctrl+C requests an interrupt. A pause can arrive too
-late for a new checkpoint.
+**Pause** with Ctrl+C once. Keep the terminal open while Codex saves
+progress. A second Ctrl+C requests an interrupt. A pause can arrive too
+late for a new save.
 
 **Find a task** with `status --list`. It shows IDs, last activity in UTC
 and saved status, newest first. It omits goals, instructions, errors and
-checkpoint notes even when an agent captures the output. If you already
+saved notes even when an agent captures the output. If you already
 know the ID, go straight to that task.
 
 ```sh
@@ -219,7 +219,7 @@ node src/cli.js status --cwd "/path/to/project" --run RUN_ID --files
 ```
 
 The summary separates reported progress and tests from unconfirmed actions.
-The file check compares up to 200 paths listed in the checkpoint. It hashes
+The file check compares up to 200 paths listed in the save. It hashes
 regular files up to 5 MiB. Check **changed**, **missing**, **unchecked**
 and **created** paths yourself. An unchanged file says nothing about files outside that list.
 
@@ -252,8 +252,8 @@ page. For a managed task, `q` checks live quota and Enter goes back.
 Press `a` to add or edit a one-line note, such as “I verified receipt #42.
 Skip the review request.” Leave the line empty to clear the draft. Only
 `y` resumes with the note. Leaving the menu discards the draft.
-If Codex saved an agent checkpoint, `s` opens a
-[sharing preview](AGENT-SETUP.md#share-one-managed-codex-checkpoint).
+If Codex saved progress, `s` opens a
+[sharing preview](AGENT-SETUP.md#share-one-managed-codex-save).
 If a checked file changes during review, the menu shows the updated list
 and asks again.
 
@@ -274,9 +274,9 @@ and asks again.
 | 1 | Invalid input, setup or storage error, or a start held before a turn. Check the message and any saved run ID. |
 | 2 | Failed setup check, blocking quota check, or a turn that needs attention, failed or was interrupted. |
 
-The `claude` preview passes through the Claude process's exit code. For a
-Codex task, a completed turn can still lack a recent checkpoint. Check the
-result against your goal before treating the work as done.
+The `claude` preview passes through the Claude process's exit code.
+A Codex turn can finish without a new save. Check the result against
+your goal before treating the work as done.
 
 ## Configuration
 
@@ -306,7 +306,7 @@ Unknown keys are rejected.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `warningRemaining` | `20` | Ask for a checkpoint at or below this percentage. |
+| `warningRemaining` | `20` | Ask Codex to save progress at or below this percentage. |
 | `handoffRemaining` | `10` | Request a pause and hold new turns. |
 | `mode` | `"finish"` | Allow a short finish after warning. Use `"pause"` to pause and hold new turns at the warning threshold. |
 | `weekdayThresholds` | `null` | Override the two thresholds for five-hour windows. |

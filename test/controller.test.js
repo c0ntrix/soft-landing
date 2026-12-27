@@ -513,7 +513,7 @@ test('conflicting or ambiguous checkpoint receipts cannot replace the last verif
     const saved = c.state.checkpoint;
     itemEvent(rpc, 'item/completed', action);
     itemEvent(rpc, 'item/completed', after);
-    assert.match(store.state.needsAttention, /Conflicting checkpoint messages/);
+    assert.match(store.state.needsAttention, /Conflicting progress notes/);
     const turn = { id: rpc.turnId, status: 'completed', itemsView: 'full', items: [before, action, after] };
     rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn } });
     const state = await running;
@@ -574,7 +574,7 @@ test('a full completion cannot retract a checkpoint by reusing its message ID', 
     rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn } });
     const state = await running;
     assert.equal(state.status, 'needs-attention');
-    assert.match(state.needsAttention, /checkpoint could not be verified/);
+    assert.match(state.needsAttention, /save could not be verified/);
     assert.equal(state.checkpoint, first);
     assert.equal(events.some(e => e.type === 'recovered-checkpoint'), false);
   }
@@ -594,7 +594,7 @@ test('a full history showing only plain text in place of a saved checkpoint prom
     items: [{ ...saved, text: 'Request sent. Do not retry.' }] };
   holdRequest(next, 'thread/resume').reply({ thread: { id: 'thread', status: { type: 'idle' }, turns: [turn] } });
   await resumed.prepare({ resume: true });
-  assert.match(resumed.state.needsAttention, /checkpoint in Codex history differs/);
+  assert.match(resumed.state.needsAttention, /save in Codex history differs/);
   assert.deepEqual(resumed.state.checkpoint, interrupted.checkpoint);
 });
 
@@ -638,7 +638,7 @@ test('a streamed malformed attempt cannot hide a missed valid checkpoint at comp
       holdRequest(next, 'thread/resume').reply({ thread: { id: 'thread', status: { type: 'idle' }, turns: [turn] } });
       await resumed.prepare({ resume: true });
       assert.equal(resumed.state.checkpoint.goal, 'first');
-      assert.match(resumed.state.needsAttention, /checkpoint in Codex history differs/);
+      assert.match(resumed.state.needsAttention, /save in Codex history differs/);
     }
   }
 });
@@ -665,11 +665,11 @@ test('a different checkpoint found only on resume warns without attaching later 
     items: [initial, checkpointMessage('missed', 'Verify the receipt', ['draft.md'])] };
   holdRequest(next, 'thread/resume').reply({ thread: { id: 'thread', status: { type: 'idle' }, turns: [turn] } });
   await resumed.prepare({ resume: true });
-  assert.match(notices.join(' '), /checkpoint in Codex history differs/);
+  assert.match(notices.join(' '), /save in Codex history differs/);
   assert.equal(store.load().checkpointFile, interrupted.checkpointFile);
   const retry = resumed.run(); await settle();
   const facts = JSON.parse(next.calls.find(call => call.method === 'turn/start').params.input[0].text.split('\n')[1]);
-  assert.match(facts.needsAttention, /checkpoint in Codex history differs/);
+  assert.match(facts.needsAttention, /save in Codex history differs/);
   assert.deepEqual(facts.checkpoint, interrupted.checkpoint);
   assert.notEqual(facts.inspection.files['draft.md'].sha256, facts.checkpoint.actualState.files['draft.md'].sha256);
   complete(next);
@@ -697,7 +697,7 @@ test('partial or conflicting completion evidence cannot replace a live checkpoin
     const turn = { id: 'turn', status: 'completed', itemsView, items };
     rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn } });
     assert.equal((await running).status, 'needs-attention');
-    assert.match(c.state.needsAttention, /checkpoint could not be verified/);
+    assert.match(c.state.needsAttention, /save could not be verified/);
     assert.equal(c.state.checkpoint.goal, 'earlier');
     assert.equal(c.state.toolActivitySinceCheckpoint, true);
   }
@@ -707,7 +707,7 @@ test('status reports a missing first agent checkpoint after turn completion', as
   const { completeTurn } = statusAfterTurns(t);
   const initial = await completeTurn(false, 'Ordinary final response.');
   assert.equal(initial.status, 'turn-completed');
-  assert.match(initial.checkpointWarning, /No valid agent checkpoint has been saved yet/);
+  assert.match(initial.checkpointWarning, /No valid progress notes from the agent yet/);
   assert.equal(initial.nextStep, 'Inspect workspace and begin the task.');
 });
 
@@ -722,7 +722,7 @@ test('status reports missing turn checkpoints and keeps the last valid checkpoin
 
   const missing = await completeTurn(true, '<soft-landing-checkpoint>{}</soft-landing-checkpoint>');
   assert.equal(missing.status, 'turn-completed');
-  assert.match(missing.checkpointWarning, /No new valid checkpoint was saved/);
+  assert.match(missing.checkpointWarning, /The last turn has no new valid save/);
   assert.equal(missing.checkpoint, saved.checkpoint);
   assert.equal(missing.nextStep, saved.nextStep);
   assert.ok(existsSync(join(store.dir, saved.checkpoint)));
@@ -755,9 +755,9 @@ test('a failed handoff save keeps an earlier same-turn checkpoint visibly stale 
     assert.equal((await running).status, 'needs-attention');
     await c.close();
     assert.equal(store.load().checkpointFile, previous);
-    assert.match(status('--run', store.id).checkpointWarning, /newer checkpoint could not be saved/i);
+    assert.match(status('--run', store.id).checkpointWarning, /newer save failed/i);
     assert.match(taskPreview(store.load()), /Saved step +Request approval/);
-    assert.match(sharePreview(cwd, store.id).review.managed.warning, /newer checkpoint could not be saved/i);
+    assert.match(sharePreview(cwd, store.id).review.managed.warning, /newer save failed/i);
 
     // Codex may also have lost the latest message. Full history alone
     // cannot make the earlier checkpoint current in that case.
@@ -769,7 +769,7 @@ test('a failed handoff save keeps an earlier same-turn checkpoint visibly stale 
     await resumed.prepare({ resume: true });
     const retry = resumed.run(); await settle();
     const input = next.calls.find(call => call.method === 'turn/start').params.input[0].text;
-    assert.match(input, /newer checkpoint could not be saved/i);
+    assert.match(input, /newer save failed/i);
     assert.equal(JSON.parse(input.split('\n')[1]).checkpointSaveFailed, true);
     saveCheckpoint(next, 'verified');
     complete(next);
@@ -803,12 +803,12 @@ test('a later invalid handoff keeps the previous save but marks it stale through
   assert.equal(paused.lastTurnCheckpointSaved, true);
   assert.equal(store.load().invalidCheckpoint, true);
   assert.equal(paused.checkpoint.nextStep, 'Check the title.');
-  assert.match(status('--run', store.id).checkpointWarning, /latest checkpoint was invalid/);
+  assert.match(status('--run', store.id).checkpointWarning, /latest save was invalid/);
   await first.c.close();
 
   const next = await begin('second');
   const input = next.rpc.calls.find(call => call.method === 'turn/start').params.input[0].text;
-  assert.match(input, /newer checkpoint was invalid/);
+  assert.match(input, /newer save was invalid/);
   assert.equal(JSON.parse(input.split('\n')[1]).invalidCheckpoint, true);
   message(next.rpc, invalid + valid);
   complete(next.rpc);
