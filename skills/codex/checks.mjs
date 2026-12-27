@@ -73,8 +73,9 @@ function recent(file, now) {
   return (readSmallJson(file) ?? []).filter(r => r && /^[a-f0-9]{64}$/.test(r.key) &&
     ['ok', 'unknown', 'warning', 'pause'].includes(r.level) && typeof r.tool === 'boolean' &&
     Number.isFinite(r.at) && r.at <= now && now - r.at < 6 * 3600000)
-    .map(({ key, at, level, tool, alert }) => ({
+    .map(({ key, at, level, tool, alert, activationOnly }) => ({
       key, at, level, tool, alert: ['warning', 'pause'].includes(alert) ? alert : undefined,
+      activationOnly: activationOnly === true,
     }));
 }
 
@@ -108,8 +109,9 @@ export function beginCheck(dir, key, tool, now) {
     }
     return {
       release,
+      activationOnly: previous?.activationOnly,
       notified: level => previous?.level === level || previous?.alert === level,
-      remember(level) {
+      remember(level, activationOnly) {
         // Other chats may have finished during the live read. Serialize only
         // this short merge, never the network operation or prompt admission.
         const unlock = claim(join(dir, '.updating'), 16);
@@ -121,7 +123,7 @@ export function beginCheck(dir, key, tool, now) {
           const alert = tool && level === 'unknown'
             ? previous?.alert ?? (['warning', 'pause'].includes(previous?.level) ? previous.level : undefined)
             : undefined;
-          atomicJson(file, [{ key, at, level, tool, alert }, ...rows.slice(0, 15)]);
+          atomicJson(file, [{ key, at, level, tool, alert, activationOnly }, ...rows.slice(0, 15)]);
         } finally { unlock(); }
       },
     };

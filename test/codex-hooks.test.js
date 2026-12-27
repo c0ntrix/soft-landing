@@ -35,7 +35,10 @@ function fixture(t) {
       return monitor.ingest(data, clock, true);
     } });
   }
-  return { run, home, env, reads: () => reads, advance: ms => { clock += ms; } };
+  const ask = (text, id, left) => run(prompt, left, '', '', JSON.stringify({
+    ...JSON.parse(payload(prompt, id)), prompt: text,
+  }));
+  return { run, ask, home, env, reads: () => reads, advance: ms => { clock += ms; } };
 }
 
 test('the plugin checks each prompt, blocks before dispatch and reopens after a reset', async t => {
@@ -227,10 +230,7 @@ test('only the next admitted prompt in an interrupted chat gets a recovery hint'
 });
 
 test('turning on checks by itself leaves the reminder for the next task', async t => {
-  const { run, home, env } = fixture(t);
-  const ask = (text, id, left) => run(prompt, left, '', '', JSON.stringify({
-    ...JSON.parse(payload(prompt, id)), prompt: text,
-  }));
+  const { run, ask, home, env } = fixture(t);
   await run(tool, 8, 'earlier');
   writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
   assert.equal((await ask('Use Soft Landing', 'held', 8)).decision, 'block');
@@ -251,6 +251,55 @@ test('turning on checks by itself leaves the reminder for the next task', async 
   assert.match(resume.hookSpecificOutput.additionalContext, /verify the last action[\s\S]*15% remaining.*save progress/);
   assert.deepEqual(markers(), []);
   assert.deepEqual(await ask('Continue.', 'again', 85), {});
+});
+
+test('a healthy prefixed resume gets both the acknowledgement and the one-time reminder', async t => {
+  const { run, ask, home } = fixture(t);
+  writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
+  await ask('Use Soft Landing. Fix the bug.', 'work', 18);
+  assert.match((await run(tool, 7, 'work')).systemMessage, /pause/);
+  const next = await ask('Use Soft Landing. Continue.', 'resume', 85);
+  assert.match(next.systemMessage, /checking quota/);
+  assert.match(next.hookSpecificOutput?.additionalContext ?? '', /verify the last action/);
+  assert.deepEqual(await run(prompt, 85, 'unrelated'), {});
+});
+
+test('tool checks on a standalone invitation can warn and pause without asking for a save', async t => {
+  const { run, ask, advance, home, env } = fixture(t);
+  writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
+  const checkPause = result => {
+    assert.match(result.systemMessage, /8% remaining.*pause/);
+    assert.match(result.hookSpecificOutput.additionalContext, /end this turn/);
+    assert.doesNotMatch(JSON.stringify(result), /save/i);
+  };
+  assert.match((await ask('Use Soft Landing', 'first', null)).systemMessage, /could not check/);
+  advance(4000);
+  const low = await run(tool, 15, 'first');
+  assert.match(low.systemMessage, /15% remaining/);
+  assert.doesNotMatch(low.systemMessage, /save/i);
+  assert.equal(low.hookSpecificOutput, undefined);
+  advance(60000);
+  checkPause(await run(tool, 8, 'first'));
+  assert.deepEqual(readdirSync(env.PLUGIN_DATA).filter(name => name.startsWith('paused-')), []);
+
+  assert.match((await run(prompt, 15, 'work')).hookSpecificOutput.additionalContext, /save progress/);
+  assert.match((await run(tool, 8, 'work')).systemMessage, /save and pause/);
+  await ask('Use Soft Landing', 'again', 15);
+  checkPause(await run(tool, 8, 'again'));
+  assert.match((await run(prompt, 85, 'resume')).hookSpecificOutput.additionalContext, /verify the last action/);
+});
+
+test('an invitation cannot silence real work with missing, different or reused turn IDs', async t => {
+  const { run, ask } = fixture(t);
+  await ask('Use Soft Landing.', null, 15);
+  assert.match((await run(tool, 15, 'other')).systemMessage, /save progress/);
+  await ask('Use Soft Landing.', 'same', 15);
+  const unkeyed = JSON.stringify({ hook_event_name: tool, session_id: 'chat' });
+  assert.match((await run(tool, 8, '', '', unkeyed)).systemMessage, /save and pause/);
+  const child = JSON.stringify({ ...JSON.parse(payload(tool, 'same')), agent_id: 'child' });
+  assert.match((await run(tool, 15, '', '', child)).systemMessage, /save progress/);
+  assert.match((await run(prompt, 15, 'same')).systemMessage, /save progress/);
+  assert.match((await run(tool, 8, 'same')).systemMessage, /save and pause/);
 });
 
 test('recovery keeps existing warnings and never guesses a save or a reset', async t => {

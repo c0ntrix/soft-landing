@@ -17,11 +17,13 @@ function describe(window) {
   return (duration && duration + ' · ') + percentage(remaining) + ' remaining.' + reset;
 }
 
-function notice(event, level, window) {
+function notice(event, { level, window }, { activationOnly, acknowledge }) {
+  const checking = 'Soft Landing is checking quota in this chat.';
   if (level === 'unknown') return failure;
-  if (level === 'ok') return {};
+  if (level === 'ok') return acknowledge ? { systemMessage: checking } : {};
   const critical = level === 'pause';
-  const summary = 'Soft Landing · Default Codex profile · ' + describe(window);
+  const reading = 'Default Codex profile · ' + describe(window);
+  const summary = 'Soft Landing · ' + reading;
   if (critical && event === 'UserPromptSubmit') {
     return {
       // The terminal displays both fields on a block. Keep the reading and
@@ -30,6 +32,16 @@ function notice(event, level, window) {
       reason: summary +
         '\nThis prompt didn’t run or save progress. Send it again in this chat when quota recovers.' +
         '\nSaved earlier? In the same project folder, use the offline command from setup. It ends in status --pick.',
+    };
+  }
+  if (activationOnly) {
+    if (!critical) return { systemMessage: checking + ' ' + reading };
+    return {
+      systemMessage: summary + ' Asking Codex to pause.',
+      hookSpecificOutput: {
+        hookEventName: event,
+        additionalContext: summary + ' Acknowledge the check and end this turn. Do not start work or write files.',
+      },
     };
   }
   const action = critical ? 'Save now and end this turn.' : 'Save at the next safe point.';
@@ -84,18 +96,14 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
     let result;
     try { result = assess(await check(policy.config)); }
     catch { result = { level: 'unknown' }; }
-    try { cache.remember?.(result.level); } catch { /* Keep the live decision. */ }
+    // A tool can load the skill even when the user gave no task. Only
+    // inherit that flag for a matching tool turn, never for a new prompt.
+    const activationOnly = tool ? cache.activationOnly : context.activationOnly;
+    try { cache.remember?.(result.level, activationOnly); } catch { /* Keep the live decision. */ }
     if (tool && cache.notified?.(result.level)) return {};
-    // An invitation on its own has no task to save. Keep holds in force
-    // and let the next request get its own reading and any save request.
-    if (context.activationOnly && result.level === 'warning') {
-      return { systemMessage: 'Soft Landing is checking quota in this chat. Default Codex profile · ' + describe(result.window) };
-    }
-    if ((context.activationOnly || (context.invite && policy.onMentionOnly)) && result.level === 'ok') {
-      return { systemMessage: 'Soft Landing is checking quota in this chat.' };
-    }
-    const response = notice(event, result.level, result.window);
-    if (tool && result.level === 'pause' && context.foreground !== false) {
+    const acknowledge = context.activationOnly || (context.invite && policy.onMentionOnly);
+    const response = notice(event, result, { activationOnly, acknowledge });
+    if (tool && !activationOnly && result.level === 'pause' && context.foreground !== false) {
       const remembered = context.foreground && rememberPause(env.PLUGIN_DATA, context.session);
       if (!remembered) {
         response.systemMessage += ' After the reset, ask “Use Soft Landing. Check what already ran and continue.”';
