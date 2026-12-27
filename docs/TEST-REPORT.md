@@ -62,6 +62,14 @@ seconds. Delaying one call by 17 seconds still failed that step at its
 individual deadline and identified the scenario. We kept the same checks
 for receipts, uncertain commands and missing history.
 
+A separate [Intel Mac package check](https://github.com/c0ntrix/soft-landing/actions/runs/52051536316)
+hit the same one-minute limit while running 87 tests against the
+installed menu. On an ARM Mac, the suite launched 98 menu processes.
+With a one-second delay before each launch, the old guard stopped the
+suite after 55 launches. A five-minute budget let all 87 tests finish
+in 109 seconds. A deliberately stalled menu still failed its own
+ten-second check.
+
 ## A follow-up during a command in 0.4.0-beta.6
 
 We ran Codex CLI 0.178.0 and the bundled 0.180.0-alpha.5.1 CLI against

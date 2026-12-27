@@ -15,6 +15,8 @@
 - Keep the 15-second deadline for each CLI call in the offline benchmark.
   The test now allows all 28 calls to finish on a slow runner and reports
   the scenario and action if a command fails.
+- Give the installed menu test suite its own time budget. Each menu
+  still has ten seconds to respond.
 
 ## 0.4.0-beta.6
 

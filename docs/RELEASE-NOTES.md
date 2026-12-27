@@ -37,7 +37,8 @@ resend it after the reset. [How to tell the difference](https://github.com/c0ntr
 
 Beta 7 includes the plugin changes from the beta 6 tag. A test timed
 out on the Intel Mac runner before GitHub published the beta 6 packages.
-The test now allows each command its full time to finish.
+Both the benchmark and the installed menu suite now have separate
+time limits for individual commands and the full test run.
 
 ### Install in your chat
 

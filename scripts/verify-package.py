@@ -18,9 +18,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 VERSION = json.loads((ROOT / 'package.json').read_text())['version']
 
-def run(args, expected=0, stderr=subprocess.PIPE, **kwargs):
+def run(args, expected=0, stderr=subprocess.PIPE, *, timeout=60, **kwargs):
     result = subprocess.run([str(a) for a in args], stdout=subprocess.PIPE, stderr=stderr,
-                            text=True, encoding='utf-8', errors='replace', timeout=60, **kwargs)
+                            text=True, encoding='utf-8', errors='replace', timeout=timeout, **kwargs)
     if result.returncode != expected:
         raise AssertionError(f'{args}: exit {result.returncode}\n{result.stdout}\n{result.stderr}')
     return result.stdout
@@ -438,8 +438,9 @@ def verify(target, codex_check=False):
         result = offline([node, cli, 'doctor', '--json'], expected=2, env=desktop_env, cwd=base)
         assert 'CODEX_HOME' in json.loads(result)['error'] and not observed.exists()
         saved.rename(profile)
-        # Drive the installed menu by prompt, including option 6 with child processes blocked.
-        offline([node, ROOT / 'test/menu.test.js', '--installed-app', app])
+        # This suite launches the installed menu repeatedly. Each menu still
+        # has a 10-second limit in driveMenu, even on a slow Intel Mac.
+        offline([node, ROOT / 'test/menu.test.js', '--installed-app', app], timeout=5 * 60)
         # Report a missing prerequisite as JSON; do not accidentally use runner auth.
         result = json.loads(offline([node, cli, 'doctor', '--json'], expected=2))
         assert result['ok'] is False and result['canStart'] is False
