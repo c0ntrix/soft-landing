@@ -9,7 +9,7 @@ const window = (percentUsed, kind = 'five_hour', resetsAt = iso(100000)) => ({ k
 const prompt = 'UserPromptSubmit', batch = 'PostToolBatch';
 
 // The host API deliberately exposes no shell, disk or credentials here.
-async function fixture(options, ui) {
+async function fixture(options, ui, classicOnly = false) {
   const handlers = {}, commands = [];
   let session = 'one', usage = [], reads = 0;
   const host = {
@@ -26,6 +26,7 @@ async function fixture(options, ui) {
     command: { register: async entry => commands.push(entry.name) },
   };
   register((name, ...args) => {
+    if (name === 'prompt.submit' && classicOnly) throw new Error('Unsupported event');
     if (name === 'command.run') assert.deepEqual(args[0], { command: 'soft-landing-quota' });
     handlers[name] = args.at(-1);
   }, options);
@@ -37,6 +38,9 @@ async function fixture(options, ui) {
     reads: () => reads,
     async command(args = '', kind = 'composer') {
       return (await handlers['command.run'](host, { args, origin: { kind } })).text;
+    },
+    submit(kind, next) {
+      return handlers['prompt.submit'](host, { origin: { kind } }, next);
     },
     async event(name, previous = {}, extra = {}) {
       const input = { hook_event_name: name, session_id: session, prompt: 'private message', ...extra };
@@ -352,6 +356,90 @@ test('a standalone invitation shows a low reading without asking to save until t
   assert.match(notices[0], /Checks on.*15% remaining/);
   assert.deepEqual(await f.event(batch), {});
   assert.match((await f.event(prompt)).additionalContext[0], /15% remaining.*save progress/);
+});
+
+test('classic hooks can activate without prompt.submit and reject known background sources', async () => {
+  const f = await fixture({ on_mention_only: true }, undefined, true);
+  const invite = { prompt: 'Use Soft Landing. Fix the issue.' };
+  f.usage(window(95));
+  for (const source of ['system', 'loop_wakeup', 'schedule_wakeup', 'poll_event', 'unknown']) {
+    assert.deepEqual(await f.event(prompt, {}, { ...invite, source }), {});
+    assert.deepEqual(await f.event(batch), {});
+    assert.deepEqual(await f.event(prompt, {}, { source: 'user' }), {});
+  }
+  assert.equal(f.reads(), 0);
+  for (const source of ['user', 'sdk', undefined]) {
+    f.switchTo(source ?? 'legacy');
+    assert.ok((await f.event(prompt, {}, { ...invite, source })).block);
+  }
+});
+
+test('injected prompts preserve recovery and still enforce the pause threshold', async () => {
+  const f = await fixture();
+  for (const source of ['system', 'loop_wakeup', 'schedule_wakeup', 'poll_event']) {
+    f.switchTo(source);
+    f.usage(window(95));
+    assert.ok((await f.event(prompt, {}, { source })).block);
+    assert.equal((await f.event(batch)).preventContinuation, true);
+    f.usage(window(85));
+    assert.deepEqual(await f.event(prompt, {}, { source, prompt_id: 'background' }), {});
+    if (source !== 'poll_event') assert.deepEqual(await f.event(batch, {}, { prompt_id: 'background' }), {});
+    f.usage(window(15));
+    const next = await f.event(prompt, {}, { source: 'user', prompt: 'Continue.' });
+    assert.match(next.additionalContext[0], /verify the last action/);
+    assert.deepEqual(await f.event(prompt), {});
+  }
+});
+
+test('a poll at enqueue time leaves the current task eligible for one save', async () => {
+  const f = await fixture();
+  const poll = { source: 'poll_event', prompt_id: 'queued' };
+  await f.event(prompt, {}, { source: 'sdk', prompt_id: 'work' });
+  f.usage(window(85));
+  assert.deepEqual(await f.event(prompt, {}, poll), {});
+  assert.match((await f.event(batch, {}, { prompt_id: 'work' })).additionalContext[0], /save progress/);
+  assert.deepEqual(await f.event(prompt, {}, poll), {});
+  assert.deepEqual(await f.event(batch, {}, { prompt_id: 'work' }), {});
+});
+
+test('the enclosing submission identifies injected prompts when the classic hook omits source', async () => {
+  const f = await fixture({ on_mention_only: true });
+  const invite = () => f.event(prompt, {}, { prompt: 'Use Soft Landing. Fix this.', prompt_id: 'work' });
+  f.usage(window(95));
+  for (const kind of ['plugin', 'task-notification', 'scheduled-trigger', 'peer']) {
+    assert.deepEqual(await f.submit(kind, invite), {});
+  }
+  await assert.rejects(f.submit('plugin', async () => { throw new Error('cancelled'); }), /cancelled/);
+  assert.equal(f.reads(), 0);
+  for (const kind of ['composer', 'bridge', 'sdk']) {
+    f.switchTo(kind);
+    assert.ok((await f.submit(kind, invite)).block);
+  }
+  f.usage(window(10));
+  await f.submit('sdk', invite);
+  f.usage(window(85));
+  assert.deepEqual(await f.submit('plugin', invite), {});
+  assert.match((await f.event(batch, {}, { prompt_id: 'work' })).additionalContext[0], /save progress/);
+});
+
+test('stopping an invitation-only tool batch cannot create or erase a recovery reminder', async () => {
+  for (const on_mention_only of [true, false]) {
+    const f = await fixture({ on_mention_only });
+    const stopInvitation = async () => {
+      f.usage(window(85));
+      const ask = { source: 'user', prompt: 'Use Soft Landing', prompt_id: 'invite' };
+      assert.deepEqual(await f.event(prompt, {}, ask), {});
+      assert.deepEqual(await f.event(batch, {}, { prompt_id: 'invite' }), {});
+      f.usage(window(95));
+      assert.equal((await f.event(batch, {}, { prompt_id: 'invite' })).preventContinuation, true);
+      f.usage(window(15));
+      return f.event(prompt, {}, { source: 'sdk', prompt: 'Continue.', prompt_id: 'work' });
+    };
+    assert.deepEqual(await stopInvitation(), {});
+    f.usage(window(95));
+    assert.equal((await f.event(batch, {}, { prompt_id: 'work' })).preventContinuation, true);
+    assert.match((await stopInvitation()).additionalContext[0], /verify the last action/);
+  }
 });
 
 test('a first prompt can enable checks before Claude has reported any usage', async () => {

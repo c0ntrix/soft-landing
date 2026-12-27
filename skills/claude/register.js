@@ -55,29 +55,30 @@ function notify($, text) {
 
 const offline = '\nSaved earlier? In the same project folder, use the offline command from setup. It ends in status --pick.';
 
-async function check($, event, next, stateFor) {
+async function check($, event, next, stateFor, injected) {
   let result = await next(event);
   // Other mods can hide the original prompt for privacy and still allow it to run.
   if (result.block || result.preventContinuation || event.agent_id != null) return result;
   const state = stateFor(event.session_id);
   const prompt = event.hook_event_name === 'UserPromptSubmit';
+  // Claude also submits notifications and scheduled wakeups through this hook.
+  const direct = prompt && !injected && [undefined, 'user', 'sdk'].includes(event.source);
   // Waiting for an invitation is distinct from an explicit opt-out.
-  const message = prompt && typeof event.prompt === 'string' ? event.prompt.trim() : '';
+  const message = direct && typeof event.prompt === 'string' ? event.prompt.trim() : '';
   const activationOnly = /^Use Soft Landing\.?$/i.test(message);
   const invited = state.mode === 'waiting' && (activationOnly || /^Use Soft Landing\.\s/i.test(message));
   if (invited) state.mode = 'on';
   if (state.mode !== 'on') return result;
   if (!valid(state.warning, state.pause)) {
-    if (prompt && !state.invalidShown) {
+    if (direct && !state.invalidShown) {
       state.invalidShown = true;
       notify($, 'Invalid thresholds. No automatic pause. ' + help);
     }
     return result;
   }
-  // A read-only turn can be followed by edits in the same quota window.
-  // Limit save requests to one per turn, even if a different limit takes over.
-  if (prompt) state.warned = activationOnly;
   const usage = await read($);
+  // Batches carry the prompt ID, but no source or prompt text.
+  let turn = state.turn?.id === event.prompt_id ? state.turn : undefined;
   // Compare before subtraction to include fractional thresholds.
   if (usage && usage.used + state.pause >= 100) {
     if (prompt) {
@@ -85,14 +86,22 @@ async function check($, event, next, stateFor) {
         ' This prompt saved nothing. Check /usage and submit it again in this chat when quota recovers.' + offline;
       return { ...result, block, suppressOriginalPrompt: true };
     }
-    state.paused = true;
+    // Stopping the invitation itself leaves any earlier reminder intact.
+    if (!turn?.activationOnly) state.paused = true;
     const stopReason = 'Soft Landing paused after the tool batch. ' + describe(usage) +
       ' A save may be missing. Check /usage and verify unconfirmed actions before continuing.' + offline;
     return { ...result, preventContinuation: true, stopReason };
   }
+  if (prompt) {
+    // Queued polls and messages delivered inside a task leave that task intact.
+    if (event.source === 'poll_event' || (!direct && event.prompt_id && turn)) return result;
+    turn = { id: event.prompt_id, activationOnly, direct };
+    state.turn = turn;
+    state.warned = false;
+  }
   // The old reading may have expired. Remind the next admitted prompt
   // to verify interrupted work without claiming that quota has reset.
-  if (prompt && !activationOnly && state.paused) {
+  if (direct && !activationOnly && state.paused) {
     state.paused = false;
     const hint = 'Soft Landing paused after a tool batch in this chat. Only if the user wants to continue that work, ' +
       'use soft-landing:soft-landing to verify the last action before retrying it. A matching save may be missing.';
@@ -103,6 +112,7 @@ async function check($, event, next, stateFor) {
     return result;
   }
   if (invited || activationOnly) notify($, 'Checks on for this chat. ' + describe(usage));
+  if (turn && (turn.activationOnly || !turn.direct)) return result;
   if (state.warned || usage.used + state.warning < 100) return result;
   state.warned = true;
   const text = 'Soft Landing · ' + describe(usage) +
@@ -160,6 +170,17 @@ export function register(on, options = {}) {
     return next(event);
   });
   on('command.run', { command: 'soft-landing-quota' }, async ($, event) => configure($, event, stateFor(await $.session.id())));
-  on('classic.UserPromptSubmit', ($, event, next) => check($, event, next, stateFor));
+  // Claude can omit classic source even for another plugin's asUser prompt.
+  // Its enclosing submission keeps the origin. Retain no prompt text.
+  let injected = 0;
+  try {
+    on('prompt.submit', async ($, event, next) => {
+      if (!event.origin || ['composer', 'bridge', 'sdk'].includes(event.origin.kind)) return next(event);
+      injected++;
+      try { return await next(event); }
+      finally { injected--; }
+    });
+  } catch { /* Older hosts can still report the classic source. */ }
+  on('classic.UserPromptSubmit', ($, event, next) => check($, event, next, stateFor, injected > 0));
   on('classic.PostToolBatch', ($, event, next) => check($, event, next, stateFor));
 }
