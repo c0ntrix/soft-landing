@@ -1,25 +1,19 @@
-## Soft Landing 0.4.0-beta.8
+## Soft Landing 0.4.0-beta.9
 
-**You’ve switched chats. Three saves look familiar. Which one should
-your agent open?**
+**You switch branches and a review receipt appears. Which release was it for?**
 
-Open the notes linked in the original chat. Copy the last paragraph,
-starting with `Use Soft Landing.`, into a chat with the skill in the
-original project folder. The request names that exact save. It asks
-the agent to check what changed and stop before editing or retrying.
+A link like `current/review.json` can point to an older release after
+a branch switch. Soft Landing now remembers where a missing receipt
+was expected. If the destination changes, the review marks it
+`unchecked` and explains why. Check the version and request ID before
+sending anything again.
 
-In a [live Codex test](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.8/docs/TEST-REPORT.md#opening-one-of-three-saves-in-a-new-chat),
-the agent found the receipt for review #42. The review was already
-queued for version 2.3. The draft had moved on to 2.4.
+- **Two chats** · If two agents save the same goal while checking files,
+  the review can flag the overlap. It keeps the ID you chose.
+- **Codex** · A follow-up and a tool result that cross the warning level
+  together can now share one request to save progress.
 
-- **Older saves** · Use [the offline picker](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.8/INSTALLATION.md#review-a-save-offline)
-  or desktop menu **4** to get the same request. Existing notes stay
-  as they were.
-- **Same chat** · If the plugin recorded a pause and the next step
-  is clear, send `Continue.` after the reset.
-- **Held prompt in Codex** · A command may have run before the hold.
-  Check first, even if the earlier turn has dropped out of the cache.
-  The shorter message leaves room for the quota reading on small screens.
+[See the branch and two-chat tests](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.9/docs/TEST-REPORT.md#which-release-does-the-receipt-belong-to)
 
 ### Install in your chat
 
@@ -44,22 +38,22 @@ For selected chats, begin your first prompt with `Use Soft Landing.`
 In an idle chat you can send it on its own to check the setup.
 
 Both plugins ask for a save at **20%** left and hold new prompts at
-**10%**. [Change either threshold](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.8/README.md#when-should-it-pause).
+**10%**. [Change either threshold](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.9/README.md#when-should-it-pause).
 A sudden drop or missing reading can leave you without a save.
 
-The install request follows `main`. To [install this version manually](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.8/docs/AGENT-SETUP.md),
-use `c0ntrix/soft-landing@v0.4.0-beta.8` for the Codex marketplace or
-`c0ntrix/soft-landing#v0.4.0-beta.8` for Claude Code.
+The install request follows `main`. To [install this version manually](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.9/docs/AGENT-SETUP.md),
+use `c0ntrix/soft-landing@v0.4.0-beta.9` for the Codex marketplace or
+`c0ntrix/soft-landing#v0.4.0-beta.9` for Claude Code.
 
 ### Updating
 
-[Update the plugin](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.8/docs/AGENT-SETUP.md#update-or-remove).
+[Update the plugin](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.9/docs/AGENT-SETUP.md#update-or-remove).
 Review both Codex hooks again. In Claude Code, refresh the marketplace
 before updating the plugin.
 
 ### Downloads
 
-Choose an asset under **Assets** and [verify it](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.8/docs/PACKAGE-CHECK.md)
+Choose an asset under **Assets** and [verify it](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.9/docs/PACKAGE-CHECK.md)
 with the matching `.sha256` file.
 
 | ZIP ending | Use it for |
@@ -74,5 +68,5 @@ Desktop packages include Node.js and unsigned launchers. Extract into
 an empty folder and run **OPEN** for the menu. Choose **6** for an offline
 demo. **INSTALL** adds a desktop shortcut and the Codex skill.
 
-[Updating the desktop tools](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.8/INSTALLATION.md#update) ·
-[What we tested](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.8/docs/TEST-REPORT.md)
+[Updating the desktop tools](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.9/INSTALLATION.md#update) ·
+[What we tested](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.9/docs/TEST-REPORT.md)

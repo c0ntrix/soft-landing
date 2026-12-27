@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0-beta.9
+
+- Recognize when a link leads to a different release after a branch
+  switch. A receipt at the new destination no longer counts as proof
+  that a file appeared at the expected one.
+- Flag overlapping file checks in two saves with the same goal.
+  Keep the selected notes and the original list order.
+- Avoid a second save request when a Codex follow-up and a tool result
+  report low quota together. Recheck after conflicting readings.
+
 ## 0.4.0-beta.8
 
 - Copy a request to review one specific save from `notes.txt`,

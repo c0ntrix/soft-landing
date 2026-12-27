@@ -1,5 +1,37 @@
 # What we tested
 
+## Which release does the receipt belong to?
+
+In a temporary Git repository, `current` linked to version 2.3.
+We saved with `current/review.json` missing, then switched to a branch
+where `current` linked to 2.2. That version already had a receipt.
+Beta.8 reported `created`. In beta.9 the review reports
+`unchecked` with the reason `resolved path changed`. Back on the
+original branch, adding a receipt for 2.3 produced `created`.
+
+We gave a new read-only Codex CLI 0.178.0 chat the review request
+from `notes.txt`. With the standalone skill and GPT-6.3 Astra, Codex
+followed the changed link, identified review #42 as belonging to 2.2
+and left the request for 2.3 unconfirmed. Project contents stayed
+unchanged. All receipts were local fixtures.
+
+We also ran two CLI processes with the same goal. The first checked
+50 files of 5 MiB each. The second started and finished while the
+first was reading files. With both saves on disk, `review --latest`
+opened the second one. Reviewing either ID flagged the possible
+overlap and identified the other save. Each review returned only the
+chosen notes. The check covers the file inspection interval. It
+can't see a save before it reaches disk.
+
+## Overlapping Codex quota checks
+
+We ran two hook processes against a scripted local quota service.
+A follow-up and a tool result both reported 17% remaining. In either
+completion order only one asked for a save. The offline suite also
+covers two follow-ups held while a check is in flight. Its delayed
+reply must leave the next tool free to check again. These tests force
+the overlap and don’t measure how often a client schedules one.
+
 ## Opening one of three saves in a new chat
 
 In 0.4.0-beta.8 we created three saves in a temporary project. A review
