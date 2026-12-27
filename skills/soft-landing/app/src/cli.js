@@ -215,8 +215,8 @@ function reviewCheckpoint({ cwd, run, latest, list, offset = 0 }) {
   if (!run) {
     const { checkpoints: [first, second], warning } = JSON.parse(call('list_checkpoints', {}));
     // A damaged record can be newer than every checkpoint we can still read.
-    if (warning) throw new Error('Some portable saves are damaged or belong to another project. ' + choose);
-    if (!first) throw new Error('No portable saves in this project. Check status --list for supervised Codex tasks.');
+    if (warning) throw new Error(warning + ' For a known good save, use review --run ID.');
+    if (!first) throw new Error('No portable saves in this project. Open the original project folder or use --cwd DIRECTORY. Check status --list for supervised Codex tasks.');
     if (second && Date.parse(first.at) === Date.parse(second.at)) {
       throw new Error('Several saves share the newest timestamp. ' + choose);
     }
@@ -228,7 +228,8 @@ function reviewCheckpoint({ cwd, run, latest, list, offset = 0 }) {
   let review;
   try { review = call('review_checkpoint', { id: run }); }
   catch {
-    throw new Error('Cannot review that save in this project. ' + choose + ' For supervised Codex tasks, use status --run ID --summary.');
+    throw new Error('Cannot review that save in this project. Check the ID and open the original project folder. ' +
+      'To inspect local notes offline, use status --pick. For supervised Codex tasks, use status --run ID --summary.');
   }
   printReview(review);
 }
@@ -254,7 +255,9 @@ function listEntry(cwd, run, at) {
 async function pickStatus(path) {
   const { pickTask } = await import('./task-picker.js');
   const folder = bindProject(path);
-  const state = await pickTask(folder, { exit: 'exit' });
+  const state = await pickTask(folder, { exit: 'exit', onEmpty() {
+    console.log('Open the folder where you saved or use --cwd DIRECTORY.');
+  } });
   if (!state) return;
   const warning = statusWarning(folder.cwd, state);
   if (warning) console.log(warning);

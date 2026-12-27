@@ -81,6 +81,9 @@ still ambiguous, ask before acting.
 Use `review --run ID` for a `portable-` ID. Run it on its own and read
 the file checks before opening files. A `created` receipt needs inspection.
 An `absent` or `missing` receipt doesn't prove a request failed.
+If an ID is unavailable, check the ID and project folder with the user.
+On a moved copy, offer the user `status --pick` in a terminal for offline
+review. Don't open unrelated saves or resume from a different folder.
 
 When asked to find a save by task, use `review --list` for portable goal
 previews in this project. Follow `nextOffset` with `review --list --offset N`.

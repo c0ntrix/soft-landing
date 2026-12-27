@@ -168,6 +168,25 @@ test('review never substitutes older notes when a checkpoint is damaged, oversiz
   assert.equal(JSON.parse(run(['review', '--run', older.id])).id, older.id);
 });
 
+test('a copied save points to offline notes without authorizing a handoff', t => {
+  const { cwd, run, save } = project(t);
+  const original = save('portable-original', 1);
+  const copy = join(cwd, 'copy');
+  mkdirSync(copy);
+  cpSync(join(cwd, '.soft-landing'), join(copy, '.soft-landing'), { recursive: true });
+  const folder = ['--cwd', copy];
+  const list = JSON.parse(run(['review', '--list', ...folder]));
+  assert.deepEqual(list.checkpoints, []);
+  assert.match(list.warning, /original folder.*status --pick/);
+  assert.match(run(['review', '--latest', ...folder], 1), /original folder.*status --pick/);
+  const failure = run(['review', '--run', original.id, ...folder], 1);
+  assert.match(failure, /original project folder.*status --pick/);
+  assert.doesNotMatch(failure, /review --run|Check the draft/);
+  const preview = run(['status', '--pick', ...folder], 0, '1\n');
+  assert.match(preview, /Offline review only.*original project folder[\s\S]*Check the draft/);
+  assert.equal(JSON.parse(run(['review', '--run', original.id])).id, original.id);
+});
+
 test('a damaged save is flagged before picking an older entry on the first page', t => {
   const { launch, save } = project(t);
   for (let i = 1; i <= 8; i++) save('portable-' + i, i);

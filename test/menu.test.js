@@ -355,7 +355,7 @@ test('status --pick refuses to read a replacement folder after a selection', asy
   const entry = join(menu, '..', 'cli.js');
   const args = ['status', '--pick', '--cwd', cwd];
   const empty = await offlineMenu(root, root, [], { entry, args });
-  assert.match(empty.stdout, /No tasks in this project/);
+  assert.match(empty.stdout, /No tasks in this project[\s\S]*folder where you saved.*--cwd DIRECTORY/);
   assert.deepEqual(readdirSync(cwd), []);
   new RunStore(cwd, 'draft').save({ cwd, status: 'paused', goal: 'Draft.', checkpoint: { nextStep: 'Private original.' } });
   const result = await offlineMenu(root, root, [['Task number (0 = exit): ', '1', () => {

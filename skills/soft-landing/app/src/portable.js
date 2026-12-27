@@ -227,7 +227,7 @@ export function checkpointTools(folder, sharedRef) {
       const runs = saved.filter(Boolean);
       const warnings = [];
       if (runs.length < saved.length) {
-        warnings.push('Some checkpoints are damaged or belong to another project path. Inspect them offline in menu 4.');
+        warnings.push('Some portable saves are damaged or belong to another project path. Open the original folder or use status --pick in a terminal to look for readable notes.');
       }
       if (sharedId) {
         const shared = currentShare();
