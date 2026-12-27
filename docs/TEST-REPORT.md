@@ -461,6 +461,26 @@ compatibility. The scripted clients did not choose when to save.
 
 ## Packages and upgrades
 
+### 0.4.0-beta.9
+
+The [tagged build](https://github.com/c0ntrix/soft-landing/actions/runs/52061820386)
+passed on Apple silicon, Intel Mac and Windows x64. Local runs on
+Apple silicon and Debian ARM64 each passed 684 tests and skipped four
+Windows checks. We verified all five [ZIPs](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.9)
+against their checksums and GitHub attestations for this tag, commit
+and workflow. An offline build from the published source with cached
+runtimes reproduced all ten files byte for byte.
+
+- On Apple silicon we upgraded the desktop tools from beta 5 and
+  beta 8. The original notes and IDs survived, as did edits to the
+  draft. A simulated task resumed with one receipt.
+- In disposable profiles we saved in beta 8, then updated the Codex
+  and Claude Code plugins twice. Both kept the settings and notes.
+  The original ID still opened the edited draft and new receipt.
+- Gemini CLI and OpenCode used the published skill ZIP with real local
+  tools and scripted model replies. They saved and checked files on
+  request. These clients have no automatic quota checks.
+
 ### 0.4.0-beta.8
 
 The [tagged build](https://github.com/c0ntrix/soft-landing/actions/runs/52058805123)
