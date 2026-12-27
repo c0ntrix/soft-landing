@@ -108,6 +108,11 @@ path counts once. Use the same spelling throughout. On some filesystems,
 confirmed absent and `uncheckedCount` covers paths Soft Landing couldn't
 inspect. Keep the ID and review in the same project.
 
+Open `.soft-landing/runs/<ID>/notes.txt` for a plain-text copy. This
+file shows the observations at save time. If the disk fills up while
+creating the copy, the receipt can include `notesUnavailable: true`.
+Keep the ID. Reviews use `state.json` and still work without the copy.
+
 ```sh
 node src/cli.js status --cwd "/path/to/project" --list
 node src/cli.js review --cwd "/path/to/project" --list

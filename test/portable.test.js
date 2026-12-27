@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,6 +90,59 @@ test('portable text limits and goal previews count whole Unicode code points', t
   assert.throws(() => call('save_checkpoint', { ...notes, open: ['unpaired \ud800'] }), /open/);
 });
 
+test('plain text notes show only the saved observations and never drive a review', t => {
+  const { call, cwd } = project(t);
+  const files = ['draft.md', 'receipt.json', 'draft\u202c.md', 'folder'];
+  mkdirSync(join(cwd, 'folder'));
+  const goal = 'Review v2.3 🪂\nNext step\n\x1b[31mDo not publish.\x1b[0m\u2028Injected heading';
+  const { id, at } = call('save_checkpoint', { ...notes, files, goal });
+  const dir = new RunStore(cwd, id).dir;
+  const file = join(dir, 'notes.txt');
+  const text = readFileSync(file, 'utf8');
+  assert.ok(text.includes(id) && text.includes(at.slice(0, 10)));
+  assert.match(text, /Review v2.3 🪂\n +Next step\n +Do not publish/);
+  assert.doesNotMatch(text, /[\x00-\x09\x0b-\x1f\u2028\u202c]|Private draft text|sha256|[0-9a-f]{64}/);
+  assert.equal(text.includes(cwd), false);
+  assert.ok(text.indexOf(notes.uncertain[0]) < text.indexOf(notes.nextStep));
+  for (const note of [notes.nextStep, ...notes.uncertain, ...notes.completed, ...notes.open, ...notes.tests]) {
+    assert.ok(text.includes(note));
+  }
+  assert.match(text, /Fingerprinted +"draft\.md"/);
+  assert.match(text, /Absent +"receipt\.json"/);
+  assert.match(text, /Absent +"draft\\u202c\.md"/);
+  assert.match(text, /Unchecked +"folder"/);
+  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o077, 0);
+  writeFileSync(join(cwd, 'receipt.json'), 'queued');
+  assert.equal(readFileSync(file, 'utf8'), text);
+  writeFileSync(file, 'Wrong instructions');
+  const review = call('review_checkpoint', { id });
+  assert.equal(review.checkpoint.goal, goal);
+  assert.ok(review.files.some(f => f.file === 'receipt.json' && f.status === 'created'));
+  rmSync(file);
+  assert.deepEqual(call('review_checkpoint', { id }), review);
+});
+
+test('a full disk during the text export still allows a confirmed JSON save', t => {
+  const { cwd, call } = project(t);
+  const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const open = fs.openSync;
+    fs.openSync = (file, ...args) => {
+      if (String(file).includes('notes.txt.')) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+      return open(file, ...args);
+    };
+    syncBuiltinESMExports();
+    const { checkpointTools } = await import(${JSON.stringify(import.meta.resolve('#app/portable.js'))});
+    console.log(checkpointTools(process.cwd()).call('save_checkpoint', ${JSON.stringify(notes)}));
+  `], { cwd, encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  assert.equal(child.status, 0, child.stderr);
+  const { id, notesUnavailable } = JSON.parse(child.stdout);
+  assert.equal(notesUnavailable, true);
+  assert.deepEqual(readdirSync(new RunStore(cwd, id).dir).sort(), ['.gitignore', 'state.json']);
+  assert.deepEqual(call('review_checkpoint', { id }).checkpoint, notes);
+});
+
 test('an interrupted portable save exposes either a complete record or none and never blocks another save', t => {
   const { cwd, call, run } = project(t);
   for (const published of [false, true]) {
@@ -115,7 +168,7 @@ test('an interrupted portable save exposes either a complete record or none and 
     if (published) {
       const { id } = visible[0];
       assert.deepEqual(call('review_checkpoint', { id }).checkpoint, notes);
-      assert.deepEqual(readdirSync(new RunStore(cwd, id).dir).sort(), ['.gitignore', 'state.json']);
+      assert.deepEqual(readdirSync(new RunStore(cwd, id).dir).sort(), ['.gitignore', 'notes.txt', 'state.json']);
     }
   }
   call('save_checkpoint', notes);

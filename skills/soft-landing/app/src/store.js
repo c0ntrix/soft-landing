@@ -7,6 +7,7 @@ import { isUtf8 } from 'node:buffer';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { readLegacyState } from './recovery.js';
+import { formatSavedNotes } from './text.js';
 import { bindProject, parseStoredJson } from './inputs.js';
 
 export const portablePrefix = 'portable-';
@@ -294,6 +295,19 @@ export function snapshot(cwd, files = [], { includeGit = true } = {}) {
   return result;
 }
 
+function portableReceipt({ id, checkpoint }) {
+  // Classify the saved observation. A receipt can appear before we reply.
+  const absent = [], unchecked = [];
+  let fingerprintedCount = 0;
+  for (const file of checkpoint.files) {
+    const saved = checkpoint.actualState.files[file];
+    if (saved === verifiedAbsence) absent.push(file);
+    else if (saved?.sha256) fingerprintedCount++;
+    else unchecked.push(file);
+  }
+  return { id, at: checkpoint.at, fingerprintedCount, absent, unchecked };
+}
+
 // A portable save owns a new directory and never updates a managed run.
 // Keep it out of the run list until one rename publishes the complete record.
 // A terminated MCP process therefore cannot strand a controller lock.
@@ -309,6 +323,8 @@ export function savePortable(cwd, notes) {
     ...notes, source: 'portable', at: new Date().toISOString(), actualState: snapshot(cwd, notes.files, { includeGit: false }),
   };
   const state = { id, cwd, kind: 'portable', status: 'saved', goal: notes.goal, checkpoint };
+  const receipt = portableReceipt(state);
+  const text = formatSavedNotes(checkpoint, receipt);
   mkdirSync(runsRoot(cwd), { recursive: true, mode: 0o700 });
   const pending = join(checkIdle(), '.' + id + '.tmp');
   mkdirSync(pending, { mode: 0o700 });
@@ -316,13 +332,19 @@ export function savePortable(cwd, notes) {
     // Custom parent rules may allow JSON files. Protect even an interrupted save.
     atomicWrite(join(pending, '.gitignore'), '*\n');
     atomicJson(join(pending, 'state.json'), state);
+    try { atomicWrite(join(pending, 'notes.txt'), text); }
+    catch (error) {
+      // Preserve the original save if the optional copy runs out of space.
+      if (error.code !== 'ENOSPC' && error.code !== 'EDQUOT') throw error;
+      receipt.notesUnavailable = true;
+    }
     checkIdle();
     replaceFile(pending, join(runsRoot(cwd), id));
   } catch (error) {
     rmSync(pending, { recursive: true, force: true });
     throw error;
   }
-  return state;
+  return { ...state, receipt };
 }
 
 function checkJournal(info) {

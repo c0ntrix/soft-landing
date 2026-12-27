@@ -1,5 +1,5 @@
 import { hash } from 'node:crypto';
-import { inspectCheckpointFiles, portablePrefix, RunStore, savePortable, verifiedAbsence } from './store.js';
+import { inspectCheckpointFiles, portablePrefix, RunStore, savePortable } from './store.js';
 import { checkpointWarning, listRuns, mayBeActive, portableTime } from './runs.js';
 import { sameWorkspace } from './profile.js';
 import { needsVerification } from './recovery.js';
@@ -80,17 +80,7 @@ function save(cwd, input) {
     seen.add(key);
     return true;
   });
-  const { id, checkpoint } = savePortable(cwd, notes);
-  // Classify the saved observation. A receipt can appear before we reply.
-  const absent = [], unchecked = [];
-  let fingerprintedCount = 0;
-  for (const file of checkpoint.files) {
-    const saved = checkpoint.actualState.files[file];
-    if (saved === verifiedAbsence) absent.push(file);
-    else if (saved?.sha256) fingerprintedCount++;
-    else unchecked.push(file);
-  }
-  return { id, at: checkpoint.at, fingerprintedCount, absent, unchecked };
+  return savePortable(cwd, notes).receipt;
 }
 
 function available(cwd, state) {

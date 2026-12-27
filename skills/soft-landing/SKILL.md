@@ -59,8 +59,12 @@ or commit the records. Respect read-only requests.
 
 When saving before a command with a known local output, include that
 path even if it doesn't exist yet. Record how to verify the result.
-Report the ID, `fingerprintedCount` and the count of paths confirmed absent
-(`absentCount`). Say "notes only" if no files were listed. For a nonzero
+After a successful save, make the returned `portable-` ID a local link to
+`.soft-landing/runs/<ID>/notes.txt` in the project. If the chat cannot
+open local links, give the path. If `notesUnavailable` is true, give the
+ID alone and explain the text copy could not be saved. Report the counts
+`fingerprintedCount` and `absentCount` in plain language. Say "notes only"
+if no files were listed. For a nonzero
 `uncheckedCount`, use `status --run ID --files` to identify unchecked paths.
 Saves in `.soft-landing/` can't restore working files. Stop after a requested
 pause. If the result is unclear, check for the record before retrying.
@@ -81,7 +85,8 @@ an interrupted action before retrying it. Explain what you verified and
 what remains uncertain. If the task or a consequential side effect is
 still ambiguous, ask before acting.
 
-Use `review --run ID` for a `portable-` ID. Run it on its own and read
+Use `review --run ID` for a `portable-` ID. Ignore `notes.txt` during
+recovery. It's a static copy for the user. Run the review on its own and read
 the file checks before opening files. A `created` receipt needs inspection.
 An `absent` or `missing` receipt doesn't prove a request failed.
 If an ID is unavailable, check the ID and project folder with the user.

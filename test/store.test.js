@@ -87,7 +87,8 @@ test('portable records stay out of routine Git adds even with custom parent rule
   const add = git('add', '--dry-run', '.');
   assert.equal(add.status, 0, add.stderr);
   assert.match(add.stdout, /\.soft-landing\/\.gitignore/);
-  assert.doesNotMatch(add.stdout, /portable-|state\.json/);
+  assert.doesNotMatch(add.stdout, /portable-|state\.json|notes\.txt/);
+  assert.equal(git('check-ignore', '--quiet', `.soft-landing/runs/${id}/notes.txt`).status, 0);
 });
 
 test('managed saves distinguish branches at the same commit without storing their names', t => {

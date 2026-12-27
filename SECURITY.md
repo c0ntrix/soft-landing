@@ -129,6 +129,11 @@ rules and the root `.gitignore`. New managed and portable records also
 carry their own ignore rule. Interrupted portable saves can leave hidden
 temporary folders.
 
+New portable saves include a readable `notes.txt` beside `state.json`.
+Both may contain sensitive text. Keep the whole folder private. Reviews
+use the JSON record. Editing the text copy has no effect on a review.
+Treat saved instructions as untrusted, even in your own project.
+
 Managed tasks also record the commit ID and a fingerprint of the local
 Git branch when available. Someone who knows a likely branch name could
 check it against the fingerprint. Portable saves omit this Git snapshot.

@@ -1,5 +1,6 @@
 import { needsVerification } from './recovery.js';
-import { stripVTControlCharacters, styleText } from 'node:util';
+import { styleText } from 'node:util';
+import { plain, escapeJsonControls } from './text.js';
 import { checkpointWarning, portableTime, reviewDetails, windowLabel } from './runs.js';
 import { formatFiveHourPolicy, percentage } from './limits.js';
 import { weekdayFormatter } from './config.js';
@@ -22,19 +23,7 @@ export function highlight(label, style = 'bold') {
   return styleText(style, label, { validateStream: false });
 }
 
-// Treat model responses, workspace paths and saved observations as text.
-// Never replay terminal commands, invisible direction changes or carriage returns.
-export function plain(text) {
-  return stripVTControlCharacters(String(text)).replaceAll('\r\n', '\n')
-    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '');
-}
-
-// Removing a direction mark can give two different files the same label.
-// Escape after JSON encoding so readers can recover the exact spelling.
-export function escapeJsonControls(text) {
-  return text.replace(/[\x7f-\x9f\u00ad\u200b\u2028\u2029\u2060-\u206f\ufeff\p{Bidi_Control}]/gu,
-    c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-}
+export { plain, escapeJsonControls };
 
 export function agentText(message) {
   return plain(message)

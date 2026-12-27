@@ -83,8 +83,13 @@ def verify_source_rebuild(base, node, env):
     notes = {'goal': 'Draft a note', 'files': [draft.name, receipt.name], 'nextStep': 'Review it'}
     saved = json.loads(offline([*cli, 'save', '--json'], cwd=project, input=json.dumps(notes)))
     assert (saved['fingerprintedCount'], saved['absentCount'], saved['uncheckedCount']) == (1, 1, 0)
+    text_file = project / '.soft-landing' / 'runs' / saved['id'] / 'notes.txt'
+    text = text_file.read_text(encoding='utf-8')
+    assert all(s in text for s in (saved['id'], notes['goal'], notes['nextStep'], 'Absent', receipt.name))
+    assert 'First' not in text and 'sha256' not in text
     draft.write_text('Revised')
     receipt.write_text('{"status":"queued"}')
+    assert text_file.read_text(encoding='utf-8') == text
     listing = json.loads(offline([*cli, 'review', '--list'], cwd=project))
     [preview] = listing['checkpoints']
     assert preview == dict(id=saved['id'], at=saved['at'], goal=notes['goal'], kind='portable')

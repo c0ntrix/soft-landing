@@ -196,11 +196,12 @@ async function readNotes() {
 async function saveCheckpoint(values) {
   // Bind the selected project before waiting for input, just as a connected client would.
   const { call } = checkpointTools(values.cwd || process.cwd());
-  const { id, at, fingerprintedCount, absent, unchecked } = JSON.parse(call('save_checkpoint', await readNotes()));
+  const { id, at, fingerprintedCount, absent, unchecked, notesUnavailable } = JSON.parse(call('save_checkpoint', await readNotes()));
   if (values.json) {
-    return console.log(JSON.stringify({ id, at, fingerprintedCount, absentCount: absent.length, uncheckedCount: unchecked.length }));
+    return console.log(JSON.stringify({ id, at, fingerprintedCount, absentCount: absent.length, uncheckedCount: unchecked.length, notesUnavailable }));
   }
   console.log(`Saved progress · ${id}`);
+  if (notesUnavailable) console.log('The text copy could not be saved. Check free disk space.');
   if (fingerprintedCount) console.log(`File fingerprints saved · ${fingerprintedCount}`);
   if (absent.length) console.log(`Confirmed absent · ${absent.length}`);
   if (!fingerprintedCount && !absent.length && !unchecked.length) console.log('Notes only. No files listed.');

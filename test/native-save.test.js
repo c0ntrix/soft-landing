@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,6 +43,9 @@ test('save creates a new offline checkpoint and prints only a receipt', t => {
   const [{ id }] = JSON.parse(call('list_checkpoints', {})).checkpoints;
   assert.match(id, /^portable-/);
   assert.match(receipt, /Notes only\. No files listed/);
+  const text = readFileSync(join(cwd, '.soft-landing', 'runs', id, 'notes.txt'), 'utf8');
+  assert.ok(text.includes(notes.goal) && text.includes(notes.nextStep));
+  assert.doesNotMatch(text, /Files at save time|undefined/);
   assert.ok(receipt.includes(`status --run ${id} --summary`));
   assert.doesNotMatch(receipt + run(['status', '--list']), /private|unchecked|sha256|\.soft-landing/i);
   assert.deepEqual(JSON.parse(call('review_checkpoint', { id })).checkpoint, {
