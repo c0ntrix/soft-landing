@@ -24,11 +24,12 @@ function notice(event, level, window) {
   const summary = 'Soft Landing · Default Codex profile · ' + describe(window);
   if (critical && event === 'UserPromptSubmit') {
     return {
-      systemMessage: summary,
+      // The terminal displays both fields on a block. Keep the reading and
+      // the recovery instructions together in the reason, exactly once.
       decision: 'block',
-      reason: 'Soft Landing held this prompt before it ran. ' + describe(window) +
-        ' This prompt saved nothing. Submit it again in this chat when quota recovers.' +
-        '\nSaved earlier? In the same project folder, run the full command from setup ending in status --pick for offline review.',
+      reason: summary +
+        '\nThis prompt didn’t run or save progress. Send it again in this chat when quota recovers.' +
+        '\nSaved earlier? In the same project folder, use the offline command from setup. It ends in status --pick.',
     };
   }
   const action = critical ? 'Save now and end this turn.' : 'Save at the next safe point.';

@@ -47,8 +47,8 @@ test('the plugin checks each prompt, blocks before dispatch and reopens after a 
   assert.equal(warning.decision, undefined);
   const held = await run(prompt, 10);
   assert.equal(held.decision, 'block');
-  assert.match(held.reason, /saved nothing.*again in this chat/);
-  assert.match(held.reason, /Saved earlier\?.*same project folder.*full command from setup.*status --pick.*offline/);
+  assert.match(held.reason, /didn’t run or save progress.*again in this chat/);
+  assert.match(held.reason, /Saved earlier\?.*same project folder.*offline command from setup.*ends in status --pick/);
   assert.equal(held.hookSpecificOutput, undefined);
   assert.deepEqual(await run(prompt, 90), {});
   assert.equal(reads(), 3);
@@ -423,8 +423,10 @@ test('the most depleted critical window wins even when other data is missing', a
   } } });
   const result = await run(prompt, windows(90, 99));
   assert.equal(result.decision, 'block');
-  assert.match(result.systemMessage, /7d · 1% remaining.*2100-01-01 00:00 UTC/);
-  assert.doesNotMatch(result.systemMessage, /sensitive/);
+  assert.match(result.reason, /7d · 1% remaining.*2100-01-01 00:00 UTC/);
+  assert.doesNotMatch(result.reason, /sensitive/);
+  assert.equal(result.systemMessage, undefined);
+  assert.equal(JSON.stringify(result).match(/1% remaining/g).length, 1);
   assert.match((await run(prompt, windows(80, 89))).systemMessage, /7d · 11%/);
   assert.match((await run(prompt, windows(85, 82))).systemMessage, /5h · 15%/);
   assert.equal((await run(prompt, { rateLimits: { spendControlReached: true } })).decision, 'block');

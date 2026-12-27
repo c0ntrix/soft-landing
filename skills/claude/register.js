@@ -53,7 +53,7 @@ function notify($, text) {
   try { $.ui.toast(text); } catch { /* Optional on headless clients. */ }
 }
 
-const offline = '\nSaved earlier? In the same project folder, run the full command from setup ending in status --pick for offline review.';
+const offline = '\nSaved earlier? In the same project folder, use the offline command from setup. It ends in status --pick.';
 
 async function check($, event, next, stateFor) {
   let result = await next(event);

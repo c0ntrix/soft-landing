@@ -89,7 +89,7 @@ test('Claude warns once per turn across changing limits and still checks for a p
   const hold = await f.event(prompt);
   assert.match(hold.block, /7d · 1% remaining.*saved nothing.*\/usage.*submit.*again.*this chat/);
   for (const text of [stop.stopReason, hold.block]) {
-    assert.match(text, /Saved earlier\?.*same project folder.*full command from setup.*status --pick.*offline/);
+    assert.match(text, /Saved earlier\?.*same project folder.*offline command from setup.*ends in status --pick/);
   }
   assert.equal(hold.suppressOriginalPrompt, true);
   assert.equal(hold.additionalContext, undefined);
