@@ -265,6 +265,109 @@ test('an invalid overlap cannot switch a sparse five-hour reading to the default
   }
 });
 
+test('a late duration classifies the measured peak even after a broken update', async () => {
+  const hour = { rateLimits: { primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: reset } } };
+  const broken = usage(null);
+  for (const [settings, peak, pause] of [[policy(35, 25), usage(77), true], [policy(10, 5), usage(92), false]]) {
+    for (const scenario of [
+      { before: [hour, broken], during: [peak], reply: healthy },
+      { during: [peak, broken], reply: hour },
+      { during: [peak, hour, broken], reply: healthy },
+      { during: [peak, hour], reply: broken },
+      { during: [peak, hour, broken], reply: new Error('private failure') },
+    ]) {
+      const result = await run({ settings, ...scenario });
+      if (pause) assert.match(result.reason, /5h · 23% remaining/);
+      else assert.equal(result.decision, undefined);
+    }
+  }
+});
+
+test('malformed overlap cannot revive an older period or drop usage after expiry', async t => {
+  const broken = usage(null);
+  const old = await run({ during: [usage(12, reset + 60), broken], reply: critical });
+  assert.equal(old.decision, undefined);
+  const now = Math.floor(Date.now() / 1000);
+  t.mock.timers.enable({ apis: ['Date'], now: now * 1000 });
+  const rpc = fakeServer({});
+  rpc.request = async () => {
+    const notify = params => rpc.emit('notification', { method: 'account/rateLimits/updated', params });
+    notify(usage(99, now + 1));
+    t.mock.timers.tick(1500);
+    notify(usage(96, null));
+    notify(broken);
+    return healthy;
+  };
+  const status = await checkProfile(defaults, rpc);
+  assert.equal(status.health, 'unknown');
+  assert.equal(status.canStart, false);
+  assert.ok(status.windows.some(w => w.severity === 'handoff' && w.remaining === 4));
+});
+
+test('an undated peak cannot carry a weekday policy into a different period', async () => {
+  const hour = { rateLimits: { primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: reset } } };
+  const next = usage(10, reset + 60);
+  for (const [settings, peak, pause] of [[policy(10, 5), usage(92, null), true], [policy(35, 25), usage(77, null), false]]) {
+    for (const during of [[peak], [next, peak], [peak, next]]) {
+      const result = await run({ settings, before: [hour], during, reply: next });
+      if (pause) assert.match(result.reason, /8% remaining/);
+      else assert.deepEqual(result, {});
+    }
+  }
+});
+
+test('fresh undated usage survives a late expired period in either order', async () => {
+  const expired = usage(98, 1);
+  const recent = usage(93, null);
+  for (const [during, reply] of [
+    [[expired], recent], [[recent], expired], [[expired, recent], {}], [[recent, expired], new Error('private failure')],
+  ]) {
+    assert.match((await run({ during, reply })).reason, /7% remaining/);
+  }
+  assert.match((await run({ during: [expired], reply: usage(5, null) })).systemMessage, /could not check/);
+});
+
+test('a late reset cannot erase the duration of a more recent undated observation', async () => {
+  const hour = { rateLimits: { primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: null } } };
+  const old = usage(10, 1);
+  for (const [settings, peak, pause] of [[policy(35, 25), 77, true], [policy(10, 5), 92, false]]) {
+    for (const scenario of [
+      { before: [old, hour], reply: usage(peak) },
+      { before: [hour, old], reply: usage(peak) },
+      { before: [hour], during: [usage(peak, null), old] },
+      { before: [hour], during: [old, usage(peak, null)] },
+    ]) {
+      const result = await run({ settings, ...scenario });
+      if (pause) assert.match(result.reason, /5h · 23% remaining/);
+      else assert.equal(result.decision, undefined);
+    }
+  }
+});
+
+test('an interrupted profile check uses the weekday at completion', async t => {
+  const start = Date.parse('2026-12-28T23:59:59Z');
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  const strict = { warningRemaining: 35, handoffRemaining: 25 };
+  const relaxed = { warningRemaining: 10, handoffRemaining: 5 };
+  for (const [mon, tue] of [[strict, relaxed], [relaxed, strict]]) {
+    for (const damaged of [true, false]) {
+      t.mock.timers.setTime(start);
+      const rpc = fakeServer({});
+      rpc.request = async () => {
+        const primary = { usedPercent: 77, windowDurationMins: 300, resetsAt: reset };
+        const notify = params => rpc.emit('notification', { method: 'account/rateLimits/updated', params });
+        notify({ rateLimits: { primary } });
+        if (damaged) notify(usage(null));
+        t.mock.timers.tick(2000);
+        throw new Error('private failure');
+      };
+      const check = checkProfile({ ...defaults, weekdayThresholds: { timeZone: 'UTC', days: { mon, tue } } }, rpc);
+      if (tue === relaxed) await assert.rejects(check, /private failure/);
+      else assert.ok((await check).windows.some(w => w.severity === 'handoff'));
+    }
+  }
+});
+
 test('unlimited individual credit retires an initial pause only after a full read', async () => {
   const cap = { rateLimits: { individualLimit: { remainingPercent: 4, resetsAt: reset } } };
   const unlimited = { rateLimits: { ...healthy.rateLimits, individualLimit: { limit: 'unlimited' } } };

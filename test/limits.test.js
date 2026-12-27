@@ -463,6 +463,20 @@ test('a dated update and a following reply retain undated usage received after e
   }
 });
 
+test('an undated reply after expiry waits for a new period without losing usage', () => {
+  const reading = (usedPercent, resetsAt) => ({ rateLimits: { primary: { usedPercent, resetsAt } } });
+  for (const [old, recent] of [[5, 95], [95, 5]]) {
+    const monitor = make(), updates = new Map();
+    monitor.ingest(reading(old, now / 1000 + 1), now, false, updates);
+    const waiting = monitor.ingest(reading(recent), now + 1001, true, updates);
+    assert.equal(waiting.health, 'unknown');
+    assert.equal(waiting.canStart, false);
+    const current = monitor.ingest(reading(2, reset), now + 1002);
+    assert.equal(current.windows[0].usedPercent, recent);
+    assert.equal(current.canStart, recent < 90);
+  }
+});
+
 test('a delayed reset cannot consume undated usage observed at or after its expiry', () => {
   const at = Date.parse('2026-12-28T10:00:00Z'), end = at / 1000;
   const data = (usedPercent, resetsAt) => ({ rateLimits: { primary: { usedPercent, resetsAt } } });

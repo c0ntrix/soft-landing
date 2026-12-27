@@ -5,6 +5,10 @@ const afterExpiry = Symbol('undated usage after expiry');
 const invalidPool = Symbol('unidentified quota pool');
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
 
+// A delayed reset can refer to an older period. Use the undated usage
+// observed after that reset while waiting to learn the new period.
+export const latestReading = window => window?.[afterExpiry] ?? window;
+
 export function validateSavedMonitor(saved = {}) {
   const dictionary = (value, valid) => value === undefined || (record(value) &&
     Object.entries(value).every(([key, entry]) => /^.+\/(primary|secondary|individual)$/.test(key) && valid(entry)));
@@ -69,8 +73,8 @@ function mergeWindow(previous, incoming, now, full, explicitFields) {
   // Keep that event separate from usage explicitly dated to the old period.
   if (previous.resetsAt == null && reset != null && reset * 1000 <= previous.at) {
     reading[afterExpiry] = previous;
-  } else if (!full && Number.isFinite(previous.resetsAt) && previous.resetsAt * 1000 <= now) {
-    if (reset == null) reading[afterExpiry] = mergeWindow(previous[afterExpiry], incoming, now, false, explicitFields);
+  } else if (Number.isFinite(previous.resetsAt) && previous.resetsAt * 1000 <= now) {
+    if (reset == null) reading[afterExpiry] = mergeWindow(previous[afterExpiry], incoming, now, full, explicitFields);
     else if (previous[afterExpiry]) reading[afterExpiry] = previous[afterExpiry];
   }
   return recordFields(reading);
@@ -274,6 +278,7 @@ export class LimitMonitor {
     }
     return result;
   }
+
   discardQueuedWarning({ key }) {
     // The controller already excluded keys with a replacement action.
     // The withdrawn notice can have gained or lost a reset while queued.

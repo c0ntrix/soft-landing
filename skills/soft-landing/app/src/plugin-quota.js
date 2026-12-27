@@ -1,5 +1,5 @@
 import { readQuotaOnce } from './doctor.js';
-import { LimitMonitor } from './limits.js';
+import { latestReading, LimitMonitor } from './limits.js';
 import { ProfileMismatch } from './profile.js';
 import { AppServer } from './rpc.js';
 
@@ -19,7 +19,6 @@ const compatible = (a, b) => a.resetsAt == null || b.resetsAt == null || a.reset
 // Keep independent pause evidence for this check only. The merged monitor
 // still decides which periods overlap and when a full read confirms recovery.
 class ProfileMonitor extends LimitMonitor {
-  critical = new Map();
   denied = new Map();
 
   ingest(data, now, full, updates) {
@@ -29,19 +28,12 @@ class ProfileMonitor extends LimitMonitor {
       this.initial = this.buckets;
       this.buckets = new Map();
     }
-    let result = super.ingest(data, now, full, updates);
-    if (updates && this.weekday && this.inheritDurations(this.buckets, now)) result = this.evaluate(now);
-    if (full && result.health !== 'unknown' && !this.denied.size && !this.critical.size) return result;
+    const result = super.ingest(data, now, full, updates);
+    if (full && result.health !== 'unknown' && !this.denied.size && !this.initial.size) return result;
 
-    // Validate each message on its own. An invalid overlap can hide a valid
-    // window in either direction, including one in the reply itself.
+    // Only the reply itself can confirm recovery from an earlier denial.
     const sample = new LimitMonitor(this.config);
-    let { windows } = sample.ingest(data, now, true);
-    // A malformed overlap can leave the merged window unusable. Its last
-    // valid duration still tells us which policy applies to this sample.
-    if (this.weekday && this.inheritDurations(sample.buckets, now, this.buckets)) {
-      windows = sample.evaluate(now).windows;
-    }
+    const { windows } = sample.ingest(data, now, true);
     const measured = new Set(windows.map(w => w.key));
     for (const [id, pool] of sample.buckets) {
       if (!this.config.limitIds.includes('*') && !this.config.limitIds.includes(id)) continue;
@@ -62,29 +54,19 @@ class ProfileMonitor extends LimitMonitor {
         if (clean || (prior === 'spend' && pool.spendControlReached === false)) this.denied.delete(id);
       }
     }
-    for (const w of [...windows, ...result.windows]) {
-      const prior = this.critical.get(w.key);
-      if (prior?.resetsAt != null && w.resetsAt != null && w.resetsAt !== prior.resetsAt) {
-        if (w.resetsAt < prior.resetsAt) continue;
-        this.critical.delete(w.key);
-      } else if (prior && w.remaining >= prior.remaining) continue;
-      if (w.severity === 'handoff') this.critical.set(w.key, w);
-    }
     return full ? this.withEvidence(result, now, measured) : result;
   }
 
   // A sparse event or reply can omit the duration that selects the weekday policy.
   // Fill that field only for a compatible period. An explicit reply wins.
-  inheritDurations(updates, now, merged) {
+  inheritDurations(updates, now) {
     let changed = false;
     for (const [id, pool] of updates) {
-      for (const [name, current] of Object.entries(pool.windows ?? {})) {
-        if (current.invalid || current.windowDurationMins != null) continue;
-        let old = merged?.get(id)?.windows?.[name];
-        if (old?.windowDurationMins == null) {
-          old = this.initial?.get(id)?.windows?.[name];
-          if (old?.windowDurationMins == null || old.invalid) continue;
-        }
+      for (const [name, window] of Object.entries(pool.windows ?? {})) {
+        const current = latestReading(window);
+        if (current.windowDurationMins != null) continue;
+        const old = latestReading(this.initial.get(id)?.windows?.[name]);
+        if (old?.windowDurationMins == null || !Number.isFinite(old.usedPercent)) continue;
         if (!compatible(old, current) || (old.resetsAt != null && old.resetsAt * 1000 <= now)) continue;
         current.windowDurationMins = old.windowDurationMins;
         changed = true;
@@ -93,37 +75,56 @@ class ProfileMonitor extends LimitMonitor {
     return changed;
   }
 
+  // A malformed update marks a window invalid but keeps any earlier valid
+  // measurement. Re-evaluate that peak with the final duration, reset and
+  // weekday. The original health and permission to start stay unchanged.
+  observations(buckets, now) {
+    const samples = new LimitMonitor(this.config);
+    for (const [id, pool] of buckets) {
+      const windows = {};
+      for (const [name, reading] of Object.entries(pool.windows ?? {})) {
+        const w = latestReading(reading);
+        if (Number.isFinite(w.usedPercent)) windows[name] = { ...w, invalid: false };
+      }
+      samples.buckets.set(id, { windows });
+    }
+    return samples.evaluate(now).windows;
+  }
+
   withEvidence(result, now, measured) {
+    // Resolve the period first. An undated notification may belong to a
+    // different window from the one reported during initialization.
+    if (this.initial?.size && this.weekday && this.inheritDurations(this.buckets, now)) result = this.evaluate(now);
     if (this.denied.size) {
       result.blocked = true;
       if (result.health === 'fresh') result.health = 'blocked';
       result.canStart = false;
     }
-    // A different pool or window may be all we get before a disconnect.
-    // Re-evaluate the earlier warnings at the current time. Even an invalid
-    // replacement takes precedence over an old warning for the same window.
-    if (this.initial?.size && result.health === 'unknown') {
-      const prior = new LimitMonitor(this.config);
-      prior.buckets = this.initial;
-      for (const w of prior.evaluate(now).windows) {
-        if (w.severity !== 'warning' || !this.expected[w.key]) continue;
+    const confirmed = new Set(result.windows.map(w => w.key));
+    const current = result.health === 'unknown' ? this.observations(this.buckets, now) : result.windows;
+    for (const w of current) {
+      if (confirmed.has(w.key)) continue;
+      if (w.severity === 'handoff' || (w.severity === 'warning' && measured?.has(w.key))) result.windows.push(w);
+    }
+    if (!this.initial?.size) return result;
+
+    // A reply can correct initialization. A partial read can leave an
+    // earlier pause unresolved or omit an independent warning entirely.
+    const byKey = new Map(current.map(w => [w.key, w]));
+    for (const w of this.observations(this.initial, now)) {
+      if (!w.severity || !this.expected[w.key] || (measured?.has(w.key) && confirmed.has(w.key))) continue;
+      const latest = byKey.get(w.key);
+      if (w.severity === 'warning') {
         const split = w.key.lastIndexOf('/');
         const pool = this.buckets.get(w.key.slice(0, split));
         if (!pool?.invalid && !pool?.windows[w.key.slice(split + 1)]) result.windows.push(w);
+        continue;
       }
-    }
-    // Only a completed read can resolve a conflicting initial observation.
-    for (const w of this.critical.values()) {
+      if (latest?.resetsAt != null && w.resetsAt != null && latest.resetsAt > w.resetsAt) continue;
+      if (latest?.profiled && w.windowDurationMins == null && latest.remaining <= w.remaining && compatible(latest, w)) continue;
       const index = result.windows.findIndex(current => current.key === w.key);
-      if ((measured?.has(w.key) && index >= 0) || !this.expected[w.key]) continue;
-      // A sparse sample alone could apply a stricter default threshold.
-      // Keep the resolved weekday policy when it covers at least that use.
-      const current = result.windows[index];
-      if (current?.profiled && w.windowDurationMins == null && current.remaining <= w.remaining && compatible(current, w)) continue;
-      if (w.resetsAt != null && w.resetsAt * 1000 <= now) continue;
-      if (now < w.at || now - w.at > this.config.staleSeconds * 1000) continue;
       if (index < 0) result.windows.push(w);
-      else if (current.severity !== 'handoff' || current.remaining > w.remaining) result.windows[index] = w;
+      else if (latest?.severity !== 'handoff' || latest.remaining > w.remaining) result.windows[index] = w;
       result.canStart = false;
     }
     return result;
