@@ -142,7 +142,7 @@ export function beginCheck(dir, key, tool, now) {
             return;
           }
           // An outage is not a recovery. Carry the last alert across it.
-          const alert = tool && level === 'unknown'
+          const alert = level === 'unknown' && (tool || !previous?.activationOnly)
             ? previous?.alert ?? (['warning', 'pause'].includes(previous?.level) ? previous.level : undefined)
             : undefined;
           atomicJson(file, [{ key, at, level, tool, alert, activationOnly }, ...rows.slice(0, 15)]);

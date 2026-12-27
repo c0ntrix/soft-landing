@@ -64,7 +64,7 @@ function report(status, { level, window }, policy) {
   return rows.join('\n');
 }
 
-function notice(event, status, result, { activationOnly, acknowledge, policy, interrupted }) {
+function notice(event, status, result, { statusOnly, acknowledge, policy, interrupted }) {
   const { level } = result;
   if (level === 'unknown') {
     return acknowledge ? { systemMessage: failure.systemMessage + '\nMode · ' + chatMode(policy) } : failure;
@@ -89,7 +89,7 @@ function notice(event, status, result, { activationOnly, acknowledge, policy, in
           : '\nOpen saved notes in this project\n.soft-landing/runs/<ID>/notes.txt\nCompare files with the status --pick command from setup.'),
     };
   }
-  if (activationOnly) {
+  if (statusOnly) {
     if (!critical) return { systemMessage: confirmed || summary };
     return {
       systemMessage: summary + ' Asking Codex to pause. If a task was in progress, check what ran before retrying.',
@@ -161,11 +161,14 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
     catch { /* Keep the live decision. */ }
     const activationOnly = tool ? cache.activationOnly : context.activationOnly;
     if (tool && cache.notified?.(result.level)) return {};
-    const acknowledge = context.activationOnly || (context.invite && policy.onMentionOnly);
+    // A steer can reuse the active turn. Always check admission, but
+    // avoid asking for another save at the same warning level.
+    const statusOnly = activationOnly ||
+      (result.level === 'warning' && cache.activationOnly === false && cache.notified('warning'));
     // A held steer can end a running turn without a final tool result.
     // A held first prompt has no work to recover.
     const interrupted = !tool && context.foreground && cache.activationOnly === false && result.level === 'pause';
-    const response = notice(event, status, result, { activationOnly, acknowledge, policy, interrupted });
+    const response = notice(event, status, result, { statusOnly, acknowledge: context.invite, policy, interrupted });
     if (interrupted) rememberPause(env.PLUGIN_DATA, context.session);
     if (tool && !activationOnly && result.level === 'pause' && context.foreground !== false) {
       const remembered = context.foreground && rememberPause(env.PLUGIN_DATA, context.session);

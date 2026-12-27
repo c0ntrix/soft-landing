@@ -121,6 +121,27 @@ test('an explicit check shows the measured window and its effective limits witho
   assert.equal(reads(), 5);
 });
 
+test('a prefixed task confirms the mode and thresholds in either mode in one check', async t => {
+  for (const [mode, selected] of [['Selected chats', true], ['All chats', false]]) {
+    const { ask, env, home, reads } = fixture(t);
+    writeFileSync(join(home, 'soft-landing.json'), JSON.stringify({ onMentionOnly: selected }));
+    env.SOFT_LANDING_THRESHOLDS = '30/15';
+    const task = 'Use Soft Landing. Fix the login timeout.';
+    for (const left of [78, 30, 15]) {
+      const reply = await ask(task, 'task-' + left, left);
+      const message = reply.reason ?? reply.systemMessage;
+      assert.ok(message?.includes(mode), `${mode} at ${left}%`);
+      assert.ok(message.includes(left + '% remaining.'));
+      assert.match(message, /Ask to save at 30% · Hold prompts at 15%/);
+      assert.equal(reply.decision, left === 15 ? 'block' : undefined);
+      if (left === 30) assert.match(reply.hookSpecificOutput.additionalContext, /Save at the next safe point/);
+      else assert.equal(reply.hookSpecificOutput, undefined);
+    }
+    assert.deepEqual(await ask('Run the tests.', 'ordinary', 78), {});
+    assert.equal(reads(), 4);
+  }
+});
+
 test('a setup check identifies the chat mode when a reading fails or holds the prompt', async t => {
   for (const [mode, selected] of [['Selected chats', true], ['All chats', false]]) {
     const { ask, env, home, reads } = fixture(t);
@@ -320,6 +341,27 @@ test('a healthy prefixed resume gets both the acknowledgement and the one-time r
   assert.match(next.systemMessage, /Selected chats[\s\S]*% remaining/);
   assert.match(next.hookSpecificOutput?.additionalContext ?? '', /verify the last action/);
   assert.deepEqual(await run(prompt, 85, 'unrelated'), {});
+});
+
+test('steering the same task checks quota again without asking for the same save twice', async t => {
+  const { ask, run, reads } = fixture(t);
+  const first = await ask('Review the draft.', 'one', 19);
+  assert.match(first.hookSpecificOutput.additionalContext, /Save at the next safe point/);
+  const steer = await ask('Include chapter two.', 'one', 18);
+  assert.match(steer.systemMessage, /18% remaining/);
+  assert.doesNotMatch(steer.systemMessage, /Asking Codex/);
+  assert.equal(steer.hookSpecificOutput, undefined);
+  assert.match((await ask('One more thing.', 'one', null)).systemMessage, /could not check/);
+  const check = await ask('Use Soft Landing. Include the notes.', 'one', 17);
+  assert.match(check.systemMessage, /All chats[\s\S]*17% remaining/);
+  assert.doesNotMatch(check.systemMessage, /Asking Codex/);
+  assert.equal(check.hookSpecificOutput, undefined);
+  assert.deepEqual(await run(tool, 16, 'one'), {});
+  assert.equal((await ask('And the appendix.', 'one', 9)).decision, 'block');
+  assert.match((await run(tool, 8, 'one')).hookSpecificOutput.additionalContext, /Save now and end this turn/);
+  assert.match((await ask('Continue.', 'fresh', 17)).hookSpecificOutput.additionalContext,
+    /verify the last action[\s\S]*Save at the next safe point/);
+  assert.equal(reads(), 8);
 });
 
 test('a held steer cannot silence the next tool or claim that a save was requested', async t => {
