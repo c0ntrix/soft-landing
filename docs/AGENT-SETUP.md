@@ -23,6 +23,11 @@ You can also send `Use Soft Landing` on its own. The plugin checks
 quota without requesting a save for that message. The pause threshold
 still applies.
 
+If Codex is already working and you want to enable checks mid-task,
+include the task. A bare invitation can look like a setup check.
+
+> Use Soft Landing. Continue the current task.
+
 Checks continue in that chat. A mention inside a sentence, a file or
 a tool result won't activate them. Other chats make no Soft Landing
 usage requests. Codex remembers your choice when
@@ -124,10 +129,19 @@ installation needed to resume the same chat to see both hooks.
   A held prompt can't save work. Submit it again in the
   same chat once quota has recovered.
 - **During a turn**, a successful tool call can trigger another check
-  after a minute. The first tool after a prompt warning can check sooner.
+  after a minute. The first tool after a warning or a held follow-up
+  can check sooner.
   At the warning threshold, Soft Landing asks Codex to save progress.
   At the pause threshold it asks Codex to save and end the turn.
   The running model can keep working. Parallel calls may already be in flight.
+
+**Steering while Codex works?** A held follow-up can end the turn.
+An earlier command may still have finished. If another message in the
+same batch went through, Codex can keep working. Soft Landing rechecks
+at the next tool result and remembers to ask for verification if it
+recognized the interrupted turn. That requires a matching entry in
+the local cache (up to 16 turns, six hours). If you're unsure, ask
+`Use Soft Landing. Check what already ran and continue.` after the reset.
 
 The Codex hook can skip long strings in tool results, such as an image,
 to fit the chat information into 4 MiB. If the remaining data or an
@@ -191,14 +205,17 @@ your status line in place. If the command is missing, try `/reload-plugins`.
 
 | In your Claude Code chat | Effect |
 | --- | --- |
-| `/soft-landing-quota` | Show the last reported reading and thresholds. |
+| `/soft-landing-quota` | Check the default mode, this chat's status, thresholds and last reported reading. |
 | `/soft-landing-quota 30/15` | Enable checks for this session, warn at 30% and pause at 15%. |
 | `/soft-landing-quota off` | Keep the skill and ignore invitations until you turn checks back on or start a new session. |
 | `/soft-landing-quota on` | Restore checks with this session’s thresholds. |
 
 For a lasting change, adjust the plugin’s two percentage settings in
 `/config`. A new conversation or `/clear` resets session overrides.
-Check `/soft-landing-quota` again after a reload or restart.
+After a reload or restart, check `/soft-landing-quota` in a new chat.
+**Selected chats by default** should wait for an invitation.
+**All chats by default** should check immediately. A session override
+can turn checks on or off without changing the displayed default.
 
 The plugin reads the [windows Claude Code reports](https://github.com/anthropics/claude-code/blob/main/mods/types/claude-code.d.ts)
 from the last response. There is no live account preflight. It uses

@@ -46,10 +46,10 @@ For selected chats, start your first prompt like this.
 
 > Use Soft Landing. Fix the login timeout and run the tests.
 
-**Check setup** by sending `Use Soft Landing` on its own. In Codex CLI,
-look for a **Hook** message with remaining quota and thresholds. In
-Claude Code, run `/soft-landing-quota` after the first reply.
-If no reading is available, [save manually](#pick-up-where-you-left-off).
+**Check setup** by sending `Use Soft Landing` on its own. Look for a
+**Hook** message in Codex CLI or run `/soft-landing-quota` after the
+first reply in Claude Code. Check that **Selected chats** or **All chats**
+matches your choice. If quota is unavailable, [save manually](#pick-up-where-you-left-off).
 
 [Read the instructions](INSTALL.md) · [Install manually](#manual-installation) · [OpenCode and Gemini CLI](#opencode-gemini-cli-and-manual-saves)
 

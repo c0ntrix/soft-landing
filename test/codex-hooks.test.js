@@ -48,12 +48,12 @@ test('the plugin checks each prompt, blocks before dispatch and reopens after a 
   assert.equal(warning.hookSpecificOutput.hookEventName, prompt);
   assert.match(warning.hookSpecificOutput.additionalContext, /this turn only/);
   assert.equal(warning.decision, undefined);
-  const held = await run(prompt, 10);
+  const held = await run(prompt, 10, 'next-turn');
   assert.equal(held.decision, 'block');
   assert.match(held.reason, /didn’t run or save\.\nResend here when quota recovers/);
   assert.match(held.reason, /Open saved notes in this project\n\.soft-landing\/runs\/<ID>\/notes\.txt\n.*status --pick.*setup/);
   assert.equal(held.hookSpecificOutput, undefined);
-  assert.deepEqual(await run(prompt, 90), {});
+  assert.deepEqual(await run(prompt, 90, 'after-reset'), {});
   assert.equal(reads(), 3);
 });
 
@@ -303,6 +303,52 @@ test('a healthy prefixed resume gets both the acknowledgement and the one-time r
   assert.deepEqual(await run(prompt, 85, 'unrelated'), {});
 });
 
+test('a held steer cannot silence the next tool or claim that a save was requested', async t => {
+  for (const admitted of [16, 25]) {
+    const { run, reads, advance } = fixture(t);
+    await run(prompt, 25);
+    await run(prompt, admitted);
+    const held = await run(prompt, 8);
+    assert.equal(held.decision, 'block');
+    assert.equal(held.hookSpecificOutput, undefined);
+    const pause = await run(tool, 7);
+    assert.match(pause.hookSpecificOutput.additionalContext, /Save now and end this turn/);
+    assert.equal(reads(), 4);
+    assert.deepEqual(await run(tool, 5), {});
+    advance(61000);
+    assert.deepEqual(await run(tool, 3), {});
+    assert.equal(reads(), 5);
+    assert.match((await run(prompt, 80, 'resume')).hookSpecificOutput.additionalContext, /verify the last action/);
+  }
+});
+
+test('a held steer can end active work without a subsequent tool or a save', async t => {
+  const { run, ask, advance } = fixture(t);
+  await run(prompt, 80);
+  const held = await run(prompt, 8);
+  assert.match(held.reason, /earlier work/i);
+  advance(7 * 86400000);
+  assert.deepEqual(await run(prompt, 80, 'resume', 'different'), {});
+  assert.equal((await ask('Use Soft Landing', 'check', 80)).hookSpecificOutput, undefined);
+  assert.match((await run(prompt, 80, 'resume')).hookSpecificOutput.additionalContext, /verify the last action/);
+  assert.deepEqual(await run(prompt, 80, 'resume-again'), {});
+});
+
+test('a standalone check while work is running cannot change the active task into a setup check', async t => {
+  for (const left of [14, 8]) {
+    const { run, ask, reads } = fixture(t);
+    await run(prompt, 25);
+    const setup = await ask('Use Soft Landing', 'one', left);
+    assert.equal(setup.hookSpecificOutput, undefined);
+    if (left === 8) assert.equal(setup.decision, 'block');
+    else assert.match(setup.systemMessage, /14% remaining/);
+    const pause = await run(tool, 7);
+    assert.match(pause.hookSpecificOutput.additionalContext, /Save now and end this turn/);
+    assert.equal(reads(), 3);
+    assert.match((await run(prompt, 80, 'resume')).hookSpecificOutput.additionalContext, /verify the last action/);
+  }
+});
+
 test('tool checks on a standalone invitation can warn and pause without asking for a save', async t => {
   const { run, ask, advance, home, env } = fixture(t);
   writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
@@ -513,6 +559,36 @@ test('only one of four concurrent tools asks to pause, without losing other chat
   for (const id of ['one', 'two', 'three']) assert.deepEqual(await run(tool, 50, id), {});
   assert.equal(reads(), 4);
   checkMarkers(env.PLUGIN_DATA, 1);
+});
+
+test('a slower tool cannot erase a held steer or turn admitted work back into a setup check', async t => {
+  for (const wasSetup of [false, true]) {
+    const { env, ask, run, reads } = fixture(t);
+    await ask(wasSetup ? 'Use Soft Landing' : 'Review the draft', 'one', 18);
+    const pending = Promise.withResolvers(), resume = Promise.withResolvers();
+    const slow = quotaHook(tool, {
+      env, input: Readable.from([Buffer.from(payload(tool))]),
+      check: async config => {
+        pending.resolve();
+        await resume.promise;
+        const primary = { usedPercent: wasSetup ? 92 : 77 };
+        return new LimitMonitor(config).ingest({ rateLimits: { primary } }, Date.now(), true);
+      },
+    });
+    await Promise.race([pending.promise, slow.then(() => assert.fail('Expected a live tool check'))]);
+    await run(prompt, wasSetup ? 17 : 8);
+    resume.resolve();
+    const delayed = await slow;
+    if (wasSetup) {
+      assert.match(delayed.hookSpecificOutput.additionalContext, /Save now and end this turn/);
+      assert.deepEqual(await run(tool, 7), {});
+    } else {
+      assert.deepEqual(delayed, {});
+      assert.match((await run(tool, 7)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
+    }
+    assert.equal(reads(), 3);
+    assert.match((await run(prompt, 80, 'resume')).hookSpecificOutput.additionalContext, /verify the last action/);
+  }
 });
 
 test('a stalled tool cannot block prompt reads or silence checks indefinitely', async t => {

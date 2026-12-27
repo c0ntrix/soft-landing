@@ -64,8 +64,10 @@ the plugin’s **Only when I ask** setting in `/config` and start a prompt
 with `Use Soft Landing.` For all chats, keep the setting off.
 
 Verify the enabled entry and its `installPath` with
-`claude plugin list --json`. Ask the user to confirm the mode with `/soft-landing-quota`. In a new
-chat, selective mode should ask for `Use Soft Landing.` If the client
+`claude plugin list --json`. Ask the user to run `/soft-landing-quota`.
+Look for **Selected chats by default** or **All chats by default**.
+The session can be on in either mode. In a fresh chat, selective mode
+should ask for `Use Soft Landing.` If the client
 warns that a setting was not applied, report setup as incomplete even
 if installation succeeded. A new chat may need a response before Claude
 Code reports limits.

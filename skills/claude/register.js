@@ -67,7 +67,7 @@ function notify($, text) {
 const offline = '\nOpen saved notes in this project\n.soft-landing/runs/<ID>/notes.txt\nCompare files with the status --pick command from setup.';
 
 function thresholds(state) {
-  return 'Warn at ' + state.warning + '% · Pause at ' + state.pause + '%.';
+  return state.scope + 'Checks on for this chat. Warn at ' + state.warning + '% · Pause at ' + state.pause + '%.';
 }
 
 async function check($, event, next, stateFor, injected) {
@@ -87,7 +87,7 @@ async function check($, event, next, stateFor, injected) {
   if (!valid(state.warning, state.pause)) {
     if (direct && !state.invalidShown) {
       state.invalidShown = true;
-      notify($, 'Invalid thresholds. No automatic pause. ' + help);
+      notify($, state.scope + 'Invalid thresholds. No automatic pause. ' + help);
     }
     return result;
   }
@@ -123,7 +123,7 @@ async function check($, event, next, stateFor, injected) {
   }
   if (invited || activationOnly) {
     const reading = usage ? describe(usage) : 'Waiting for Claude Code to report quota.';
-    notify($, 'Checks on for this chat. ' + thresholds(state) + ' ' + reading);
+    notify($, thresholds(state) + ' ' + reading);
   }
   if (!usage) return result;
   if (turn && (turn.activationOnly || !turn.direct)) return result;
@@ -131,7 +131,7 @@ async function check($, event, next, stateFor, injected) {
   state.warned = true;
   const text = 'Soft Landing · ' + describe(usage) +
     ' This turn only, if local writes are allowed, use soft-landing:soft-landing in this chat to save progress ' +
-    'at the next safe point. Skip unchanged saves. Omit secrets. Report a confirmed ID ' +
+    'at the next safe point in the original project folder. Skip unchanged saves. Omit secrets. Report a confirmed ID ' +
     'or summarize progress and what to verify. Do not retry blindly.';
   return { ...result, additionalContext: [...(result.additionalContext || []), text] };
 }
@@ -154,10 +154,10 @@ async function configure($, event, state) {
     state.mode = 'on';
   }
   if (state.mode === 'waiting') {
-    return { text: 'Start a prompt with "Use Soft Landing." or run /soft-landing-quota on to enable quota checks in this chat.' };
+    return { text: state.scope + 'Start a prompt with "Use Soft Landing." or run /soft-landing-quota on to enable quota checks in this chat.' };
   }
-  if (state.mode === 'off') return { text: 'Soft Landing is off for this session. Use /soft-landing-quota on to resume checks.' };
-  if (!valid(state.warning, state.pause)) return { text: 'Invalid thresholds. No automatic pause. ' + help };
+  if (state.mode === 'off') return { text: state.scope + 'Soft Landing is off for this session. Use /soft-landing-quota on to resume checks.' };
+  if (!valid(state.warning, state.pause)) return { text: state.scope + 'Invalid thresholds. No automatic pause. ' + help };
   const usage = await read($, state);
   return { text: thresholds(state) + ' ' + (usage ? describe(usage) : 'Quota unavailable. No automatic pause.') };
 }
@@ -168,9 +168,11 @@ export function register(on, options = {}) {
   let state;
   function stateFor(id) {
     if (!state || id !== state.sessionId) {
+      const selected = options.on_mention_only === true;
       state = {
         sessionId: id, warning: options.warning_remaining ?? 20, pause: options.pause_remaining ?? 10,
-        mode: options.on_mention_only === true ? 'waiting' : 'on',
+        scope: selected ? 'Selected chats by default. ' : 'All chats by default. ',
+        mode: selected ? 'waiting' : 'on',
       };
     }
     return state;

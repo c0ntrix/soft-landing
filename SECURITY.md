@@ -27,8 +27,10 @@ before opening it. Keep your normal backups.
 - **Claude Code plugin** · A [mod](https://code.claude.com/docs/en/plugins/mods/overview)
   checks the last usage reported by Claude Code. It recognizes the same
   invitation and keeps overrides in memory. The mod uses no shell, file
-  or network calls. Saving progress still uses the skill and the agent's
-  normal permissions.
+  or network calls. Claude Code can include the output of
+  `/soft-landing-quota` in later model requests, including thresholds
+  and reported reset times. Saving progress still uses the skill and
+  the agent's normal permissions.
 
 The Codex plugin reads `soft-landing.json` in the Codex profile. Its
 `PLUGIN_DATA` folder holds a short list of turn hashes, check times,
@@ -36,7 +38,8 @@ event flags and alert levels. Entries expire from the list on later writes.
 An unreadable cache can leave the original file beside a replacement.
 Two kinds of empty directories use a hash of the Codex chat ID.
 `active-` remembers an invitation in **Only when I ask** mode.
-`paused-` remembers a mid-turn pause request in either mode. The hook
+`paused-` remembers a mid-turn pause request or a held follow-up to
+recognized work in either mode. The hook
 removes it when it lets the next prompt through in that chat, except
 when the prompt just turns on checks. Both survive restarts and can
 remain indefinitely for an abandoned chat.

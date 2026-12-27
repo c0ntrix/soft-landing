@@ -99,13 +99,15 @@ test('Claude warns once per turn across changing limits and still checks for a p
   assert.equal(hold.additionalContext, undefined);
 });
 
+const allChats = 'All chats by default. Checks on for this chat. ';
+
 test('a prompt, batch and quota command show the weekly hold beyond the five-hour reset', async () => {
   const f = await fixture();
   const hour = 3600000;
   f.usage(window(98, 'five_hour', iso(hour)), window(95, 'seven_day', iso(140 * hour)));
   const reading = 'Last reported 5h · 2% remaining. Resets 2026-12-26 15:00 UTC. ' +
     'Also waiting on 7d (resets 2027-01-01 10:00 UTC).';
-  assert.equal(await f.command(), 'Warn at 20% · Pause at 10%. ' + reading);
+  assert.equal(await f.command(), allChats + 'Warn at 20% · Pause at 10%. ' + reading);
   assert.ok((await f.event(prompt)).block.includes(reading));
   assert.ok((await f.event(batch)).stopReason.includes(reading));
   assert.equal(f.reads(), 3);
@@ -119,11 +121,11 @@ test('additional holds use the session threshold and the latest valid held reset
     { ...window(89.8, 'seven_day', iso(3 * day)), label: 'sensitive diagnostics' }, weekly,
     window(89.799, 'seven_day', iso(5 * day)), window(100, 'seven_day', iso(9 * day)));
   const primary = 'Last reported spend estimate · 0% remaining. Resets 2027-01-25 14:00 UTC. ';
-  assert.equal(await f.command(), 'Warn at 20% · Pause at 10%. ' + primary +
+  assert.equal(await f.command(), allChats + 'Warn at 20% · Pause at 10%. ' + primary +
     'Also waiting on 5h (resets 2026-12-26 15:00 UTC).');
   const reading = primary + 'Also waiting on 7d (resets 2026-12-29 14:00 UTC) ' +
     'and 5h (resets 2026-12-26 15:00 UTC).';
-  assert.equal(await f.command('25.1/10.2'), 'Warn at 25.1% · Pause at 10.2%. ' + reading);
+  assert.equal(await f.command('25.1/10.2'), allChats + 'Warn at 25.1% · Pause at 10.2%. ' + reading);
   assert.ok((await f.event(prompt)).block.includes(reading));
   assert.ok((await f.event(batch)).stopReason.includes(reading));
 });
@@ -146,7 +148,7 @@ test('one distinct hold keeps its original copy despite duplicate, warning or in
   const low = window(95, 'five_hour', iso(3600000));
   f.usage(low);
   const status = await f.command();
-  assert.equal(status, 'Warn at 20% · Pause at 5%. Last reported 5h · 5% remaining. Resets 2026-12-26 15:00 UTC.');
+  assert.equal(status, allChats + 'Warn at 20% · Pause at 5%. Last reported 5h · 5% remaining. Resets 2026-12-26 15:00 UTC.');
   const held = await f.event(prompt);
   const stopped = await f.event(batch);
   f.usage(low, low, window(94.999, 'seven_day', iso(86400000)), window(100, 'spend_limit', iso(0)),
@@ -393,6 +395,27 @@ test('only an invitation confirms activation and tells a missing reading from a 
   f.usage(window(99));
   assert.ok((await f.event(prompt, {}, invite)).block);
   assert.equal(notices.length, 2);
+});
+
+test('checking setup reveals the loaded mode even after activation and session overrides', async () => {
+  for (const selected of [false, true]) {
+    const notices = [];
+    const f = await fixture({ on_mention_only: selected }, { toast: message => notices.push(message) });
+    const scope = selected ? 'Selected chats by default. ' : 'All chats by default. ';
+    const active = scope + 'Checks on for this chat.';
+    f.usage(window(14));
+    const initial = await f.command();
+    assert.ok(initial.startsWith(selected ? scope + 'Start a prompt' : active));
+    const before = f.reads();
+    assert.deepEqual(await f.event(prompt, {}, { prompt: 'Use Soft Landing' }), {});
+    assert.equal(f.reads(), before + 1);
+    assert.ok(notices[0].startsWith(active));
+    assert.equal(await f.command(), notices[0]);
+    assert.ok((await f.command('off')).startsWith(scope + 'Soft Landing is off'));
+    assert.ok((await f.command('30/15')).startsWith(active + ' Warn at 30%'));
+    f.switchTo('fresh');
+    assert.equal(await f.command(), initial);
+  }
 });
 
 test('standalone activation reflects the current chat thresholds without a second check', async () => {

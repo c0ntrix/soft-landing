@@ -57,7 +57,7 @@ function report(status, { level, window }, policy) {
   return rows.join('\n');
 }
 
-function notice(event, status, result, { activationOnly, acknowledge, policy }) {
+function notice(event, status, result, { activationOnly, acknowledge, policy, interrupted }) {
   const { level } = result;
   if (level === 'unknown') return failure;
   const critical = level === 'pause';
@@ -71,7 +71,8 @@ function notice(event, status, result, { activationOnly, acknowledge, policy }) 
       // the recovery instructions together in the reason, exactly once.
       decision: 'block',
       reason: summary +
-        '\nThis prompt didn’t run or save.\nResend here when quota recovers.' +
+        '\nThis prompt didn’t run or save.' +
+        (interrupted ? '\nCheck earlier work before retrying.' : '\nResend here when quota recovers.') +
         (compact ? '\n.soft-landing/runs/<ID>/notes.txt\nCheck files with status --pick.'
           : '\nOpen saved notes in this project\n.soft-landing/runs/<ID>/notes.txt\nCompare files with the status --pick command from setup.'),
     };
@@ -93,7 +94,7 @@ function notice(event, status, result, { activationOnly, acknowledge, policy }) 
       hookEventName: event,
       additionalContext: summary + ' For this turn only. ' + action +
         ' Only if there is project progress to preserve and local writes are allowed, use the Soft Landing skill ' +
-        'to save progress once. Skip an unchanged save. Keep secrets out. Report the ID only on success. ' +
+        'to save progress once in the original project folder. Skip an unchanged save. Keep secrets out. Report the ID only on success. ' +
         'If a save is denied, fails or is unconfirmed, summarize progress, uncertain actions and the next step here. ' +
         'Do not retry blindly or start a separate task.' +
         (critical ? ' Do no further project work this turn.' : ''),
@@ -142,11 +143,16 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
     } catch { result = { level: 'unknown' }; }
     // A tool can load the skill even when the user gave no task. Only
     // inherit that flag for a matching tool turn, never for a new prompt.
+    try { cache.remember?.(result.level, tool ? cache.activationOnly : context.activationOnly); }
+    catch { /* Keep the live decision. */ }
     const activationOnly = tool ? cache.activationOnly : context.activationOnly;
-    try { cache.remember?.(result.level, activationOnly); } catch { /* Keep the live decision. */ }
     if (tool && cache.notified?.(result.level)) return {};
     const acknowledge = context.activationOnly || (context.invite && policy.onMentionOnly);
-    const response = notice(event, status, result, { activationOnly, acknowledge, policy });
+    // A held steer can end a running turn without a final tool result.
+    // A held first prompt has no work to recover.
+    const interrupted = !tool && context.foreground && cache.activationOnly === false && result.level === 'pause';
+    const response = notice(event, status, result, { activationOnly, acknowledge, policy, interrupted });
+    if (interrupted) rememberPause(env.PLUGIN_DATA, context.session);
     if (tool && !activationOnly && result.level === 'pause' && context.foreground !== false) {
       const remembered = context.foreground && rememberPause(env.PLUGIN_DATA, context.session);
       if (!remembered) {

@@ -1,5 +1,6 @@
 import { lstatSync, mkdirSync, rmdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { pluginDirectory } from '../soft-landing/app/src/config.js';
 import { readSmallJson } from '../soft-landing/app/src/inputs.js';
 import { atomicJson } from '../soft-landing/app/src/store.js';
@@ -71,13 +72,13 @@ function claim(path, retries = 0) {
 
 function recent(file, now) {
   // Keep the last notice longer than the polling interval to avoid asking
-  // for another checkpoint every minute during a long turn.
+  // for another save every minute during a long turn.
   return (readSmallJson(file) ?? []).filter(r => r && /^[a-f0-9]{64}$/.test(r.key) &&
     ['ok', 'unknown', 'warning', 'pause'].includes(r.level) && typeof r.tool === 'boolean' &&
     Number.isFinite(r.at) && r.at <= now && now - r.at < 6 * 3600000)
-    .map(({ key, at, level, tool, alert, activationOnly }) => ({
+    .map(({ key, at, level, tool, alert, activationOnly, recheck }) => ({
       key, at, level, tool, alert: ['warning', 'pause'].includes(alert) ? alert : undefined,
-      activationOnly: activationOnly === true,
+      activationOnly: activationOnly === true, recheck: recheck === true || undefined,
     }));
 }
 
@@ -103,8 +104,8 @@ export function beginCheck(dir, key, tool, now) {
       file = join(dir, 'recent-checks.recovered.json');
       rows = recent(file, now());
     }
-    const previous = rows.find(row => row.key === key);
-    if (tool && previous) {
+    let previous = rows.find(row => row.key === key);
+    if (tool && previous && !previous.recheck) {
       // Retry an unavailable preflight once, then return to the usual cadence.
       const interval = !previous.tool && previous.level === 'unknown' ? 3000 : 60000;
       const afterWarning = !previous.tool && previous.level === 'warning';
@@ -112,7 +113,7 @@ export function beginCheck(dir, key, tool, now) {
     }
     return {
       release,
-      activationOnly: previous?.activationOnly,
+      get activationOnly() { return previous?.activationOnly; },
       notified: level => previous?.level === level || previous?.alert === level,
       remember(level, activationOnly) {
         // Other chats may have finished during the live read. Serialize only
@@ -121,7 +122,25 @@ export function beginCheck(dir, key, tool, now) {
         if (!unlock) return;
         try {
           const at = now();
-          const rows = recent(file, at).filter(r => r.key !== key);
+          const current = recent(file, at);
+          const active = current.find(r => r.key === key);
+          const rows = current.filter(r => r.key !== key);
+          // A prompt can finish during a slower tool check. Keep its task
+          // identity and force one fresh reading at the next tool boundary.
+          if (tool && active && !isDeepStrictEqual(active, previous)) {
+            previous = active;
+            const alert = ['warning', 'pause'].includes(level) ? level : active.alert;
+            atomicJson(file, [{ ...active, alert, recheck: true }, ...rows]);
+            return;
+          }
+          // Codex can submit several messages in one turn. A blocked steer
+          // never delivered a pause to the model. A standalone check during
+          // work didn't deliver a save request either. Keep the task and
+          // its last actual notice, and let the next tool check immediately.
+          if (!tool && (level === 'pause' || (activationOnly && active && !active.activationOnly))) {
+            if (active) atomicJson(file, [{ ...active, recheck: true }, ...rows]);
+            return;
+          }
           // An outage is not a recovery. Carry the last alert across it.
           const alert = tool && level === 'unknown'
             ? previous?.alert ?? (['warning', 'pause'].includes(previous?.level) ? previous.level : undefined)
