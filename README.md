@@ -40,9 +40,9 @@ https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
 
 In **Codex**, reopen the chat. Review and trust both commands in
 `/hooks` (CLI) or **Settings → Hooks** (desktop, if available).
-In **Claude Code**, check **Only when I ask** in `/config` if the
-installer couldn’t confirm the mode. Use it for selected chats and
-leave it off for all chats.
+In **Claude Code**, check `/config`. **Only when I ask** should be on
+for selected chats and off for all chats.
+[Finish a pending setup](docs/AGENT-SETUP.md#confirm-selected-chats) before starting work.
 
 ## Start work
 

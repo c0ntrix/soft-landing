@@ -77,9 +77,9 @@ claude plugin install soft-landing --marketplace c0ntrix/soft-landing --config o
 claude plugin install soft-landing --marketplace c0ntrix/soft-landing
 ```
 
-If the flag is missing or confirmation must be interactive, give the
-user `/plugin install soft-landing --marketplace c0ntrix/soft-landing`.
-For selected chats, have them enable **Only when I ask** in `/config`
+If the flag is missing or confirmation must be interactive, leave the
+install to the user. Give them `/plugin install soft-landing --marketplace c0ntrix/soft-landing`.
+For selected chats, ask them to turn on **Only when I ask** in `/config`
 before starting work. For all chats, leave it off.
 
 **Verify the mode.** Check the enabled entry, scope and `installPath`
@@ -89,11 +89,20 @@ in `claude plugin list --json`. Installation can succeed with
 Compare `inputs.on_mention_only` to the string `"true"` for selected
 chats or `"false"` for all chats.
 
-To switch a profile’s default when requested, use the same configure
-command with `--values-stdin` if supported. Send only
+**New install for selected chats.** If you can’t confirm the setting,
+the plugin may check all chats. Before reloading, disable only the copy
+you just installed in its exact scope. For a new user install, run
+`claude plugin disable soft-landing@soft-landing --scope user --json`.
+Verify `enabled: false` in the list. Leave existing installs alone.
+Report the actual state, including any failure to disable, and give the
+user [the steps to finish setup](https://github.com/c0ntrix/soft-landing/blob/main/docs/AGENT-SETUP.md#confirm-selected-chats).
+Keep secure storage and permissions unchanged.
+
+**Switching modes.** For a requested change to an existing profile, use
+the same configure command with `--values-stdin` if supported. Send only
 `{"on_mention_only":"true"}` or `{"on_mention_only":"false"}` on stdin.
 Read the setting back. If it’s wrong or unknown, report the mode as
-pending and point to `/config`. Leave secure storage and permissions alone.
+pending and point to `/config`.
 
 After setting the mode, suggest `/reload-plugins` if needed. Ask the
 user to check `/soft-landing-quota` for **Selected chats by default**

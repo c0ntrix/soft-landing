@@ -242,9 +242,9 @@ claude plugin install soft-landing --marketplace c0ntrix/soft-landing --config o
 ```
 
 Check `configApplied`. A value of `false` means the plugin can be
-installed while the setting is still off. Confirm **Only when I ask**
-in `/config`. The two percentage fields are optional and default to
-20% and 10%.
+installed and checking **all chats**. If the setting didn’t stick,
+[confirm selected chats](#confirm-selected-chats) before reloading.
+The two percentage fields are optional and default to 20% and 10%.
 
 **Project installs** · `--scope project` and `--scope local` limit
 where Claude Code enables the plugin. In 2.1.358 the marketplace and
@@ -285,6 +285,42 @@ original chat before retrying anything. After the reset, submit your
 next prompt yourself. Claude Code can put a held prompt back in the
 composer. Check the draft before typing a new command. Use one quota
 integration at a time.
+
+### Confirm selected chats
+
+Use the same profile that installed the plugin. Check the scope and
+whether the plugin is enabled with `claude plugin list --json`. For a
+local or project install, replace `user` below with the original scope.
+
+**Just installed and still enabled?** If **Only when I ask** is on in
+`/config`, you’re done. Otherwise, disable the new copy. Skip this
+command if the installer already did that.
+
+```sh
+claude plugin disable soft-landing@soft-landing --scope user --json
+```
+
+You can set the preference while the plugin is disabled in Claude Code
+2.1.358. Run these lines in your own terminal. The first changes only
+the mode. The second shows what Claude Code saved.
+
+```sh
+echo '{"on_mention_only":"true"}' | claude plugin configure soft-landing@soft-landing --values-stdin --json
+claude plugin configure soft-landing@soft-landing --json
+```
+
+Look for `"on_mention_only": "true"` under `inputs`. If the command
+fails or the value is missing or false, leave the plugin off. A
+storage error can prevent Claude Code from saving the preference.
+
+Once confirmed, enable the same copy.
+
+```sh
+claude plugin enable soft-landing@soft-landing --scope user --json
+```
+
+Run `/reload-plugins` in the chat. Check `/soft-landing-quota` for
+**Selected chats by default**.
 
 ## Switch to a plugin
 

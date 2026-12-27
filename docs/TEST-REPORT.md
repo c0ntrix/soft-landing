@@ -435,16 +435,20 @@ controls. We did not use paid Claude, Gemini or OpenCode accounts.
   prompt or stopped continuation after a tool batch. A jump straight to
   the pause threshold can leave no opportunity for a save.
 - In a macOS sandbox without access to secure storage, Claude Code
-  installed beta 8 from GitHub with `outcome: ok` and `configApplied: false`.
-  The selected-chats setting stayed off. A second attempt with
-  `plugin configure` reported failure without changing the existing settings.
+  installed betas 8 and 9 from GitHub with `outcome: ok` and
+  `configApplied: false`. The selected-chats setting stayed off.
+  With beta 9 we disabled the fresh user install and tried to change
+  the mode with `plugin configure`. The command failed. We confirmed
+  the plugin was still disabled and the preference unchanged.
 - In an isolated Debian 13 ARM64 guest we installed the same plugin
   from a local marketplace. `--config on_mention_only=true` took effect.
   The CLI reported selected chats, waited for the invitation and then
   showed checks on for the chat. We set 30/15, switched to all chats
   and back using `plugin configure --values-stdin`, and checked that
-  both numbers survived. This used a local scripted provider with
-  no account or quota reading.
+  both numbers survived. With beta 9 we also changed the mode while
+  the plugin was disabled, verified it stayed disabled, then enabled
+  it and checked the mode in a fresh session. This used a local
+  scripted provider with no account or quota reading.
 - With fresh Linux profiles, `--scope project` put `enabledPlugins`
   in `.claude/settings.json`, and `--scope local` used
   `.claude/settings.local.json`. Both wrote the marketplace entry
