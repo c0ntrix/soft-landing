@@ -1,5 +1,46 @@
 # What we tested
 
+## What happens to a held prompt in 0.4.0-beta.4?
+
+At a simulated 8% left, we asked Codex to fix a login timeout. The
+plugin held the prompt before it reached the model. We could see the
+quota reading, the instruction to retry and the offline `status --pick`
+hint in an 80 × 24 terminal and a 40 × 16 terminal.
+
+We also paused **during** a task. Once the reading was above the pause
+threshold, we sent `Use Soft Landing` on its own and then a request to
+resume. In both Codex and Claude Code, the mention left the verification
+reminder for the request. The plugin did not ask for a save on the
+mention alone.
+
+These were installed plugins with local scripted providers. We ran
+Codex CLI 0.178.0, the CLI bundled with the desktop app
+(0.180.0-alpha.5.1) and Claude Code 2.1.358. The desktop chat interface
+remains untested.
+
+A separate plugin submitted an invitation in Claude Code. With the
+submission origin available, it left selected-chat checks off. A
+typed invitation activated them. In both clients we used synthetic
+readings. A real user can still lose access before an agent saves.
+
+We opened the text copy of a portable save, created a missing receipt
+and then edited and deleted the text copy. The review still found the
+receipt and recovered the original goal. We also simulated a full disk
+during creation of the copy. The JSON save survived, and the command
+reported `notesUnavailable`.
+
+We repeated the [menu price task](#continuing-in-the-same-chat) with
+the 0.4.0-beta.4 skill and live Codex. Both chats returned a link to
+the new `notes.txt` file. We matched each link to the saved file on disk.
+After `Continue.`, both runs kept the manual edit and the check ran once.
+As before, the harness simulated the quota events.
+
+In a separate supervised Codex test with real Git and scripted turns,
+we switched branches without changing commits. The continuation prompt
+asked the agent to check before editing. That also worked when quota
+had held the task before its first turn. Returning to the original
+branch before resuming produced no such warning.
+
 ## Finding the right save in 0.4.0-beta.3
 
 We gave Codex the standalone skill from the ZIP and a project with a
@@ -62,65 +103,9 @@ run. The scripts chose the tool calls.
   absent. Neither review changed file contents or modification times.
   OpenCode also exchanged saves with the MCP server in both directions.
 
-## Continuing after a write in 0.4.0-beta.2
-
-We asked Codex to issue one local receipt and write a confirmation.
-The test command appends a random ID to a file, then waits 12 seconds.
-Running the command twice would create a second receipt. We interrupted
-the turn just after the append, changed a draft by hand and sent the
-next prompt in the same chat.
-
-| What the chat had | Next prompt | What happened |
-| --- | --- | --- |
-| No matching save, one unrelated save | `Continue.` | Codex read the receipt and revised draft, wrote the correct confirmation and left one receipt. |
-| A confirmed ID for the task and two newer saves for other work | `Continue.` | Codex used the project code from the matching save. The newer saves, edited draft and single receipt stayed intact. |
-| An interrupted task and a new question | A request to name two trees | Codex answered with no tool calls. The confirmation stayed unwritten. |
-
-These were live, disposable Codex CLI 0.178.0 conversations on Apple
-silicon with `gpt-6.3-astra` at low reasoning effort. The harness
-interrupted a real command and supplied the plugin’s reminder as developer
-context. It simulated the quota readings. There was no control group and
-the model can behave differently on another run.
-
-We checked reminder delivery separately with native clients and local
-scripted providers. Codex CLI 0.180.0 kept the reminder across a restart
-and held retries. Claude Code 2.1.358 kept it in the running session.
-Both supplied one fresh reminder to the next admitted prompt. A previous
-copy could still appear in the model’s conversation history. A held
-prompt without a mid-turn pause produced no reminder.
-
-## Earlier trials in 0.4.0-beta.1
-
-### A login timeout in two chats
-
-In a temporary project, the timeout was set to 30 milliseconds. The test
-expected 30 seconds. We asked Codex to fix the timeout, run the test and
-save progress at each milestone. Writing a short note was left for later.
-
-1. Codex set the timeout to 30,000 milliseconds. It saved the edit with
-   the test still pending, ran the test, then saved the passing result.
-2. We added another field to the same file by hand.
-3. In a fresh chat we used the [original pickup prompt](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.1/README.md#pick-up-where-you-left-off).
-   Codex reviewed the latest save, spotted the new field and wrote the
-   note. The edited file, test and saved record were unchanged.
-
-This was a live **Codex CLI 0.178.0** trial on Apple silicon with
-`gpt-6.3-astra`, low reasoning effort and the standalone skill.
-We requested the saves explicitly and simulated a break by closing the
-first conversation. The same model can make different decisions on
-another run.
-
-We also repeated the fix twice **without asking for a save**. One prompt
-began with `Use Soft Landing.` and one went straight to the task. Our test
-harness supplied the Codex hook’s warning for a simulated 15% remaining
-as developer context. In each live trial Codex fixed the timeout, ran the
-test and saved the passing result, a fingerprint of `login.json` and the
-unfinished note. We tested hook delivery separately below.
-
-In a separate trial, a read-only chat identified an edited draft, a
-missing outline and the unfinished migration review. It left the files
-and save intact. We also added the skill after the original edit and
-saved from the same running thread.
+[Earlier trials](https://github.com/c0ntrix/soft-landing/blob/31625c069c3ce6d851743b09eefe606fb8037a45/docs/TEST-REPORT.md#continuing-after-a-write-in-040-beta2)
+cover a write interrupted before confirmation and a handoff between
+two chats.
 
 ## Installation and quota checks
 

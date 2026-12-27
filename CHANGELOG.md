@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.0-beta.4
+
+- Open `notes.txt` from a new portable save even with no quota left.
+  It lists what needs checking before the next step. Reviews compare
+  files against the original record, even if you edit the text copy.
+- Check settings in the chat. An invitation can show the measured
+  window and both thresholds. Claude Code ignores identifiable
+  background invitations and saves the reminder for a direct request.
+- In selected chats, send `Use Soft Landing` on its own or start a task
+  with `Use Soft Landing.` Activation alone can show a low reading without
+  using up a reminder to verify interrupted work. An explicit request
+  like `Use Soft Landing. Continue.` receives the reminder.
+- Held prompts point to the offline review command from setup. Codex
+  shows the quota reading and reset time once.
+- Codex profile paths with a symlink followed by `..` use the intended
+  settings on macOS and Linux.
+- File reviews show hidden direction marks as escapes so two paths can
+  be told apart. The CLI and menu use the same terms for saved progress.
+  An updated warning can require a [fresh sharing preview](docs/AGENT-SETUP.md#share-one-managed-codex-save).
+- Supervised Codex tasks can flag a branch change even when both branches
+  point to the same commit, including a task held before its first turn.
+  Portable saves still work without Git.
+
 ## 0.4.0-beta.3
 
 - **Find a save by task.** Ask your agent to look for a goal in the same

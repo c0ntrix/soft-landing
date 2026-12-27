@@ -27,7 +27,15 @@ now can’t recreate an earlier conversation. If a prompt was held before
 it ran, submit it again after the reset. If work had already started,
 check the result of the last action before retrying.
 
-If you have a save, use the same project folder and choose one route.
+**Just want the notes?** Open the save link in your chat. From
+0.4.0-beta.4, each new portable save normally includes a plain-text copy.
+You can also open `.soft-landing/runs/<ID>/notes.txt` in the project
+folder. Replace `<ID>` with the full `portable-` ID. In Finder, press
+**Command + Shift + .** to show hidden folders.
+
+The notes describe the project at save time. To check for later edits,
+or if there’s no text copy, use the same project folder and choose one
+route.
 
 - **Installed by your agent** · In a terminal in that folder, paste the
   `status --pick` command from setup. Choose a task by number to see
@@ -80,6 +88,9 @@ With Node.js 22+, extract the [skill ZIP](#1-download-your-zip) or use
 | Codex, Gemini CLI and OpenCode | `.agents/skills/soft-landing/` |
 | Claude Code | `.claude/skills/soft-landing/` |
 
+Codex also reads the shared `.agents/skills` folder. If you already use
+its plugin, [disable the extra copy in Codex](docs/AGENT-SETUP.md#switch-to-a-plugin).
+
 This installs the on-demand skill without hooks. Your agent needs
 permission to run Node.js and save local notes. Connected Soft
 Landing MCP clients can read saves in the same project. Keep secrets
@@ -87,17 +98,18 @@ out. [What gets stored](SECURITY.md)
 
 ## 1. Download your ZIP
 
-Choose one [Soft Landing 0.4.0-beta.3](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.3)
-package. Download both files in its row and
-[verify the ZIP](docs/PACKAGE-CHECK.md) before extracting it.
+On the [releases page](https://github.com/c0ntrix/soft-landing/releases),
+open **Assets** under the version you want. Download the ZIP and its
+matching `.zip.sha256` file. [Verify both](docs/PACKAGE-CHECK.md) before
+extracting.
 
-| Package | Download | Checksum |
-| --- | --- | --- |
-| [Standalone skill](#manual-installation) · Linux, Mac or Windows with Node.js 22+ | [skill.zip](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.3/soft-landing-0.4.0-beta.3-skill.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.3/soft-landing-0.4.0-beta.3-skill.zip.sha256) |
-| Desktop · Apple silicon Mac | [macos-arm64.zip](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.3/soft-landing-0.4.0-beta.3-macos-arm64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.3/soft-landing-0.4.0-beta.3-macos-arm64.zip.sha256) |
-| Desktop · Intel Mac | [macos-x64.zip](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.3/soft-landing-0.4.0-beta.3-macos-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.3/soft-landing-0.4.0-beta.3-macos-x64.zip.sha256) |
-| Desktop · Windows x64 | [windows-x64.zip](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.3/soft-landing-0.4.0-beta.3-windows-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.3/soft-landing-0.4.0-beta.3-windows-x64.zip.sha256) |
-| Source and tests | [source.zip](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.3/soft-landing-0.4.0-beta.3-source.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.3/soft-landing-0.4.0-beta.3-source.zip.sha256) |
+| Choose | Filename ending |
+| --- | --- |
+| [Standalone skill](#manual-installation) · Linux, Mac or Windows with Node.js 22+ | `-skill.zip` |
+| Desktop · Apple silicon Mac | `-macos-arm64.zip` |
+| Desktop · Intel Mac | `-macos-x64.zip` |
+| Desktop · Windows x64 | `-windows-x64.zip` |
+| Source and tests | `-source.zip` |
 
 On a Mac, check **Apple menu → About This Mac**. On Windows, choose x64
 for a 64-bit Intel or AMD processor. The
