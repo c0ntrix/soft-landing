@@ -19,6 +19,27 @@ The initial 19% produced one request to save. Readings of 18%, 17% and
 result carried one request to save and end the turn. After a simulated
 reset the next prompt included one reminder to verify the last action.
 
+## Stopping between two commands with a live model
+
+We gave GPT-6.3 Astra two synthetic logs to compare in Codex CLI 0.178.0
+and asked for a separate status check. During the first command we added
+a time zone using [ContextPins](https://github.com/c0ntrix/contextpins/tree/v0.2.0-beta.5).
+We used temporary session hooks, a local project skill and simulated
+usage. No account had to run out of quota.
+
+At 15% remaining the task started. At 8% the agent stopped after the
+log check. In a read-only project it described the missing step in chat.
+With writes allowed, one trial reached our 95-second timeout without a
+confirmed save. In a fresh trial with a longer timeout and the published
+skill ZIP, the agent saved the time zone as an unverified assumption.
+
+After a simulated reset to 80%, we sent `Continue.` in the same chat.
+In the completed trials, the agent ran the status check without repeating
+the first command. In the writable project it reviewed the save first.
+The final reply gave a 12-minute gap conditional on the supplied offset.
+These are examples. A pause request cannot guarantee a save or a particular
+model response.
+
 ## Checking a save when folders or files change
 
 On macOS, we exercised the CLI and the local MCP tools with a script
@@ -354,6 +375,23 @@ unchanged paths. The review did not alter the project. This checks tool
 compatibility. The scripted clients did not choose when to save.
 
 ## Packages and upgrades
+
+### 0.4.0-beta.7
+
+The [tagged build](https://github.com/c0ntrix/soft-landing/actions/runs/52055171569)
+passed on Apple silicon, Intel Mac and Windows x64. On Apple silicon
+(Node.js 22.0.0 and 26.15.1) and Debian ARM64 (22.0.0 and 24.24.0),
+each local run passed 670 tests with four Windows checks skipped.
+
+We verified all five [release ZIPs](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.7)
+against their checksums and GitHub attestations for the tag, commit and
+release workflow. Rebuilding the source offline with cached runtimes
+reproduced all ten files byte for byte. An Apple silicon upgrade from
+beta.5 kept the original save and IDs. We checked the files and resumed
+a supervised task with a simulated provider.
+
+We also installed the tagged Codex and Claude Code plugins into temporary
+profiles and ran their offline demos. We did not drive either desktop UI.
 
 ### 0.4.0-beta.5
 
