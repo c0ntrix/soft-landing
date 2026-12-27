@@ -39,13 +39,12 @@ function report(status, { level, window }, policy) {
   const relevant = held ? windows.filter(w => w.severity === 'handoff') : policy ? windows : [window];
   const first = window ?? relevant.toSorted((a, b) => a.remaining - b.remaining)[0];
   if (first) {
-    const severalHolds = held && relevant.length > 1;
-    const profile = severalHolds ? 'Default Codex profile\n' : 'Default Codex profile · ';
+    const profile = held ? 'Default Codex profile\n' : 'Default Codex profile · ';
     const limits = policy && thresholds(first, policy, status.fiveHourPolicy);
-    // Keep overlapping holds adjacent, even on a short terminal.
-    if (limits && severalHolds) rows.push(limits);
+    // On short terminals, keep the deciding readings next to the recovery steps.
+    if (limits && held) rows.push(limits);
     rows.push((window ? profile : '') + label(first));
-    if (limits && !severalHolds) rows.push(limits);
+    if (limits && !held) rows.push(limits);
     const others = relevant.filter(w => w !== first);
     if (others.length) {
       const [next] = others.sort(held ? (a, b) => (b.resetsAt ?? 0) - (a.resetsAt ?? 0)
@@ -75,18 +74,18 @@ function notice(event, status, result, { statusOnly, acknowledge, policy, interr
   const summary = 'Soft Landing · ' + report(status, result);
   if (critical && event === 'UserPromptSubmit') {
     const compact = status.windows?.filter(w => w.severity === 'handoff').length > 1;
-    // In selected mode the first invitation can be a steer. There is
-    // deliberately no record of work before activation.
+    // The first invitation in selected mode can itself be a steer.
+    // A missing turn in either mode may also mean eviction or expiry.
     const checkEarlier = interrupted || (policy.onMentionOnly && acknowledge);
+    const retry = checkEarlier ? 'Check earlier work before retrying.'
+      : 'If work began, check what ran.' + (compact ? '' : '\nIf not, resend when quota recovers.');
     return {
       // The terminal displays both fields on a block. Keep the reading and
       // the recovery instructions together in the reason, exactly once.
       decision: 'block',
       reason: (confirmed || summary) +
-        '\nThis prompt didn’t run or save.' +
-        (checkEarlier ? '\nCheck earlier work before retrying.' : '\nResend here when quota recovers.') +
-        (compact ? '\n.soft-landing/runs/<ID>/notes.txt\nCheck files with status --pick.'
-          : '\nOpen saved notes in this project\n.soft-landing/runs/<ID>/notes.txt\nCompare files with the status --pick command from setup.'),
+        '\nThis prompt didn’t run or save.\n' + retry +
+        '\n.soft-landing/runs/<ID>/notes.txt\nCheck files with status --pick.',
     };
   }
   if (statusOnly) {
@@ -166,7 +165,7 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
     const statusOnly = activationOnly ||
       (result.level === 'warning' && cache.activationOnly === false && cache.notified('warning'));
     // A held steer can end a running turn without a final tool result.
-    // A held first prompt has no work to recover.
+    // Only leave a reminder when we recognize work in this turn.
     const interrupted = !tool && context.foreground && cache.activationOnly === false && result.level === 'pause';
     const response = notice(event, status, result, { statusOnly, acknowledge: context.invite, policy, interrupted });
     if (interrupted) rememberPause(env.PLUGIN_DATA, context.session);

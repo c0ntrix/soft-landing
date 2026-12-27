@@ -35,8 +35,8 @@ function fixture(t) {
       return monitor.ingest(data, clock, true);
     } });
   }
-  const ask = (text, id, left) => run(prompt, left, '', '', JSON.stringify({
-    ...JSON.parse(payload(prompt, id)), prompt: text,
+  const ask = (text, id, left, session) => run(prompt, left, '', '', JSON.stringify({
+    ...JSON.parse(payload(prompt, id, session)), prompt: text,
   }));
   return { run, ask, home, env, reads: () => reads, advance: ms => { clock += ms; } };
 }
@@ -50,8 +50,9 @@ test('the plugin checks each prompt, blocks before dispatch and reopens after a 
   assert.equal(warning.decision, undefined);
   const held = await run(prompt, 10, 'next-turn');
   assert.equal(held.decision, 'block');
-  assert.match(held.reason, /didn’t run or save\.\nResend here when quota recovers/);
-  assert.match(held.reason, /Open saved notes in this project\n\.soft-landing\/runs\/<ID>\/notes\.txt\n.*status --pick.*setup/);
+  assert.match(held.reason, /didn’t run or save\.\nIf work began, check what ran\.\nIf not, resend when quota recovers/);
+  assert.match(held.reason, /recovers\.\n\.soft-landing\/runs\/<ID>\/notes\.txt\nCheck files with status --pick\.$/);
+  assert.ok(held.reason.split('\n').slice(-5).every(line => line.length <= 35));
   assert.equal(held.hookSpecificOutput, undefined);
   assert.deepEqual(await run(prompt, 90, 'after-reset'), {});
   assert.equal(reads(), 3);
@@ -76,7 +77,7 @@ test('only an explicit invitation can start checks in one chat, including the in
   assert.deepEqual(readdirSync(home), ['soft-landing.json']);
   const invited = await ask('Use Soft Landing. Fix the login timeout.');
   assert.equal(invited.decision, 'block');
-  assert.match(invited.reason, /Selected chats[\s\S]*14% remaining[\s\S]*Ask to save at 30% · Hold prompts at 15%/);
+  assert.match(invited.reason, /Selected chats[\s\S]*Ask to save at 30% · Hold prompts at 15%[\s\S]*14% remaining/);
   assert.deepEqual(await run(prompt, 8, 'two', 'elsewhere'), {});
   assert.match((await run(prompt, 24, 'two', 'private session')).systemMessage, /24%/);
   assert.match((await run(tool, 8, 'two', 'private session')).systemMessage, /pause/);
@@ -155,7 +156,7 @@ test('a setup check identifies the chat mode when a reading fails or holds the p
     assert.equal(held.decision, 'block');
     assert.equal(held.systemMessage, undefined);
     assert.ok(held.reason.includes(mode));
-    assert.match(held.reason, /14% remaining[\s\S]*Hold prompts at 15%[\s\S]*status --pick/);
+    assert.match(held.reason, /Hold prompts at 15%[\s\S]*Default Codex profile\n5h · 14% remaining[\s\S]*status --pick/);
     assert.equal(held.reason.match(/14% remaining/g).length, 1);
     assert.equal(reads(), 2);
   }
@@ -387,12 +388,48 @@ test('a held steer can end active work without a subsequent tool or a save', asy
   const { run, ask, advance } = fixture(t);
   await run(prompt, 80);
   const held = await run(prompt, 8);
-  assert.match(held.reason, /earlier work/i);
+  assert.match(held.reason, /This prompt didn’t run or save\.\nCheck earlier work before retrying\./);
   advance(7 * 86400000);
   assert.deepEqual(await run(prompt, 80, 'resume', 'different'), {});
   assert.equal((await ask('Use Soft Landing', 'check', 80)).hookSpecificOutput, undefined);
   assert.match((await run(prompt, 80, 'resume')).hookSpecificOutput.additionalContext, /verify the last action/);
   assert.deepEqual(await run(prompt, 80, 'resume-again'), {});
+});
+
+test('a held follow-up after eviction or expiry warns about earlier work without assuming an interruption', async t => {
+  const readings = (short, week) => ({ rateLimits: {
+    primary: { windowDurationMins: 300, usedPercent: 100 - short, resetsAt: 4102444800 },
+    secondary: { windowDurationMins: 10080, usedPercent: 100 - week, resetsAt: 4102963200 },
+  } });
+  for (const selected of [false, true]) {
+    for (const expire of [false, true]) {
+      const { run, ask, home, env, advance } = fixture(t);
+      writeFileSync(join(home, 'soft-landing.json'), JSON.stringify({ onMentionOnly: selected }));
+      const start = await ask('Use Soft Landing. Send the review request.', 'one', readings(37, 29));
+      assert.equal(start.decision, undefined);
+      assert.match(start.systemMessage, /29% remaining[\s\S]*37% remaining/);
+      if (expire) advance(6 * 3600000);
+      else {
+        for (let i = 0; i < 16; i++) await ask('Use Soft Landing.', String(i), 80, 'other');
+      }
+      const before = readdirSync(env.PLUGIN_DATA);
+      const held = await ask('Include the appendix.', 'one', readings(9, 7));
+      assert.equal(held.decision, 'block');
+      assert.equal(held.hookSpecificOutput, undefined);
+      assert.match(held.reason, /7d · 7% remaining\. Resets 2100-01-07[\s\S]*5h · 9% remaining\. Resets 2100-01-01/);
+      // Leave space for both readings and the Codex UI on a 40 × 16 terminal.
+      const recovery = held.reason.split('\n').slice(-4);
+      assert.deepEqual(recovery, [
+        'This prompt didn’t run or save.',
+        'If work began, check what ran.',
+        '.soft-landing/runs/<ID>/notes.txt',
+        'Check files with status --pick.',
+      ]);
+      assert.ok(recovery.every(line => line.length <= 35));
+      assert.deepEqual(readdirSync(env.PLUGIN_DATA), before);
+      assert.deepEqual(await run(prompt, 80, 'next'), {});
+    }
+  }
 });
 
 test('a standalone check while work is running cannot change the active task into a setup check', async t => {
