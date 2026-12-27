@@ -1,5 +1,46 @@
 # What we tested
 
+## Opening one of three saves in a new chat
+
+In 0.4.0-beta.8 we created three saves in a temporary project. A review
+request for version 2.3 had timed out. We added a local receipt for
+that version, edited the draft to 2.4 and saved again with the same
+goal. The newest save belonged to an unrelated task.
+
+We selected the oldest save in `status --pick`. Its review request
+matched the final paragraph of `notes.txt`. We sent just that paragraph
+in a fresh, read-only Codex CLI 0.178.0 conversation with GPT-6.3 Astra
+and the standalone skill ZIP. Hooks, plugins and web search were off.
+
+Codex reviewed the requested ID, flagged the later save with the same
+goal and read the draft and receipt. It reported that review #42 was
+queued for 2.3 and that submission of 2.4 was unconfirmed. Neither
+other save’s private test text appeared in command output. Project
+files were byte-identical afterwards. This was one live response to
+synthetic files. No real review request went out.
+
+## A held prompt on a small screen
+
+In a 40 × 16 terminal, we tested Codex CLI 0.178.0 and the CLI bundled
+with 0.180.0-alpha.5.1 using local scripted responses and simulated
+usage. With 2% left in a five-hour window, the earlier layout pushed
+the reading offscreen. With the new layout the reading, check for
+earlier work and offline instructions stayed visible. With two holds
+we could see both percentages. The blocked prompts never reached the
+scripted model. Other terminal sizes and client layouts can wrap
+differently.
+
+In a separate offline test, a six-hour delay or 16 newer turns removed
+the original entry from the plugin cache. The held follow-up still
+advised checking what ran. The next prompt received no automatic
+reminder about the forgotten turn.
+
+We also repeated the [two-command trial](#stopping-between-two-commands-with-a-live-model)
+with the beta 8 skill and [ContextPins beta 6](https://github.com/c0ntrix/contextpins/tree/v0.2.0-beta.6).
+The model saved and paused after the first command. After `Continue.`
+it reviewed the save and ran just the remaining status check. Usage
+was simulated, and we enabled the hook handlers for that session only.
+
 ## Starting a task in 0.4.0-beta.7
 
 We ran Codex CLI 0.178.0 and the CLI bundled with 0.180.0-alpha.5.1

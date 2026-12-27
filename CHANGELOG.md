@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0-beta.8
+
+- Copy a request to review one specific save from `notes.txt`,
+  `status --pick` or the desktop menu. It includes the ID and asks
+  the agent to stop before making edits or retrying an action.
+- When Codex holds a prompt, keep the quota reading close to the
+  recovery steps. Check for earlier work even if the plugin no
+  longer has a record of the turn.
+
 ## 0.4.0-beta.7
 
 - Start a task with `Use Soft Landing.` to see the Codex chat mode,
