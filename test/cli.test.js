@@ -260,7 +260,8 @@ test('live quota previews see a denial during initialization without modifying t
   const [task] = JSON.parse(run('status', '--json'));
   const store = new RunStore(cwd, task.id);
   const saved = store.load();
-  const denied = { ...original, TEST_SERVER_HOME: cwd };
+  // Match the fixture's reported home so this tests the actual denial.
+  const denied = { ...original, CODEX_HOME: cwd, TEST_SERVER_HOME: cwd };
   for (const args of [['limits'], ['limits', '--run', task.id]]) {
     const preview = invoke(args, denied);
     assert.equal(preview.status, 2, preview.stderr);
@@ -334,16 +335,18 @@ test('a different reported Codex profile blocks setup, quota and a first task be
   const fixture = new URL('./fixtures/task-server.js', import.meta.url);
   writeFileSync(join(cwd, 'app-server'), 'import(' + JSON.stringify(fixture.href) + ');\n');
   for (const args of [['doctor', '--json'], ['limits'], ['start', '--prompt', 'Inspect the draft.']]) {
-    writeFileSync(log, '');
-    const result = spawnSync(process.execPath, [cli, ...args], {
-      cwd, windowsHide: true, timeout: 10000, encoding: 'utf8',
-      env: { CODEX_BIN: process.execPath, TEST_QUOTA_LOG: log, CODEX_HOME: join(cwd, 'A'),
-        TEST_SERVER_HOME: join(cwd, 'B'), SystemRoot: process.env.SystemRoot || '' },
-    });
-    assert.ifError(result.error);
-    assert.equal(result.status, args[0] === 'doctor' ? 2 : 1, result.stderr);
-    assert.match(result.stdout + result.stderr, /original profile.*CODEX_HOME/);
-    assert.equal(readFileSync(log, 'utf8'), 'initialize\n');
+    for (const profile of [{ CODEX_HOME: join(cwd, 'A') }, { HOME: cwd, USERPROFILE: cwd }]) {
+      writeFileSync(log, '');
+      const result = spawnSync(process.execPath, [cli, ...args], {
+        cwd, windowsHide: true, timeout: 10000, encoding: 'utf8',
+        env: { CODEX_BIN: process.execPath, TEST_QUOTA_LOG: log, ...profile,
+          TEST_SERVER_HOME: join(cwd, 'B'), SystemRoot: process.env.SystemRoot || '' },
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, args[0] === 'doctor' ? 2 : 1, result.stderr);
+      assert.match(result.stdout + result.stderr, /original profile.*CODEX_HOME/);
+      assert.equal(readFileSync(log, 'utf8'), 'initialize\n');
+    }
   }
 });
 

@@ -64,12 +64,17 @@ export function pluginDirectory(path) {
   return join(prefix, ...parts.slice(parent + 1));
 }
 
+// Keep the quota check and its policy on the same profile, even if a
+// wrapper starts a different Codex installation with its own home.
+export function codexHome(env) {
+  return env.CODEX_HOME ? pluginDirectory(env.CODEX_HOME) : join(pluginDirectory(homedir()), '.codex');
+}
+
 // Never load quota policy from the project being edited. The opt-in hooks
 // and an explicit "limits --plugin" check use the same local settings.
 export function pluginSettings(env) {
   try {
-    const home = env.CODEX_HOME ? pluginDirectory(env.CODEX_HOME) : join(pluginDirectory(homedir()), '.codex');
-    const file = readSmallJson(join(home, 'soft-landing.json'));
+    const file = readSmallJson(join(codexHome(env), 'soft-landing.json'));
     if (file !== undefined) checkKeys(file, ['warningRemaining', 'handoffRemaining', 'weekdayThresholds', 'onMentionOnly'], 'plugin');
     const { onMentionOnly = false, ...thresholds } = file ?? {};
     if (typeof onMentionOnly !== 'boolean') throw new Error('Expected true or false');

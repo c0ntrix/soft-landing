@@ -823,6 +823,41 @@ test('a missing cache identity, broken cache or large result cannot grant a prom
   assert.equal(readFileSync(path, 'utf8'), 'private broken content');
 });
 
+for (const hook of [true, false]) {
+  test(`${hook ? 'the Codex hook' : 'limits --plugin'} checks the implicit profile before reading quota`, t => {
+    const { home, env } = fixture(t);
+    const profile = join(home, '.codex');
+    const other = join(home, 'other profile');
+    mkdirSync(profile);
+    mkdirSync(other);
+    writeFileSync(join(profile, 'soft-landing.json'), '{"onMentionOnly":true}');
+    // This fixture sends a denial before reporting its home. Only the matching
+    // profile may supply that denial or receive the subsequent quota request.
+    const server = new URL('./fixtures/task-server.js', import.meta.url);
+    writeFileSync(join(home, 'app-server'), 'import(' + JSON.stringify(server.href) + ');\n');
+    const log = join(home, 'requests');
+    const args = hook ? [fileURLToPath(new URL('../skills/codex/run.cjs', import.meta.url)), prompt]
+      : [fileURLToPath(new URL('../skills/soft-landing/app/src/cli.js', import.meta.url)), 'limits', '--plugin'];
+    for (const actual of [profile, other]) {
+      writeFileSync(log, '');
+      const result = spawnSync(process.execPath, args, {
+        cwd: home, windowsHide: true, timeout: 10000, encoding: 'utf8',
+        input: JSON.stringify({ ...JSON.parse(payload(prompt)), prompt: 'Use Soft Landing' }),
+        env: {
+          HOME: home, USERPROFILE: home, PLUGIN_DATA: env.PLUGIN_DATA, SystemRoot: process.env.SystemRoot || '',
+          CODEX_BIN: process.execPath, TEST_QUOTA_LOG: log, TEST_SERVER_HOME: actual,
+        },
+      });
+      assert.ifError(result.error);
+      const same = actual === profile;
+      assert.equal(readFileSync(log, 'utf8'), same ? 'initialize\ninitialized\naccount/rateLimits/read\n' : 'initialize\n');
+      assert.equal(result.status, hook ? 0 : same ? 2 : 1, result.stderr);
+      if (hook) assert.equal(JSON.parse(result.stdout).decision, same ? 'block' : undefined);
+      assert.match(result.stdout + result.stderr, same ? /usage blocked|Hold the prompt/ : /could not check/i);
+    }
+  });
+}
+
 test('the CLI hook and installer never require Codex in a managed or disabled process', t => {
   const { env } = fixture(t);
   const file = fileURLToPath(new URL('../skills/codex/run.cjs', import.meta.url));

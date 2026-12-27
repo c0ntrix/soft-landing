@@ -2,6 +2,7 @@ import { createInterface } from 'node:readline';
 import { EventEmitter } from 'node:events';
 import { findCodex, spawnAgent, version } from './environment.js';
 import { assertSameHome, codexEnv } from './profile.js';
+import { codexHome } from './config.js';
 
 export class AppServer extends EventEmitter {
   constructor({ executable = findCodex(), args = [], serverArgs = [], timeoutMs = 30000 } = {}) {
@@ -14,7 +15,7 @@ export class AppServer extends EventEmitter {
     // Managed turns already have a quota monitor. Never start another check
     // from a plugin hook in a server owned by Soft Landing.
     env.SOFT_LANDING_INTERNAL = '1';
-    this.expectedHome = env.CODEX_HOME;
+    this.expectedHome = codexHome(env);
     // On POSIX a terminal Ctrl+C targets the whole foreground process group.
     // Keep the child alive to receive the controller's orderly pause request.
     this.child = spawnAgent(executable, [...args, 'app-server', '--listen', 'stdio://', ...serverArgs], {
