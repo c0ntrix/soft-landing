@@ -8,31 +8,41 @@ run low, it asks your agent to save progress and pause. After the reset,
 make `Continue.` your first message in the same chat. Your agent can
 check what ran and pick up where it left off.
 
-**Already at your limit?** [Review a save offline](INSTALLATION.md#review-a-save-offline).
-If you haven’t saved yet, keep the original chat.
+**Already at your limit?** Open the notes linked in the chat or
+[find a save offline](INSTALLATION.md#review-a-save-offline).
 
 ## Install
 
-Paste this into Codex or Claude Code. For selected chats, change
-`for all my chats` to `only when I ask`.
+Paste this into Codex or Claude Code to protect **all chats**.
+Once set up, work as usual.
 
 ```text
 Install Soft Landing for all my chats using
 https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
 ```
 
+<details>
+<summary><strong>Prefer to choose individual chats?</strong> Copy this request instead.</summary>
+
+```text
+Install Soft Landing for selected chats only using
+https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
+```
+
+</details>
+
 In **Codex**, reopen your chat. Review both commands in `/hooks` (CLI)
 or **Settings → Hooks** (desktop, if available). Checks start once
-you trust them.
+you trust them. In **Claude Code**, check `/soft-landing-quota` after
+the first reply.
 
-With **all chats** enabled, work as usual. For [selected chats](docs/AGENT-SETUP.md#choose-which-chats-to-protect),
-begin your first prompt with `Use Soft Landing.` This also works
-mid-conversation.
+For [selected chats](docs/AGENT-SETUP.md#choose-which-chats-to-protect),
+start your first prompt like this.
 
 > Use Soft Landing. Fix the login timeout and run the tests.
 
-In **Claude Code**, run `/soft-landing-quota` after the first reply
-to see whether Claude reports usage.
+You can also send `Use Soft Landing` on its own to turn on checks in
+the current chat and see the latest available reading.
 
 [Read the instructions](INSTALL.md) · [Install manually](#manual-installation) · [OpenCode and Gemini CLI](#opencode-gemini-cli-and-manual-saves)
 
@@ -76,7 +86,8 @@ listed them as modified. [Try it with a missing reply](docs/DEMO.md).
 If there’s no matching save, check the original chat and files first.
 
 Taking a break early? Say `Soft Landing, save my place.` Look for a
-`portable-` ID to confirm the save.
+`portable-` ID. New saves include a `notes.txt` you can open even
+when you have no quota left.
 
 ## Manual installation
 

@@ -97,7 +97,10 @@ Give a short setup summary with the client, scope, version and mode
 (all chats, selected chats or manual saves). Name any pending trust or
 reload step. Report quota readings as unverified unless you saw one.
 An enabled plugin or a successful `limits --plugin` preview alone
-cannot confirm that hooks are running in this chat.
+cannot confirm that hooks are running in this chat. For either plugin,
+let the user know they can send `Use Soft Landing` on its own to see
+whether a reading is available. This also activates the current chat in
+selected mode. Leave this step to the user.
 
 Include one copyable command to review saves offline from a project
 folder. Use the actual installed CLI path, quoted for the user's shell.
