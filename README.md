@@ -5,8 +5,8 @@
 
 **Soft Landing watches your quota in Codex and Claude Code.** As you
 run low, it asks your agent to save progress and pause. After the reset,
-say `Continue.` in the same chat so your agent can check what ran and
-pick up where it left off.
+make `Continue.` your first message in the same chat. Your agent can
+check what ran and pick up where it left off.
 
 **Already at your limit?** [Review a save offline](INSTALLATION.md#review-a-save-offline).
 If you haven’t saved yet, keep the original chat.
@@ -21,17 +21,18 @@ Install Soft Landing for all my chats using
 https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
 ```
 
-- **Codex** · Reopen your chat. Review both commands in `/hooks` (CLI)
-  or **Settings → Hooks** (desktop, if available). Checks start once
-  you trust them.
-- **Claude Code** · Run `/soft-landing-quota` after a response to
-  see whether Claude reports usage.
+In **Codex**, reopen your chat. Review both commands in `/hooks` (CLI)
+or **Settings → Hooks** (desktop, if available). Checks start once
+you trust them.
 
 With **all chats** enabled, work as usual. For [selected chats](docs/AGENT-SETUP.md#choose-which-chats-to-protect),
 begin your first prompt with `Use Soft Landing.` This also works
 mid-conversation.
 
 > Use Soft Landing. Fix the login timeout and run the tests.
+
+In **Claude Code**, run `/soft-landing-quota` after the first reply
+to see whether Claude reports usage.
 
 [Read the instructions](INSTALL.md) · [Install manually](#manual-installation) · [OpenCode and Gemini CLI](#opencode-gemini-cli-and-manual-saves)
 
@@ -50,20 +51,20 @@ Choose two percentages from 0 to 100, higher one first.
 
 Both plugins are in beta. Codex checks the default ChatGPT profile.
 Claude Code uses the last limits it reported. Missing data or a sudden
-drop can leave you without a save. A held prompt never ran. Submit it
-again when quota recovers.
+drop can leave you without a save.
 
 ## Pick up where you left off
 
-If Soft Landing asked your agent to pause mid-task, return to the
-same chat after the reset and say
+**Paused mid-task?** After the reset, send `Continue.` first in the
+same chat. The [plugin](docs/AGENT-SETUP.md#after-a-pause) can remind
+your agent to verify the last action. Codex keeps the reminder across
+restarts. Claude Code needs the same running session.
 
-> Continue.
+If you already asked something else or work stopped abruptly, say
 
-The [plugin](docs/AGENT-SETUP.md#after-a-pause) can remind your agent
-to verify the last action. Codex keeps the reminder across restarts.
-Claude Code needs the same running session. For an abrupt stop, say
-`Use Soft Landing. Check what already ran and continue.`
+> Use Soft Landing. Check what already ran and continue.
+
+**Prompt held before it ran?** Send that prompt again when quota recovers.
 
 **Switching chats or agents?** Open the same project folder. Use the
 `portable-` ID from the original chat or ask your agent to find the save.
@@ -74,7 +75,8 @@ The agent can spot edits to files in the save, even when Git already
 listed them as modified. [Try it with a missing reply](docs/DEMO.md).
 If there’s no matching save, check the original chat and files first.
 
-Taking a break early? Say `Soft Landing, save my place.`
+Taking a break early? Say `Soft Landing, save my place.` Look for a
+`portable-` ID to confirm the save.
 
 ## Manual installation
 

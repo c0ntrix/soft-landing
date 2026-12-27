@@ -78,8 +78,10 @@ recorded a pause, say this in the original chat after the reset.
 
 > Use Soft Landing. Check what already ran and continue.
 
-After a restart, a change of topic or a switch to another agent, you can
-always ask for a review in the same project folder.
+After a restart, a change of topic or a switch to another agent, ask
+for a review in the **same project folder**. A subfolder has its own
+saves. If you use Git, check `git status --short --branch` before
+continuing. Two branches can have identical files.
 
 > Use Soft Landing. Review the save for the login fix. What changed and
 > what should I verify first?

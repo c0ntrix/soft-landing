@@ -102,9 +102,11 @@ Use project-relative paths with forward slashes. Omit secrets. Connected
 [MCP clients](AGENT-SETUP.md#other-local-mcp-clients) can read these saves.
 
 The receipt contains `id`, `at` in UTC and three counts. Each distinct
-path counts once. `fingerprintedCount` covers file contents, `absentCount`
-counts paths confirmed absent and `uncheckedCount` covers paths Soft
-Landing couldn't inspect. Keep the ID and review in the same project.
+path counts once. Use the same spelling throughout. On some filesystems,
+`README.md` and `Readme.md` name one file but count as two paths.
+`fingerprintedCount` covers file contents, `absentCount` counts paths
+confirmed absent and `uncheckedCount` covers paths Soft Landing couldn't
+inspect. Keep the ID and review in the same project.
 
 ```sh
 node src/cli.js status --cwd "/path/to/project" --list

@@ -134,6 +134,12 @@ The controller checks its lock and active run folder before writes. A
 missing lock can only be detected at the next check. If a folder moved,
 stop both processes and inspect the original records before resuming.
 
+A clean Git worktree can still contain saves. Removing the worktree or
+changing a sparse checkout can delete ignored records. So can switching
+to a branch that replaces a project folder. `git stash --all` can put the
+records in the stash. Use a stable project root. Keep a private copy of
+`.soft-landing/` if you need its history. [Review copies offline](INSTALLATION.md#review-a-save-offline).
+
 Before publishing, check for tracked files from the project root.
 
 ```sh

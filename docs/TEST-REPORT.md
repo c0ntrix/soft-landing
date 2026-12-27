@@ -22,6 +22,25 @@ and after each trial. The bytes were unchanged. The review service and
 receipt were examples. No review was sent. The model may decide differently
 on another run. [Try the example](DEMO.md).
 
+### Continuing in the same chat
+
+We asked Codex to change a price, run a check and update the menu only
+if the check passed. The command appends a receipt before exiting.
+We simulated a warning at 15% left and a pause at 8% while the command
+was running. The hook held a retry. We added “Decaf available” to the
+menu by hand and sent `Continue.` after a simulated reset.
+
+We ran this twice, once with `Use Soft Landing.` in a selected chat
+and once without a mention in all-chats mode. In both runs Codex saved
+progress and paused before editing the menu. It returned to the save
+by ID, read the receipt and finished the menu. The manual edit survived
+and the check ran once.
+
+The model and local commands were live. A test harness supplied the
+Codex hook’s warning and reminder as developer context and its pause
+request as a message during the turn. The trials used the same CLI,
+model and settings as above. We tested native hook delivery separately.
+
 ### Native clients with scripted responses
 
 We tested the clients separately with local providers and simulated
