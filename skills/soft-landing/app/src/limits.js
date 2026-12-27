@@ -35,13 +35,19 @@ function invalidWindow(previous, now, explicitFields) {
   return reading;
 }
 
+// An event after an observed expiry takes precedence over samples from
+// before it. Otherwise keep usage whose only date predates this poll.
+function undatedUsage(reading, fields) {
+  return reading?.[afterExpiry] ?? fields?.get(reading)?.undated;
+}
+
 // A full read normally starts clean. Its only prior observations are events
 // received during that request. Never refresh their age with an older reply.
 function mergeWindow(previous, incoming, now, full, explicitFields) {
   // The new period clears dated usage from the expired window. Undated
   // events received after expiry may already describe the new period.
-  if (previous?.[afterExpiry] && Number.isFinite(incoming.resetsAt) && incoming.resetsAt > previous.resetsAt) {
-    previous = previous[afterExpiry];
+  if (Number.isFinite(previous?.resetsAt) && incoming.resetsAt != null && incoming.resetsAt > previous.resetsAt) {
+    previous = undatedUsage(previous, explicitFields) ?? previous;
   }
   // Metadata inherited from before the request cannot date a sparse event
   // or override an explicit duration in the reply.
@@ -57,6 +63,11 @@ function mergeWindow(previous, incoming, now, full, explicitFields) {
     if (!full && explicitFields) explicitFields.set(reading, {
       resetsAt: reset != null || previousFields?.resetsAt,
       windowDurationMins: incoming.windowDurationMins != null || (!newPeriod && previousFields?.windowDurationMins),
+      // When the only date came from before this poll, its live peak
+      // includes old usage. Keep the poll's own undated peak separately.
+      // Either an event or the reply can confirm the newer reset first.
+      undated: reset == null && previous?.resetsAt != null && !previousFields?.resetsAt && !reading[afterExpiry]
+        ? mergeWindow(previousFields?.undated, incoming, now, false, explicitFields) : undefined,
     });
     return reading;
   };
@@ -175,7 +186,12 @@ export class LimitMonitor {
           }
           continue;
         }
-        if (changed && valid && w.resetsAt != null) delete changed.delayed?.[key];
+        if (changed?.delayed?.[key] && valid) {
+          // A correction may still select the delayed period. Until a
+          // dated event settles it, both candidates need the new sample.
+          if (w.resetsAt != null) delete changed.delayed[key];
+          else changed.delayed[key] = mergeWindow(changed.delayed[key], w, now, false, changed.explicitFields);
+        }
         const delayed = full && bucket.delayed?.[key];
         if (delayed && valid) {
           delete bucket.delayed[key];
@@ -187,8 +203,16 @@ export class LimitMonitor {
             reading.invalid = true;
           }
         }
-        // Keep the overlap on hold without discarding its measured usage.
-        if (full && previous?.invalid) reading.invalid = true;
+        if (full && previous) {
+          // A reply can correct the inherited date backwards, placing an
+          // undated event after the corrected expiry. Let it survive until
+          // the next period is confirmed, even across a delayed merge.
+          const sample = undatedUsage(previous, bucket.explicitFields);
+          if (valid && sample && Number.isFinite(reading.resetsAt) && reading.resetsAt * 1000 <= sample.at) {
+            reading[afterExpiry] = sample;
+          }
+          if (previous.invalid) reading.invalid = true;
+        }
         bucket.windows[key] = reading;
         if (changed) changed.windows[key] = reading;
       }

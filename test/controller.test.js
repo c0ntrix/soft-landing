@@ -308,6 +308,48 @@ test('a one-second correction to the reset cannot hide a critical event during t
   assert.equal(c.state.limits.windows[0].remaining, 10);
   assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false);
 });
+test('a reset correction during the final check cannot erase an undated hold', async t => {
+  const { c, rpc } = create();
+  t.after(() => c.close());
+  rpc.used = 89;
+  await c.prepare({ goal: 'Check the draft.' });
+  c.once('running', () => complete(rpc));
+  const pending = holdRequest(rpc, 'account/rateLimits/read');
+  const running = c.run();
+  await pending.started;
+  for (const params of [quota(91, null), quota(89, defaultReset + 1)]) {
+    rpc.emit('notification', { method: 'account/rateLimits/updated', params });
+  }
+  pending.reply(quota(89, defaultReset + 1));
+  await assert.rejects(running, /before turn start/);
+  assert.equal(c.state.status, 'waiting-for-budget');
+  assert.equal(c.state.limits.windows[0].remaining, 9);
+  assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false);
+});
+
+test('a final read straddling a reset can retire the previous period’s hold', async t => {
+  const { c, rpc } = create();
+  t.after(() => c.close());
+  const start = defaultReset - 1;
+  let now = start * 1000;
+  c.now = () => now;
+  rpc.used = 89;
+  await c.prepare({ goal: 'Check the draft.' });
+  now += 100;
+  c.acceptLimits(quota(96));
+  c.once('running', () => complete(rpc));
+  const pending = holdRequest(rpc, 'account/rateLimits/read');
+  const running = c.run();
+  await pending.started;
+  now += 150;
+  c.acceptLimits(quota(3, null));
+  now += 1200;
+  pending.reply(quota(5, defaultReset + 18000));
+  assert.equal((await running).status, 'turn-completed');
+  assert.equal(c.state.limits.windows[0].remaining, 95);
+  assert.equal(rpc.calls.filter(x => x.method === 'turn/start').length, 1);
+});
+
 for (const boundary of ['reset', 'stale reading', 'stricter weekday', 'new warning']) {
   test(`recheck quota when saving a start crosses a ${boundary}`, async t => {
     let now = Date.parse('2026-12-28T22:59:59.999Z');

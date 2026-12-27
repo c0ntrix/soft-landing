@@ -427,6 +427,39 @@ test('a sparse update cannot use a preflight reset to discard a critical overlap
   }
 });
 
+test('a later reset drops the preflight peak without dropping undated events during the read', () => {
+  for (const slot of ['primary', 'secondary', 'individual']) {
+    const data = (usedPercent, resetsAt, windowDurationMins) => ({ rateLimits: slot === 'individual'
+      ? { individualLimit: { remainingPercent: 100 - usedPercent, resetsAt } }
+      : { [slot]: { usedPercent, resetsAt, windowDurationMins } } });
+    for (const [old, samples, expected] of [[96, [3, 5], 5], [96, [91, 4], 91], [4, [5, 98], 98]]) {
+      for (const datedUpdate of [false, true]) {
+        const m = make(), updates = new Map();
+        m.ingest(data(old, reset, 300), now, true);
+        m.ingest(data(samples[0], null, 600), now + 1, false, updates);
+        m.ingest(data(samples[1]), now + 2, false, updates);
+        if (datedUpdate) m.ingest(data(2, reset + 1), now + 3, false, updates);
+        const result = m.ingest(data(4, reset + 1, 1200), now + 4, true, updates);
+        assert.equal(result.windows[0].usedPercent, expected);
+        assert.equal(result.windows[0].resetsAt, reset + 1);
+        assert.equal(result.windows[0].at, now + (datedUpdate ? 3 : 2));
+        if (slot !== 'individual') assert.equal(result.windows[0].windowDurationMins, 600);
+        assert.equal(result.canStart, expected < 90);
+      }
+    }
+  }
+});
+
+test('an inherited reset needs a later confirmed period before discarding the old peak', () => {
+  for (const reply of [null, window(4, null), window(4, reset), window(4, reset - 1), window(4, NaN)]) {
+    const m = make(), updates = new Map();
+    m.ingest({ rateLimits: { primary: window(96) } }, now, true);
+    m.ingest({ rateLimits: { primary: { usedPercent: 3 } } }, now + 1, false, updates);
+    const result = m.ingest({ rateLimits: { primary: reply } }, now + 2, true, updates);
+    assert.equal(result.canStart, false);
+  }
+});
+
 test('an expired reset cannot date a later usage-only event during a pending read', () => {
   const expires = now / 1000 + 1;
   for (const slot of ['primary', 'secondary']) {
@@ -523,6 +556,23 @@ test('a delayed reset cannot consume undated usage observed at or after its expi
   }
 });
 
+test('a corrected expiry cannot consume undated usage already observed at the boundary', () => {
+  const end = now / 1000;
+  const data = (usedPercent, resetsAt) => ({ rateLimits: { primary: { usedPercent, resetsAt } } });
+  for (const delayed of [false, true]) {
+    for (const [old, recent] of [[5, 98], [98, 5]]) {
+      const m = make(), updates = new Map();
+      m.ingest(data(old, end + 1), now - 1, true);
+      m.ingest(data(recent), now, false, updates);
+      if (delayed) m.ingest(data(5, end), now + 2, false, updates);
+      assert.equal(m.ingest(data(5, end), now + 3, true, updates).health, 'unknown');
+      const fresh = m.ingest(data(5, reset), now + 4);
+      assert.equal(fresh.windows[0].usedPercent, recent);
+      assert.equal(fresh.canStart, recent < 90);
+    }
+  }
+});
+
 test('a late event explicitly tied to the old period cannot block a confirmed reset', () => {
   const m = make(), updates = new Map(), expires = now / 1000 + 1;
   m.ingest(payload(5, 5, expires), now, false, updates);
@@ -556,6 +606,22 @@ test('an update with usage alone cannot hide five-hour thresholds in the full re
   assert.equal(result.canStart, false);
   assert.equal(result.windows[0].profiled, true);
   assert.equal(result.windows[0].resetsAt, resetsAt);
+});
+
+test('a delayed date cannot eclipse a later explicit window duration in the same poll', () => {
+  const date = monday / 1000 + 300;
+  const data = (usedPercent, resetsAt, windowDurationMins) =>
+    ({ rateLimits: { primary: { usedPercent, resetsAt, windowDurationMins } } });
+  for (const [old, latest] of [[10080, 300], [300, 10080]]) {
+    const m = make(berlin({ mon: stricter })), updates = new Map();
+    m.ingest(data(5, date + 1, old), monday, true);
+    m.ingest(data(5, date, old), monday + 1, false, updates);
+    m.ingest(data(76, null, latest), monday + 2, false, updates);
+    const result = m.ingest(data(5, date, old), monday + 3, true, updates);
+    assert.equal(result.windows[0].windowDurationMins, latest);
+    assert.equal(result.windows[0].at, monday + 2);
+    assert.equal(result.canStart, latest !== 300);
+  }
 });
 
 test('a delayed expired window cannot give inherited durations priority over the full reply', () => {
