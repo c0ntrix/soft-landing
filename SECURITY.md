@@ -15,7 +15,9 @@ before opening it. Keep your normal backups.
   outside the agent's tool sandbox. Codex supplies prompt or tool data on
   stdin. The hook checks the event type, hashes the chat and turn IDs and
   recognizes an invitation at the start of a user prompt. It discards the
-  body. It reads limits through a short-lived local Codex app-server
+  body. For large tool events, it discards long strings while reading the
+  event to keep processing memory bounded. It reads limits through a
+  short-lived local Codex app-server
   with apps, plugins and hooks disabled. Codex contacts its account
   service. This read starts no model turn.
 - **Claude Code plugin** · A [mod](https://code.claude.com/docs/en/plugins/mods/overview)

@@ -1,41 +1,12 @@
-import { hash } from 'node:crypto';
 import { pluginSettings } from '../soft-landing/app/src/config.js';
 import { percentage } from '../soft-landing/app/src/limits.js';
 import { assess, checkProfile } from '../soft-landing/app/src/plugin-quota.js';
+import { readEvent } from './event.mjs';
 import { beginCheck, chatEnabled, rememberPause, takePause } from './checks.mjs';
 
 export { checkProfile };
 
 const failure = { systemMessage: 'Soft Landing could not check the default Codex profile. No automatic pause for this event.' };
-const maxEvent = 4 * 1024 * 1024;
-
-// Keep only hashed identities and an explicit invitation at the very start
-// of a user prompt. Never search tool output or store the hook payload.
-async function readEvent(event, input) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of input) {
-    size += chunk.length;
-    if (size <= maxEvent) chunks.push(chunk);
-  }
-  if (size > maxEvent) return { oversized: true };
-  const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
-  if (data?.hook_event_name !== event) throw new Error('Unexpected event');
-  const valid = id => typeof id === 'string' && id.length > 0 && id.length < 256;
-  if (!valid(data.session_id)) return {};
-  const foreground = data.agent_id == null;
-  // A child should never throttle the pause notice for the main chat,
-  // even when a client reuses its parent's session and turn IDs.
-  const key = [data.session_id, data.turn_id];
-  if (!foreground) key.push('child');
-  return {
-    session: hash('sha256', data.session_id),
-    foreground,
-    key: valid(data.turn_id) ? hash('sha256', JSON.stringify(key)) : undefined,
-    invite: event === 'UserPromptSubmit' && foreground && typeof data.prompt === 'string' &&
-      /^\s*Use Soft Landing\.(?:\s|$)/i.test(data.prompt),
-  };
-}
 
 function describe(window) {
   if (!window) return 'usage blocked.';
@@ -99,7 +70,7 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
   }
   if (policy.onMentionOnly) {
     if (context.oversized) {
-      return { systemMessage: 'Soft Landing could not verify activation for an event over 4 MiB. No check this time. To enable checks, start a short prompt with "Use Soft Landing."' };
+      return { systemMessage: 'Soft Landing could not verify activation for an event over 4 MiB. No check this time. To confirm checks, start a short prompt with "Use Soft Landing."' };
     }
     try { if (!chatEnabled(env.PLUGIN_DATA, context.session, context.invite)) return {}; }
     catch { return { systemMessage: 'Soft Landing could not verify activation for this chat. No automatic pause for this event.' }; }
@@ -116,7 +87,12 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
     const response = context.invite && policy.onMentionOnly && result.level === 'ok'
       ? { systemMessage: 'Soft Landing is checking quota in this chat.' }
       : notice(event, result.level, result.window);
-    if (context.foreground && tool && result.level === 'pause') rememberPause(env.PLUGIN_DATA, context.session);
+    if (tool && result.level === 'pause' && context.foreground !== false) {
+      const remembered = context.foreground && rememberPause(env.PLUGIN_DATA, context.session);
+      if (!remembered) {
+        response.systemMessage += ' After the reset, ask “Use Soft Landing. Check what already ran and continue.”';
+      }
+    }
     return remind(event, env.PLUGIN_DATA, context, response);
   } finally { cache.release?.(); }
 }

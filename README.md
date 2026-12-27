@@ -55,13 +55,15 @@ again when quota recovers.
 **Still at your limit?** [Review a save offline](INSTALLATION.md#review-a-save-offline).
 You don’t need a working chat or an account.
 
-If work paused mid-task, return to the same chat after the reset and say
+If Soft Landing asked your agent to pause mid-task, return to the
+same chat after the reset and say
 
 > Continue.
 
-The [plugin](docs/AGENT-SETUP.md#after-a-pause) reminds your agent to
-verify the last action. Codex remembers across restarts. Claude Code
-needs the same running session.
+The [plugin](docs/AGENT-SETUP.md#after-a-pause) can remind your agent
+to verify the last action. Codex keeps the reminder across restarts.
+Claude Code needs the same running session. For an abrupt stop, say
+`Use Soft Landing. Check what already ran and continue.`
 
 **Switching chats or agents?** Open the same project folder. Use the
 `portable-` ID from the original chat or ask your agent to find the save.

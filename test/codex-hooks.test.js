@@ -129,6 +129,72 @@ function checkMarkers(dir, count) {
   }
 }
 
+test('a large tool reply can pause the selected chat and still remind it after the reset', async t => {
+  const { run, reads, env, home } = fixture(t);
+  writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
+  const session = 'chat with \\" and 🪂';
+  const base = { hook_event_name: tool, session_id: session, turn_id: 'tool' };
+  const invited = JSON.stringify({ ...base, hook_event_name: prompt, prompt: 'Use Soft Landing. Write a draft.' });
+  assert.match((await run(prompt, 20, '', '', invited)).systemMessage, /20% remaining/);
+  const output = 'a\\b"c\\'.repeat(650000) + '","session_id":"other","agent_id":"x';
+  const raw = extra => JSON.stringify({ tool_response: { data: output, private: 'never cache' }, ...base, ...extra });
+  assert.deepEqual(await run(tool, 8, '', '', raw({ session_id: 'other' })), {});
+  assert.equal(reads(), 1);
+  const result = await run(tool, 8, '', '', raw({}));
+  assert.match(result.hookSpecificOutput?.additionalContext ?? '', /Save now and end this turn/);
+  assert.doesNotMatch(JSON.stringify(result), /private|other|never cache/);
+  assert.equal((await run(prompt, 8, 'retry', session)).decision, 'block');
+  assert.match((await run(prompt, 80, 'next', session)).hookSpecificOutput.additionalContext, /verify the last action/);
+  assert.deepEqual(await run(prompt, 80, 'later', session), {});
+  assert.doesNotMatch(readFileSync(join(env.PLUGIN_DATA, 'recent-checks.json'), 'utf8'), /never cache|private|other|agent_id/);
+});
+
+test('a trailing attachment can be elided even when the remaining tool event is exactly 4 MiB', async t => {
+  const { run, reads, home } = fixture(t);
+  writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
+  await run(prompt, 20, '', '', JSON.stringify({ ...JSON.parse(payload(prompt)), prompt: 'Use Soft Landing.' }));
+  const header = { ...JSON.parse(payload(tool)), rows: Array(4083).fill('x'.repeat(1024)) };
+  const compact = JSON.stringify({ ...header, attachment: '' });
+  const padding = ' '.repeat(4 * 1024 * 1024 - Buffer.byteLength(compact));
+  const large = padding + JSON.stringify({ ...header, attachment: 'x'.repeat(5120) });
+  assert.match((await run(tool, 1, '', '', ' ' + large)).systemMessage, /activation.*4 MiB/);
+  assert.equal(reads(), 1);
+  assert.match((await run(tool, 1, '', '', large)).systemMessage, /pause/);
+  assert.equal(reads(), 2);
+});
+
+test('elision cannot make a malformed oversized result identify a selected chat', async t => {
+  const { run, reads, home } = fixture(t);
+  writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
+  await run(prompt, 20, '', '', JSON.stringify({ ...JSON.parse(payload(prompt)), prompt: 'Use Soft Landing.' }));
+  const prefix = Buffer.from('{"tool_response":"' + 'x'.repeat(4 * 1024 * 1024));
+  const tail = Buffer.from('",' + payload(tool).slice(1));
+  for (const invalid of ['\\a', '\\uf00?', '\n', Buffer.of(0xff)]) {
+    const raw = Buffer.concat([prefix, Buffer.from(invalid), tail]);
+    assert.match((await run(tool, 8, '', '', raw)).systemMessage, /activation.*4 MiB/);
+  }
+  assert.equal(reads(), 1);
+  assert.deepEqual(await run(prompt, 80, 'next'), {});
+});
+
+test('identity after a large split tool string keeps a child separate from its parent', async t => {
+  const { run, env } = fixture(t);
+  const raw = Buffer.from(JSON.stringify({
+    tool_response: ['🪂'.repeat(1100000) + '\\\\"', { session_id: 'unrelated' }],
+    ...JSON.parse(payload(tool)), agent_id: 'background child',
+  }));
+  const check = async config => new LimitMonitor(config).ingest({ rateLimits: { primary: { usedPercent: 92 } } }, Date.now(), true);
+  // Split inside a multi-byte character and across a run of JSON backslashes.
+  const first = raw.indexOf('🪂') + 1;
+  const second = raw.indexOf('\\\\') + 1;
+  const input = Readable.from([raw.subarray(0, first), raw.subarray(first, second), raw.subarray(second)]);
+  assert.match((await quotaHook(tool, { env, input, check })).systemMessage, /pause/);
+  assert.deepEqual(await run(prompt, 80, 'other'), {});
+  assert.deepEqual(await run(prompt, 80, 'other', 'unrelated'), {});
+  assert.match((await run(tool, 8)).systemMessage, /pause/);
+  assert.match((await run(prompt, 80, 'next')).hookSpecificOutput.additionalContext, /verify the last action/);
+});
+
 test('a pause before the first turn ID can still leave a reminder for this chat', async t => {
   const { run } = fixture(t);
   const raw = JSON.stringify({ hook_event_name: tool, session_id: 'chat' });
@@ -195,12 +261,28 @@ test('an invalid threshold pair on the next admitted prompt preserves the recove
   assert.deepEqual(await run(prompt, 88, 'three'), {});
 });
 
+test('a pause without a writable marker gives an explicit pickup prompt', async t => {
+  const { run, env } = fixture(t);
+  writeFileSync(env.PLUGIN_DATA, 'private');
+  for (const raw of [payload(tool), payload(tool, '', ''), JSON.stringify({
+    ...JSON.parse(payload(tool)), tool_response: Array(4200).fill('x'.repeat(1024)),
+  })]) {
+    const reply = await run(tool, 5, '', '', raw);
+    assert.match(reply.systemMessage, /pause.*After the reset.*Use Soft Landing\. Check what already ran and continue\./);
+    assert.match(reply.hookSpecificOutput.additionalContext, /Save now and end this turn/);
+    assert.doesNotMatch(JSON.stringify(reply), /private/);
+  }
+  assert.equal(readFileSync(env.PLUGIN_DATA, 'utf8'), 'private');
+  assert.deepEqual(await run(prompt, 99), {});
+});
+
 test('a damaged recovery marker never gets deleted or changes a quota decision', async t => {
   const { run, env } = fixture(t);
   await run(tool, 5);
   const name = readdirSync(env.PLUGIN_DATA).find(file => file.startsWith('paused-'));
   const privateFile = join(env.PLUGIN_DATA, name, 'notes');
   writeFileSync(privateFile, 'private');
+  assert.match((await run(tool, 5, 'again')).systemMessage, /After the reset.*Check what already ran/);
   assert.deepEqual(await run(prompt, 98, 'two'), {});
   assert.equal((await run(prompt, 8, 'three')).decision, 'block');
   assert.equal(readFileSync(privateFile, 'utf8'), 'private');

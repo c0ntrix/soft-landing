@@ -73,6 +73,11 @@ Claude Code keeps the reminder in the running session. Neither plugin
 can confirm that the model followed it. If a prompt was held before
 it ran, submit it again. Nothing is queued for automatic delivery.
 
+If your agent stopped abruptly or you’re unsure whether the plugin
+recorded a pause, say this in the original chat after the reset.
+
+> Use Soft Landing. Check what already ran and continue.
+
 After a restart, a change of topic or a switch to another agent, you can
 always ask for a review in the same project folder.
 
@@ -111,10 +116,12 @@ installation needed to resume the same chat to see both hooks.
   At the pause threshold it asks Codex to save and end the turn.
   The running model can keep working. Parallel calls may already be in flight.
 
-In **Only when I ask** mode, a hook event larger than 4 MiB can’t
-identify the chat. The plugin warns and skips that check. If the
-invitation was part of a large paste, send a short prompt starting
-with `Use Soft Landing.` before continuing.
+The Codex hook can skip long strings in tool results, such as an image,
+to fit the chat information into 4 MiB. If the remaining data or an
+incoming prompt exceeds that limit, the hook can’t identify the chat.
+**Only when I ask** warns and skips that check. Send a short prompt
+starting with `Use Soft Landing.` to confirm checks. In all chats mode,
+the quota check still runs but a pause reminder may be unavailable.
 
 To change the default 20/10 pair, create `~/.codex/soft-landing.json`
 or put the file in your custom `CODEX_HOME`. Keep your existing settings

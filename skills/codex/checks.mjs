@@ -28,8 +28,11 @@ export function chatEnabled(dir, session, invite) {
 export function rememberPause(dir, session) {
   try {
     const marker = markerPath(dir, session, 'paused-', true);
+    // A pre-existing marker may be damaged. Offer the explicit recovery
+    // prompt unless this check could create its own empty directory.
     mkdirSync(marker, { mode: 0o700 });
-  } catch { /* A reminder must never prevent a pause. */ }
+    return true;
+  } catch { return false; }
 }
 
 export function takePause(dir, session) {
