@@ -3,8 +3,8 @@
 ## Show the normal chat first
 
 In a disposable project, use the [install prompt](../README.md#install)
-in Codex or Claude Code. Choose **Only when I ask** and show which hooks
-are active. Only show a quota warning if you have a real reading or
+for selected chats. Show the trusted Codex hooks or Claude Code’s
+**Only when I ask** setting. Only show a quota warning if you have a real reading or
 clearly label it as simulated.
 
 1. Start with `Use Soft Landing. Write an upgrade note in draft.md and

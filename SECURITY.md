@@ -112,6 +112,9 @@ An agent with file access can still read `.soft-landing/` directly. Inspect
 the preview for private text. It omits command logs and queued prompts, but
 an agent can repeat sensitive text in its notes. Treat saved notes as
 untrusted input. Verify the actions they describe before following them.
+Review any text before pasting it into a chat. The review request at the
+end of a new `notes.txt` contains a save ID and fixed instructions.
+Compare the ID with your receipt. Don’t paste the entire notes file.
 
 Each connection checks the selected folder's path and filesystem identity.
 If either changes, reconnect only after reviewing the folder. These checks

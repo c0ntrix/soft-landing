@@ -81,8 +81,16 @@ Soft Landing MCP clients connected to the same project. Keep secrets out.
 
 If work stopped mid-task, wait for quota to recover. A five-hour reset
 can still leave you at the weekly limit. Check both readings if the
-plugin reports two holds. In the original chat, say
-`Continue.` The plugin attaches a short reminder to the first prompt it
+plugin reports two holds.
+
+**An action may have gone through.** In the original chat, ask for
+verification before another attempt.
+
+> Use Soft Landing. Check whether the review request went through.
+> Show me what you found before sending anything again.
+
+**The next step is clear.** Send `Continue.` in the original chat.
+The plugin attaches a short reminder to the first prompt it
 lets through after asking Codex to pause or stopping a Claude Code tool
 batch. It asks the agent to verify the last action if you’re continuing
 the interrupted task. A different request also uses up the reminder.
@@ -90,8 +98,9 @@ Sending just `Use Soft Landing` leaves it for the next request.
 
 Codex remembers the pause across restarts when plugin data is available.
 Claude Code keeps the reminder in the running session. Neither plugin
-can confirm that the model followed it. If a prompt was held before
-it ran, submit it again. Nothing is queued for automatic delivery.
+can confirm that the model followed it. If the task never started,
+resend the first prompt. A held follow-up doesn’t tell you whether
+earlier work finished. Nothing is queued for automatic delivery.
 
 If your agent stopped abruptly or you’re unsure whether the plugin
 recorded a pause, say this in the original chat after the reset.
@@ -106,7 +115,12 @@ continuing. Two branches can have identical files.
 > Use Soft Landing. Review the save for the login fix. What changed and
 > what should I verify first?
 
-Include the `portable-` ID from the original chat when you have it.
+If you have the save, you can skip describing the task. Copy just the
+last paragraph of `notes.txt`, starting with `Use Soft Landing.` It
+includes the exact ID and asks for a review without edits or retries.
+You can also get the request from [the offline picker](../INSTALLATION.md#review-a-save-offline).
+For older notes, include the `portable-` ID from the original chat.
+
 If a later save has exactly the same goal, the review flags it without
 switching IDs. A reply can go missing after the agent saves. Verify the
 last action even if no files changed.
@@ -134,8 +148,8 @@ installation needed to resume the same chat to see both hooks.
 
 - **Before a prompt**, Soft Landing checks the default profile’s quota.
   At or below the pause threshold, the prompt is held before dispatch.
-  A held prompt can't save work. Submit it again in the
-  same chat once quota has recovered.
+  A held prompt can’t save work. If the task never started, submit
+  it again in the same chat once quota has recovered.
 - **During a turn**, a successful tool call can trigger another check
   after a minute. The first tool after a warning or a held follow-up
   can check sooner.
@@ -148,7 +162,8 @@ An earlier command may still have finished. If another message in the
 same batch went through, Codex can keep working. Soft Landing rechecks
 at the next tool result and remembers to ask for verification if it
 recognized the interrupted turn. That requires a matching entry in
-the local cache (up to 16 turns, six hours). If you're unsure, ask
+the local cache (up to 16 turns, six hours). A missing reminder can
+mean that the entry expired. If you’re unsure, ask
 `Use Soft Landing. Check what already ran and continue.` after the reset.
 
 The Codex hook can skip long strings in tool results, such as an image,

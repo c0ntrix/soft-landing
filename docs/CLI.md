@@ -118,6 +118,16 @@ file shows the observations at save time. If the disk fills up while
 creating the copy, the receipt can include `notesUnavailable: true`.
 Keep the ID. Reviews use `state.json` and still work without the copy.
 
+From beta 8, the last paragraph of new notes is a request you can paste
+into a chat with the skill in the original project folder. Check the ID
+against your receipt. Copy from `Use Soft Landing.` to the end. The
+request asks the agent to check that save and stop before making edits
+or retrying actions. It doesn’t grant or restrict permissions.
+
+For an older save, `status --pick` can print the same request. A moved
+project still supports offline review. Its saved text hasn’t changed,
+so use the request only in the original location.
+
 ```sh
 node src/cli.js status --cwd "/path/to/project" --list
 node src/cli.js review --cwd "/path/to/project" --list

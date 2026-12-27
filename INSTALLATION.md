@@ -71,9 +71,13 @@ Review the destination before confirming. The installer can replace an
 existing copy. Project installs can add a `skills-lock.json` file.
 Add `-g` to install for your user account instead.
 
-**Return to the same conversation.** Ask
-`Soft Landing, save my place.` Look for an ID starting with `portable-`. Use
-`Soft Landing, review my last save.` when you return.
+**Use your usual chat.** Start with `Use Soft Landing. Fix the login
+timeout and save my place after the tests pass.` You can also ask to
+save at any time. Look for an ID starting with `portable-`.
+
+To check the result later, open the original project folder. Copy
+the review request at the end of `notes.txt` into a chat with the skill.
+For an older save, include its ID when asking what changed.
 [Commands and reload instructions](docs/AGENT-SETUP.md#use-your-existing-chat)
 
 ### Manual installation

@@ -49,8 +49,10 @@ For **selected chats**, include Soft Landing in your first prompt.
 
 > Use Soft Landing. Fix the login timeout and run the tests.
 
-For **all chats**, just give your task. If Codex is already working,
-you can turn checks on with `Use Soft Landing. Check what already ran and continue.`
+If Codex is already working, you can still turn on checks with
+`Use Soft Landing. Check what already ran and continue.`
+
+For **all chats**, just give your task.
 
 **Check setup.** In Codex CLI, a prompt starting with `Use Soft Landing.`
 should show your mode, quota and limits in a **Hook** message.
@@ -98,8 +100,11 @@ If you already asked something else or work stopped abruptly, say
 **First prompt held?** Resend it when quota recovers. If work had already
 started, check what ran first.
 
-**Switching chats or agents?** Open the same project folder. Use the
-`portable-` ID from the original chat or ask your agent to find the save.
+**Switching chats or agents?** Open the original project folder.
+In new `notes.txt` files, copy the last paragraph starting with `Use Soft Landing.`
+It includes the exact save ID and asks for a review without edits or retries.
+
+For older saves, include the ID if you have it or describe the task.
 
 > Use Soft Landing. Find my save about the login timeout. What changed?
 
