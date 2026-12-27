@@ -1,11 +1,13 @@
 import { lstatSync, mkdirSync, rmdirSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { join } from 'node:path';
+import { pluginDirectory } from '../soft-landing/app/src/config.js';
 import { readSmallJson } from '../soft-landing/app/src/inputs.js';
 import { atomicJson } from '../soft-landing/app/src/store.js';
 
 // Both markers use only the chat hash. A turn ID isn't always available.
 function markerPath(dir, session, prefix, create) {
-  if (!/^[a-f0-9]{64}$/.test(session) || !dir || !isAbsolute(dir)) throw new Error('Missing chat identity or plugin data');
+  if (!/^[a-f0-9]{64}$/.test(session) || !dir) throw new Error('Missing chat identity or plugin data');
+  dir = pluginDirectory(dir);
   if (create) mkdirSync(dir, { recursive: true, mode: 0o700 });
   const root = lstatSync(dir, { throwIfNoEntry: false });
   if (!root) return;
@@ -82,9 +84,10 @@ function recent(file, now) {
 // Only after-tool events may skip a read. Never use cached quota to decide
 // whether a prompt runs. Missing or damaged storage costs an extra check.
 export function beginCheck(dir, key, tool, now) {
-  if (!key || !dir || !isAbsolute(dir)) return {};
+  if (!key || !dir) return {};
   let release;
   try {
+    dir = pluginDirectory(dir);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (!lstatSync(dir).isDirectory()) return {};
     if (tool) {

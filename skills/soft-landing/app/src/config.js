@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { parseStoredJson, readInputFile, readSmallJson } from './inputs.js';
@@ -50,12 +51,24 @@ function checkKeys(value, allowed, label) {
   }
 }
 
+// POSIX follows links before "..", while join() collapses them first.
+// Resolve only through the last ".." so the data folder can still be
+// created if missing or rejected by lstat if it's a symlink.
+export function pluginDirectory(path) {
+  if (!isAbsolute(path)) throw new Error('Expected an absolute plugin directory');
+  if (process.platform === 'win32') return path;
+  const parts = path.split('/');
+  const parent = parts.lastIndexOf('..');
+  if (parent < 0) return path;
+  const prefix = realpathSync.native(parts.slice(0, parent + 1).join('/'));
+  return join(prefix, ...parts.slice(parent + 1));
+}
+
 // Never load quota policy from the project being edited. The opt-in hooks
 // and an explicit "limits --plugin" check use the same local settings.
 export function pluginSettings(env) {
   try {
-    const home = env.CODEX_HOME || join(homedir(), '.codex');
-    if (!isAbsolute(home)) throw new Error('Expected an absolute Codex home');
+    const home = env.CODEX_HOME ? pluginDirectory(env.CODEX_HOME) : join(pluginDirectory(homedir()), '.codex');
     const file = readSmallJson(join(home, 'soft-landing.json'));
     if (file !== undefined) checkKeys(file, ['warningRemaining', 'handoffRemaining', 'weekdayThresholds', 'onMentionOnly'], 'plugin');
     const { onMentionOnly = false, ...thresholds } = file ?? {};
