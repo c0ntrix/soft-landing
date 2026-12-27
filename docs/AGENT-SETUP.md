@@ -221,15 +221,37 @@ stronger controls of a separate supervised run, see
 ## Claude Code plugin
 
 Use a Claude Code version with [mods](https://code.claude.com/docs/en/plugins/mods/overview),
-Git and Node.js 22+. We tested Claude Code 2.1.358. In the conversation
-where you’re working, run
+Git and Node.js 22+. Choose **one** installation method.
+
+**In your current chat**
 
 ```text
 /plugin install soft-landing --marketplace c0ntrix/soft-landing
 ```
 
-Review the marketplace and the installation scope. The plugin leaves
-your status line in place. If the command is missing, try `/reload-plugins`.
+Review the marketplace and installation scope. To choose chats individually,
+enable **Only when I ask** in the plugin’s settings in `/config` before your
+first task.
+
+**In a terminal, for selected chats** · For a fresh install across
+projects with Claude Code 2.1.358, run
+
+```sh
+claude plugin install soft-landing --marketplace c0ntrix/soft-landing --config on_mention_only=true --json
+```
+
+Check `configApplied`. A value of `false` means the plugin can be
+installed while the setting is still off. Confirm **Only when I ask**
+in `/config`. The two percentage fields are optional and default to
+20% and 10%.
+
+**Project installs** · `--scope project` and `--scope local` limit
+where Claude Code enables the plugin. In 2.1.358 the marketplace and
+**Only when I ask** preference were stored in the user profile for
+both scopes. Use a session override for a temporary change.
+
+Both methods leave your status line in place. If the status command
+is missing, try `/reload-plugins`.
 
 | In your Claude Code chat | Effect |
 | --- | --- |

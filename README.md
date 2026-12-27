@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/banner.svg" alt="Soft Landing" width="100%"></h1>
 
 <p align="center"><strong>Save your place before your coding agent hits a usage limit.</strong></p>
-<p align="center"><a href="#install">Install</a> · <a href="docs/DEMO.md">Try the demo</a> · <a href="#when-should-it-pause">Set your limits</a> · <a href="docs/AGENT-SETUP.md">Agent setup</a> · <a href="INSTALLATION.md#1-download-your-zip">Downloads</a></p>
+<p align="center"><a href="#install">Install</a> · <a href="docs/DEMO.md">Demo</a> · <a href="#when-should-it-pause">Limits</a> · <a href="INSTALLATION.md#1-download-your-zip">Downloads</a></p>
 
 **Soft Landing watches your quota in Codex and Claude Code.** As you
 run low, the plugin asks your agent to save progress and pause.
@@ -40,8 +40,9 @@ https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
 
 In **Codex**, reopen the chat. Review and trust both commands in
 `/hooks` (CLI) or **Settings → Hooks** (desktop, if available).
-In **Claude Code**, turn on **Only when I ask** in `/config` for
-selected chats. Leave it off for all chats.
+In **Claude Code**, check **Only when I ask** in `/config` if the
+installer couldn’t confirm the mode. Use it for selected chats and
+leave it off for all chats.
 
 ## Start work
 
@@ -57,7 +58,7 @@ For **all chats**, just give your task.
 **Check setup.** In Codex CLI, a prompt starting with `Use Soft Landing.`
 should show your mode, quota and limits in a **Hook** message.
 In Claude Code, run `/soft-landing-quota` after the first reply.
-[Check the mode or troubleshoot](docs/AGENT-SETUP.md#choose-which-chats-to-protect)
+[Agent setup and troubleshooting](docs/AGENT-SETUP.md#choose-which-chats-to-protect)
 
 **No reading, or taking a break early?** While you can still send
 prompts, say `Soft Landing, save my place.` Look for a `portable-` ID.

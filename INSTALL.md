@@ -52,32 +52,53 @@ that a prompt starting with `Use Soft Landing.` starts checks for that chat.
 
 ## Claude Code
 
-Use a version with plugin mods, Git and Node.js 22+. Both modes use
-the same plugin. Check `claude plugin marketplace list --json` and
-`claude plugin list --json` first. If the plugin is missing, run the
-following in the user's normal Claude Code environment.
+Use a version with plugin mods, Git and Node.js 22+. Work in the
+requested Claude Code profile and scope. Check
+`claude plugin marketplace list --json` and `claude plugin list --json`.
+Leave disabled plugins disabled. Keep existing status lines.
+
+**Scope matters.** These commands install across projects. `--scope project`
+and `--scope local` limit where the plugin is enabled. The marketplace
+and **Only when I ask** setting can still apply across the profile. For
+a project-only request, explain this before installing. Don’t change
+profile defaults when the request covers just one project.
+
+For a **new install**, choose one command.
+
+**Selected chats** · Check `claude plugin install --help` for `--config`.
+
+```sh
+claude plugin install soft-landing --marketplace c0ntrix/soft-landing --config on_mention_only=true --json
+```
+
+**All chats**
 
 ```sh
 claude plugin install soft-landing --marketplace c0ntrix/soft-landing
 ```
 
-If the client needs interactive confirmation, give the user the in-chat
-command `/plugin install soft-landing --marketplace c0ntrix/soft-landing`.
-Use user scope to make the plugin available across projects. Leave
-existing status lines alone. Have the user run `/reload-plugins` if needed.
+If the flag is missing or confirmation must be interactive, give the
+user `/plugin install soft-landing --marketplace c0ntrix/soft-landing`.
+For selected chats, have them enable **Only when I ask** in `/config`
+before starting work. For all chats, leave it off.
 
-**Only when I ask.** For selected conversations, have the user enable
-the plugin’s **Only when I ask** setting in `/config` and start a prompt
-with `Use Soft Landing.` For all chats, keep the setting off.
+**Verify the mode.** Check the enabled entry, scope and `installPath`
+in `claude plugin list --json`. Installation can succeed with
+`configApplied: false`. When supported, read back the setting with
+`claude plugin configure soft-landing@soft-landing --json`.
+Compare `inputs.on_mention_only` to the string `"true"` for selected
+chats or `"false"` for all chats.
 
-Verify the enabled entry and its `installPath` with
-`claude plugin list --json`. Ask the user to run `/soft-landing-quota`.
-Look for **Selected chats by default** or **All chats by default**.
-The session can be on in either mode. In a fresh chat, selective mode
-should ask for `Use Soft Landing.` If the client
-warns that a setting was not applied, report setup as incomplete even
-if installation succeeded. A new chat may need a response before Claude
-Code reports limits.
+To switch a profile’s default when requested, use the same configure
+command with `--values-stdin` if supported. Send only
+`{"on_mention_only":"true"}` or `{"on_mention_only":"false"}` on stdin.
+Read the setting back. If it’s wrong or unknown, report the mode as
+pending and point to `/config`. Leave secure storage and permissions alone.
+
+After setting the mode, suggest `/reload-plugins` if needed. Ask the
+user to check `/soft-landing-quota` for **Selected chats by default**
+or **All chats by default**. Session overrides and quota availability
+are separate. A new chat may need a reply before limits appear.
 
 ## Standalone skill
 
