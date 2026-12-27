@@ -32,9 +32,11 @@ Missing readings or a sudden drop can leave you without a save.
 
 ## After the reset
 
-If work paused mid-task, make `Continue.` your first message in the
-same chat. A held prompt never ran, so submit it again. To save early, ask
-`Soft Landing, save my place.`
+If the first prompt was held and work never started, send it again.
+If work began, check what ran before retrying. When the next step is
+clear, make `Continue.` your first message in the same chat.
+
+To save early, ask `Soft Landing, save my place.`
 
 In another chat, open the same project folder and include the
 `portable-` ID from the save. You can also ask to find the task by name.

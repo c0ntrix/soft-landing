@@ -35,10 +35,12 @@ Plugins have their own copy. In the plugin folder, look for
 - **Claude Code** · Run `claude plugin list --json` and find
   `installPath` on the enabled `soft-landing@soft-landing` entry.
 
-For a read-only review in your terminal, run this from the project
-folder with the path you found.
+An update can leave the old copy on disk. Check that the CLI version
+matches the enabled plugin before you replace your saved command.
+Run both lines in the project folder with the path you found.
 
 ```sh
+node "/path/to/cli.js" --version
 node "/path/to/cli.js" status --pick
 ```
 

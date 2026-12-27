@@ -39,8 +39,9 @@ route.
 
 - **Installed by your agent** · In a terminal in that folder, paste the
   `status --pick` command from setup. Choose a task by number to see
-  saved notes and file changes. [Find the command](docs/CLI.md#find-the-command)
-  if you installed manually.
+  saved notes and file changes. If you installed manually or updated
+  the plugin, [find the current command](docs/CLI.md#find-the-command).
+  The old path can still point to an earlier version.
 - **Mac or Windows download** · [Open the menu](#2-open-the-menu),
   choose **4** and paste the project folder path. Select a task. If you
   see a resume prompt, press **Enter** to leave it paused.

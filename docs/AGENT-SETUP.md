@@ -317,6 +317,8 @@ The MCP connection in option **7** only provides save and review tools.
 
 Finish current work first. Keep each project's `.soft-landing/` folder
 if you want to use its saves later. Reload the client after any change.
+After a plugin update, [find the new CLI path](CLI.md#find-the-command),
+check `--version` and replace your saved `status --pick` command.
 
 **Codex plugin** · For a GitHub install following the default branch, run
 `codex plugin marketplace upgrade soft-landing`. Review changed hooks
