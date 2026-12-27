@@ -189,41 +189,39 @@ compatibility. The scripted clients did not choose when to save.
 
 ## Packages and upgrades
 
-We tested Mac upgrades to 0.4.0-beta.2 from 0.3.0-beta.2 and 0.4.0-beta.1
-with default and custom profiles. Both the paused task and the portable
-save kept their IDs. The new installer refused to overwrite the previous
-copy. With a local Git mirror, `codex plugin marketplace upgrade` updated
-the installed plugin from the first 0.4 beta to the second in Codex CLI
-0.178.0 and 0.180.0.
-
-The [0.4.0-beta.2 release workflow](https://github.com/c0ntrix/soft-landing/actions/runs/51981445239)
-passed the offline suite and [installer checks](PACKAGE-CHECK.md) on all
-three platforms.
+The [0.4.0-beta.3 release workflow](https://github.com/c0ntrix/soft-landing/actions/runs/52031543113)
+ran the offline suite and [installer checks](PACKAGE-CHECK.md) on three
+platforms. The suite also ran in a Debian ARM64 VM with Git 2.47.3.
 
 | Platform | Passed | Skipped | Failed |
 | --- | ---: | ---: | ---: |
-| Apple silicon Mac | 540 | 4 | 0 |
-| Intel Mac | 540 | 4 | 0 |
-| Windows x64 | 518 | 25 | 0 |
+| Apple silicon Mac | 581 | 4 | 0 |
+| Intel Mac | 581 | 4 | 0 |
+| Windows x64 | 559 | 25 | 0 |
+| Debian ARM64, Node.js 22.0.0 | 581 | 4 | 0 |
+| Debian ARM64, Node.js 24.24.0 | 581 | 4 | 0 |
 
-We downloaded the [five public ZIPs](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.2)
-and verified the checksums and GitHub build attestations against the tag.
-On Apple silicon we rebuilt all five from the published source ZIP with
-the pinned runtime archives and network access disabled. The ZIPs and
-checksums matched byte for byte. The rebuilt Mac installer passed its
-checks with the bundled Node.js 24.24.0.
+We downloaded [all five ZIPs](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.3)
+and verified their checksums and GitHub build attestations against the
+tag, commit and release workflow. On Apple silicon we rebuilt all five
+from the published source ZIP with the pinned runtime archives and
+network access disabled. The ZIPs and checksums matched byte for byte.
+The rebuilt Mac installer passed the same package checks.
 
-In a Mac upgrade from 0.3.0-beta.2 we kept a paused thread and a portable
-save. With a scripted Codex server, wrong profiles and accounts blocked
-continuation. A change during review required a second confirmation.
-The same thread received three pending instructions in order, once.
-The human edits, earlier notes and original save ID survived.
+We upgraded the published Apple silicon download from 0.4.0-beta.2 in
+a custom profile. The offline picker showed the original save ID
+and the review flagged an edit and a new receipt. A separate task
+resumed in the same thread with a scripted Codex server. A manual edit
+and the single receipt survived.
 
-We also ran the suite in an offline Debian ARM64 VM with Node.js 24.24.0
-and Git 2.47.3. A standalone save in a plain folder reported an unchanged
-file, then an edit and finally a missing file. The Mac source suite ran on
-the minimum Node.js 22.0.0. The optional npm skill installer needs a
-newer [Node version](../INSTALLATION.md#install-the-skill).
+We installed both plugins from the public 0.4.0-beta.3 tag. In separate
+upgrade trials with a local Git mirror, Codex CLI 0.178.0 marked both
+hooks for review again. Claude Code 2.1.358 needed a marketplace refresh
+before it found the update. Selected-chat settings and custom thresholds
+survived. [Update instructions](AGENT-SETUP.md#update-or-remove)
+
+The [previous package report](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.2/docs/TEST-REPORT.md#packages-and-upgrades)
+covers upgrades from 0.3.0-beta.2 and 0.4.0-beta.1.
 
 ## Reproduce the offline checks
 
