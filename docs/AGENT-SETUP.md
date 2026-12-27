@@ -66,7 +66,9 @@ Soft Landing MCP clients connected to the same project. Keep secrets out.
 
 ## After a pause
 
-If work stopped mid-task, wait for quota to recover. In that chat, say
+If work stopped mid-task, wait for quota to recover. A five-hour reset
+can still leave you at the weekly limit. Check both readings if the
+plugin reports two holds. In the original chat, say
 `Continue.` The plugin attaches a short reminder to the first prompt it
 lets through after asking Codex to pause or stopping a Claude Code tool
 batch. It asks the agent to verify the last action if you’re continuing
@@ -92,6 +94,10 @@ continuing. Two branches can have identical files.
 > what should I verify first?
 
 Include the `portable-` ID from the original chat when you have it.
+If a later save has exactly the same goal, the review flags it without
+switching IDs. A reply can go missing after the agent saves. Verify the
+last action even if no files changed.
+
 The newest save can belong to another task. If no save matches, return
 to the original chat and check what actually ran. When ready, ask your
 agent to continue. A different agent sees the saved notes and current files.
@@ -158,6 +164,12 @@ can differ from a custom provider, gateway or another account. Missing
 readings trigger a warning and let work continue unless we already saw a
 critical reading or explicit denial during that check. A fresh low-quota
 notification can still prompt a save if the final read fails.
+
+The plugin checks all quota pools the profile reports. A pool used by
+another model can also hold the prompt. When several pools have readings,
+the hook and `limits --plugin` use labels such as **Main pool** and
+**Other pool** to keep account identifiers out of the chat. Use plain
+`limits` locally if you need the original names.
 
 Use `/hooks` to turn off both hooks or launch a CLI with
 `SOFT_LANDING_CODEX=off`. This leaves the skill available. For the

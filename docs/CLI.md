@@ -139,6 +139,12 @@ Treat the notes as history. Review current files and external effects
 before acting. A `portable-` ID works across agents in the same folder.
 The `resume` command is only for supervised Codex tasks.
 
+If the chat lost a reply, the last ID you saw may predate a successful
+save. A review checks the full goal against other readable portable saves
+in this folder. It flags a later match or a tied timestamp and keeps the
+requested notes. Check which save applies before repeating a step. A
+different goal or a damaged record can escape this check.
+
 In a copy of the project, `status --run ID --summary` can still show
 the original notes. `status --run ID --files` compares them with files
 in the copy. Both warn you about the move. Return to the original
@@ -158,6 +164,10 @@ turn. Plain `limits` uses 20/10. The first example uses the plugin's
 active hooks would do. It cannot verify trust or activation in another
 chat. For `--plugin`, exit 2 means hold the prompt. Missing data without
 a known hold returns 1. A warning or healthy reading returns 0.
+The plugin checks every reported pool and uses anonymous labels.
+Plain `limits` can include identifiers and server diagnostics. Keep its
+output local. If multiple windows hold a prompt, the first reset may be
+too early to try again.
 
 ## Installed commands
 

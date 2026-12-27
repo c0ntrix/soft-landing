@@ -4,45 +4,52 @@
 <p align="center"><a href="#install">Install</a> · <a href="docs/DEMO.md">Try the demo</a> · <a href="#when-should-it-pause">Set your limits</a> · <a href="docs/AGENT-SETUP.md">Agent setup</a> · <a href="INSTALLATION.md#1-download-your-zip">Downloads</a></p>
 
 **Soft Landing watches your quota in Codex and Claude Code.** As you
-run low, it asks your agent to save progress and pause. After the reset,
-make `Continue.` your first message in the same chat. Your agent can
-check what ran and pick up where it left off.
+run low, the plugin asks your agent to save progress and pause.
+After the reset, send `Continue.` first in the same chat. Your agent
+can check what ran before taking the next step.
+
+Your agent requested a review, then hit a limit before you saw the
+reply. [Would you send it again?](docs/DEMO.md)
 
 **Already at your limit?** Open the notes linked in the chat or
 [find a save offline](INSTALLATION.md#review-a-save-offline).
 
 ## Install
 
-Paste this into Codex or Claude Code to protect **all chats**.
-Once set up, work as usual.
+You’ll need Git and Node.js 22+. Soft Landing is [free and open source](LICENSE).
+Your agent uses its usual quota. In Codex, [trusted hooks](SECURITY.md#in-your-current-chat)
+run outside the tool sandbox and check your default ChatGPT profile.
 
-```text
-Install Soft Landing for all my chats using
-https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
-```
-
-<details>
-<summary><strong>Prefer to choose individual chats?</strong> Copy this request instead.</summary>
+Paste this into Codex or Claude Code to **choose chats individually**.
 
 ```text
 Install Soft Landing for selected chats only using
 https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
 ```
 
+<details>
+<summary><strong>All chats</strong> · Install once and use your usual prompts.</summary>
+
+```text
+Install Soft Landing for all my chats using
+https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
+```
+
 </details>
 
-In **Codex**, reopen your chat. Review both commands in `/hooks` (CLI)
-or **Settings → Hooks** (desktop, if available). Checks start once
-you trust them. In **Claude Code**, check `/soft-landing-quota` after
-the first reply.
+In **Codex**, reopen the chat. Review both commands in `/hooks` (CLI)
+or **Settings → Hooks** (desktop, if available). Checks start once you
+trust them. In **Claude Code**, confirm [your chosen mode](docs/AGENT-SETUP.md#choose-which-chats-to-protect)
+in `/config`.
 
-For [selected chats](docs/AGENT-SETUP.md#choose-which-chats-to-protect),
-start your first prompt like this.
+For selected chats, start your first prompt like this.
 
 > Use Soft Landing. Fix the login timeout and run the tests.
 
-You can also send `Use Soft Landing` on its own to turn on checks in
-the current chat and see the latest available reading.
+**Check setup** by sending `Use Soft Landing` on its own. In Codex CLI,
+look for a **Hook** message with remaining quota and thresholds. In
+Claude Code, run `/soft-landing-quota` after the first reply.
+If no reading is available, [save manually](#pick-up-where-you-left-off).
 
 [Read the instructions](INSTALL.md) · [Install manually](#manual-installation) · [OpenCode and Gemini CLI](#opencode-gemini-cli-and-manual-saves)
 
@@ -59,9 +66,10 @@ For more room, set [Codex](docs/AGENT-SETUP.md#codex-plugin) or
 [Claude Code](docs/AGENT-SETUP.md#claude-code-plugin) to `30/15`.
 Choose two percentages from 0 to 100, higher one first.
 
-Both plugins are in beta. Codex checks the default ChatGPT profile.
-Claude Code uses the last limits it reported. Missing data or a sudden
-drop can leave you without a save.
+Both plugins are in beta. [Codex checks all reported quota pools](docs/AGENT-SETUP.md#codex-plugin).
+Claude Code uses its last reported limits. A five-hour reset can leave
+you at the weekly limit. Missing data or a sudden drop can leave you
+without a save.
 
 ## Pick up where you left off
 
@@ -92,7 +100,7 @@ when you have no quota left.
 ## Manual installation
 
 Choose one option per agent. Both plugins include the save and review
-commands. You’ll need Git and Node.js 22+.
+commands. Both check all chats by default. You’ll need Git and Node.js 22+.
 
 ### Codex
 
@@ -104,8 +112,9 @@ codex plugin add soft-landing@soft-landing
 ```
 
 Reopen the same chat and [review both hooks](docs/AGENT-SETUP.md#codex-plugin).
-Quota checks start when you trust them. To see the current reading and
-thresholds, ask `Soft Landing, check my quota with limits --plugin.`
+Trust them to start checks. Send `Use Soft Landing` and look for the
+**Hook** message. A `limits --plugin` preview alone can’t confirm that
+hooks are running in this chat.
 
 ### Claude Code
 

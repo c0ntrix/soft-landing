@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0-beta.5
+
+- See both reset times when a five-hour and a weekly limit hold the
+  same prompt in Codex or Claude Code. The Codex plugin and
+  `limits --plugin` use anonymous pool labels and flag incomplete reads.
+- Spot a later save for the same goal when the chat lost a reply.
+  A review keeps the ID you chose and checks for a matching goal
+  beyond the first page. It flags ties and incomplete searches.
+- Keep a draft available to copy or edit if a supervised Codex resume
+  needs a new sign-in. An early server request can no longer write
+  the draft to the saved task before the account check.
+- Limit the size of portable records read from disk and exclude
+  unexpected managed-task metadata from portable reviews.
+
 ## 0.4.0-beta.4
 
 - Open `notes.txt` from a new portable save even with no quota left.

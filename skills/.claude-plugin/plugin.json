@@ -1,7 +1,7 @@
 {
   "name": "soft-landing",
   "displayName": "Soft Landing",
-  "version": "0.4.0-beta.4",
+  "version": "0.4.0-beta.5",
   "description": "Ask Claude to save progress as quota runs low. See which files changed and what to verify before you resume or switch agents.",
   "author": { "name": "c0ntrix" },
   "license": "MIT",

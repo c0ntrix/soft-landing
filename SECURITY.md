@@ -10,7 +10,9 @@ before opening it. Keep your normal backups.
   A save contains the notes it chose and fingerprints of the listed files
   under the project root. It stores them in `.soft-landing/`. It does
   not back up file contents. A review reads notes and checks those paths
-  again. Saved text, file names and tool output may be untrusted.
+  again. To flag a possible lost reply, it compares goals with other
+  portable saves locally. A warning can include a matching save’s ID
+  and time. Saved text, file names and tool output may be untrusted.
 - **Codex plugin** · Review both commands in `/hooks`. Trusted hooks run
   outside the agent's tool sandbox. Codex supplies prompt or tool data on
   stdin. The hook checks the event type, hashes the chat and turn IDs and
@@ -19,7 +21,9 @@ before opening it. Keep your normal backups.
   event to keep processing memory bounded. It reads limits through a
   short-lived local Codex app-server
   with apps, plugins and hooks disabled. Codex contacts its account
-  service. This read starts no model turn.
+  service. This read starts no model turn. The hook and `limits --plugin`
+  omit raw quota pool names and server diagnostics. Plain `limits`
+  can include them.
 - **Claude Code plugin** · A [mod](https://code.claude.com/docs/en/plugins/mods/overview)
   checks the last usage reported by Claude Code. It recognizes the same
   invitation and keeps overrides in memory. The mod uses no shell, file

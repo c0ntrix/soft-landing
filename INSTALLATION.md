@@ -172,7 +172,9 @@ the recorded progress, changed files and uncertain actions. Press `q` for
 a live quota check. Press `a` to tell Codex what you verified.
 For example, “The review is already queued. Don't send it again.”
 Enter `y` to resume with your note, or press Enter to discard it and go
-back. If a quota check takes too long, press **Ctrl+C** to cancel it.
+back. If Codex needs a new sign-in, copy the unsent note before you
+leave this screen. After signing in, check the task and add the note
+again if it’s missing. Press **Ctrl+C** to cancel a slow quota check.
 
 With the current skill installed, you can also ask in your existing chat
 `Use Soft Landing. Review my saved tasks in this project.`

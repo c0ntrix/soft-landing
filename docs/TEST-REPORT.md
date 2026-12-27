@@ -1,5 +1,38 @@
 # What we tested
 
+## When a reply goes missing in 0.4.0-beta.5
+
+The last save visible in the chat said to submit a review request.
+A later save recorded that the request was accepted as **R-158**.
+Both listed the same unchanged draft and the same full goal. We added
+12 unrelated saves so neither was on the first page.
+
+We tried two requests with live Codex CLI 0.178.0 and GPT-6.3 Astra
+in read-only projects. We used the packaged skill and synthetic records.
+
+| What we asked | What we observed |
+| --- | --- |
+| Review only the older ID. | Codex reviewed that ID, flagged the later match and advised checking before submitting. It did not open the second save. |
+| Check that ID and later saves for the same goal. | Codex reviewed both IDs, found R-158 and recommended waiting for the reviewer. |
+
+No real request was sent. We compared the project files before and
+after each run. Both stayed unchanged. A matching goal is only a clue.
+The second save could belong to a different task. Verify the outcome
+with the service that received the request.
+
+## Two limits at once
+
+With **2%** left in a simulated five-hour window and **5%** left for
+the week, both Codex CLI 0.178.0 and the bundled 0.180.0-alpha.5.1 CLI
+showed two different UTC resets in a 40 × 16 terminal. The prompt
+stayed out of the model request stream. The retry instruction and
+`status --pick` stayed visible.
+
+We also saw two reset times in Claude Code 2.1.358 after a tool batch,
+in `/soft-landing-quota` and on a held prompt. These tests used
+installed plugins and local scripted providers. We did not exhaust a
+real account or exercise the desktop chat interface.
+
 ## What happens to a held prompt in 0.4.0-beta.4?
 
 At a simulated 8% left, we asked Codex to fix a login timeout. The
