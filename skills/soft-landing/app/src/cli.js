@@ -49,7 +49,8 @@ Save and review progress offline
   Use status --list for IDs or review --list for portable goal previews.
   For the next 10 saves, pass nextOffset as --offset.
   Use status --run ID --summary to read the notes, or replace --summary
-  with --files to compare the listed files. For both as JSON, use review.
+  with --files to compare the listed files. For portable saves, get both
+  as JSON with review --run ID.
 
 Codex quota and separate supervised tasks
   doctor [--json]

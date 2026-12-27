@@ -6,7 +6,7 @@ At 20% quota left, your coding agent saved its plan in Soft Landing.
 It asked for a review of the release notes and paused at 10%.
 You never saw a reply.
 
-After the reset, you say **“Continue.”** Here’s what the agent sees.
+After the reset, you say **“Continue.”** Your agent reviews the save.
 
 ```text
 Uncertain   Review request
