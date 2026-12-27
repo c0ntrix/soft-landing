@@ -36,7 +36,12 @@ class ProfileMonitor extends LimitMonitor {
     // Validate each message on its own. An invalid overlap can hide a valid
     // window in either direction, including one in the reply itself.
     const sample = new LimitMonitor(this.config);
-    const { windows } = sample.ingest(data, now, true);
+    let { windows } = sample.ingest(data, now, true);
+    // A malformed overlap can leave the merged window unusable. Its last
+    // valid duration still tells us which policy applies to this sample.
+    if (this.weekday && this.inheritDurations(sample.buckets, now, this.buckets)) {
+      windows = sample.evaluate(now).windows;
+    }
     const measured = new Set(windows.map(w => w.key));
     for (const [id, pool] of sample.buckets) {
       if (!this.config.limitIds.includes('*') && !this.config.limitIds.includes(id)) continue;
@@ -70,12 +75,16 @@ class ProfileMonitor extends LimitMonitor {
 
   // A sparse event or reply can omit the duration that selects the weekday policy.
   // Fill that field only for a compatible period. An explicit reply wins.
-  inheritDurations(updates, now) {
+  inheritDurations(updates, now, merged) {
     let changed = false;
     for (const [id, pool] of updates) {
       for (const [name, current] of Object.entries(pool.windows ?? {})) {
-        const old = this.initial.get(id)?.windows?.[name];
-        if (old?.windowDurationMins == null || old.invalid || current.invalid || current.windowDurationMins != null) continue;
+        if (current.invalid || current.windowDurationMins != null) continue;
+        let old = merged?.get(id)?.windows?.[name];
+        if (old?.windowDurationMins == null) {
+          old = this.initial?.get(id)?.windows?.[name];
+          if (old?.windowDurationMins == null || old.invalid) continue;
+        }
         if (!compatible(old, current) || (old.resetsAt != null && old.resetsAt * 1000 <= now)) continue;
         current.windowDurationMins = old.windowDurationMins;
         changed = true;
@@ -89,6 +98,19 @@ class ProfileMonitor extends LimitMonitor {
       result.blocked = true;
       if (result.health === 'fresh') result.health = 'blocked';
       result.canStart = false;
+    }
+    // A different pool or window may be all we get before a disconnect.
+    // Re-evaluate the earlier warnings at the current time. Even an invalid
+    // replacement takes precedence over an old warning for the same window.
+    if (this.initial?.size && result.health === 'unknown') {
+      const prior = new LimitMonitor(this.config);
+      prior.buckets = this.initial;
+      for (const w of prior.evaluate(now).windows) {
+        if (w.severity !== 'warning' || !this.expected[w.key]) continue;
+        const split = w.key.lastIndexOf('/');
+        const pool = this.buckets.get(w.key.slice(0, split));
+        if (!pool?.invalid && !pool?.windows[w.key.slice(split + 1)]) result.windows.push(w);
+      }
     }
     // Only a completed read can resolve a conflicting initial observation.
     for (const w of this.critical.values()) {

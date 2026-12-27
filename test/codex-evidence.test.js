@@ -12,6 +12,8 @@ const usage = (usedPercent, resetsAt = reset) => ({ rateLimits: { primary: { use
 const critical = usage(96), healthy = usage(12);
 const invalid = [usage(null), usage(4, 'broken'), { rateLimitsByLimitId: { codex: null } }];
 const denied = { rateLimits: { spendControlReached: true } };
+const policy = (warningRemaining, handoffRemaining) => ({ weekdayThresholds: { timeZone: 'UTC',
+  days: Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(k => [k, { warningRemaining, handoffRemaining }])) } });
 
 function fakeServer({ before = [], during = [], reply = {} }) {
   const rpc = new EventEmitter();
@@ -72,6 +74,28 @@ test('a warning before a disconnect still requests a save without claiming a com
   }
 });
 
+test('an unrelated window cannot erase a fresh warning while the read is incomplete', async () => {
+  const before = [usage(85)];
+  const secondary = { rateLimits: { secondary: healthy.rateLimits.primary } };
+  const other = { rateLimitsByLimitId: { 'codex/other': healthy.rateLimits } };
+  for (const during of [[], [secondary], [other]]) {
+    for (const reply of [new Error('private failure'), {}, secondary]) {
+      const result = await run({ before, during, reply });
+      assert.match(result.systemMessage, /15% remaining/);
+      assert.match(result.hookSpecificOutput.additionalContext, /Save at the next safe point/);
+    }
+  }
+  assert.deepEqual(await run({ before, during: [secondary], reply: healthy }), {});
+  for (const during of [[healthy], [usage(null)], [usage(85, 1)]]) {
+    const result = await run({ before, during, reply: new Error('private failure') });
+    assert.match(result.systemMessage, /could not check/);
+    assert.equal(result.hookSpecificOutput, undefined);
+  }
+  const cap = { rateLimits: { individualLimit: { remainingPercent: 15, resetsAt: reset } } };
+  const unlimited = { rateLimits: { individualLimit: { limit: 'unlimited' } } };
+  assert.match((await run({ before: [cap], reply: unlimited })).systemMessage, /could not check/);
+});
+
 test('a failed read cannot turn healthy, malformed or expired usage into a save request', async t => {
   const reply = new Error('private failure');
   for (const during of [[], [healthy], [usage('85')], [usage(85, 'broken')], [usage(85, 1)], [usage(85), usage(null)]]) {
@@ -80,12 +104,15 @@ test('a failed read cannot turn healthy, malformed or expired usage into a save 
     assert.equal(result.hookSpecificOutput, undefined);
   }
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-  const rpc = fakeServer({ before: [usage(85)] });
-  rpc.request = async () => {
-    t.mock.timers.tick(defaults.staleSeconds * 1000 + 1);
-    throw reply;
-  };
-  await assert.rejects(checkProfile(defaults, rpc), reply);
+  for (const during of [[], [{ rateLimits: { secondary: healthy.rateLimits.primary } }]]) {
+    const rpc = fakeServer({ before: [usage(85)], during, reply });
+    const read = rpc.request;
+    rpc.request = async () => {
+      t.mock.timers.tick(defaults.staleSeconds * 1000 + 1);
+      return read();
+    };
+    await assert.rejects(checkProfile(defaults, rpc), reply);
+  }
 });
 
 test('initial quota evidence survives a missing or damaged pool and unrelated valid readings', async () => {
@@ -213,15 +240,29 @@ test('initialization cannot change what an event actually measured during the re
 });
 
 test('weekday thresholds survive a sparse update until the reply corrects the duration', async () => {
-  const days = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(day =>
-    [day, { warningRemaining: 35, handoffRemaining: 25 }]));
-  const settings = { weekdayThresholds: { timeZone: 'UTC', days } };
+  const settings = policy(35, 25);
   const window = (usedPercent, windowDurationMins) => ({ rateLimits: { primary: { usedPercent, windowDurationMins, resetsAt: reset } } });
   const before = [window(1, 300)], during = [window(77)];
   for (const reply of [{}, window(77), window(77, 300)]) {
     assert.match((await run({ settings, before, during, reply })).reason, /5h · 23% remaining/);
   }
   assert.deepEqual(await run({ settings, before, during, reply: window(77, 10080) }), {});
+});
+
+test('an invalid overlap cannot switch a sparse five-hour reading to the default thresholds', async () => {
+  const hour = { rateLimits: { primary: { usedPercent: 1, windowDurationMins: 300, resetsAt: reset } } };
+  for (const [before, start] of [[[hour], []], [[], [hour]]]) {
+    const strict = { settings: policy(35, 25), before };
+    const relaxed = { settings: policy(10, 5), before };
+    for (const bad of [usage(null), usage(4, 'broken')]) {
+      const reading = await run({ ...strict, during: [...start, bad], reply: usage(77) });
+      assert.match(reading.reason, /5h · 23% remaining/);
+      const sparse = await run({ ...relaxed, during: [...start, usage(92)], reply: bad });
+      assert.equal(sparse.decision, undefined);
+      const next = await run({ ...relaxed, during: [...start, bad], reply: usage(92, reset + 1) });
+      assert.match(next.reason, /8% remaining/);
+    }
+  }
 });
 
 test('unlimited individual credit retires an initial pause only after a full read', async () => {
@@ -233,8 +274,6 @@ test('unlimited individual credit retires an initial pause only after a full rea
 });
 
 test('a compatible 5h duration applies to a sparse reply and cannot invent a pause on a sparse overlap', async () => {
-  const policy = (warningRemaining, handoffRemaining) => ({ weekdayThresholds: { timeZone: 'UTC',
-    days: Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(k => [k, { warningRemaining, handoffRemaining }])) } });
   const hour = usedPercent => ({ rateLimits: { primary: { usedPercent, windowDurationMins: 300, resetsAt: reset } } });
   const strict = { settings: policy(35, 25), before: [hour(77)] };
   assert.match((await run({ ...strict, reply: usage(77) })).reason, /5h · 23% remaining/);
