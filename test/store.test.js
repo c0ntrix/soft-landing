@@ -636,6 +636,32 @@ test('a file rewritten during review is never reported as unchanged', t => {
   assert.deepEqual(compareCheckpointFiles(cwd, { files, actualState }), ['changed "draft.txt"']);
 });
 
+test('checking a missing receipt cannot combine the old observation with a new link destination', t => {
+  const cwd = fs.realpathSync.native(workspace(t));
+  const folder = join(cwd, 'current');
+  const files = ['current/review.json'];
+  mkdirSync(folder);
+  mkdirSync(join(cwd, 'previous'));
+  writeFileSync(join(cwd, 'previous/review.json'), 'R-158');
+  const lstat = fs.lstatSync;
+  let swapped = false;
+  const observer = t.mock.method(fs, 'lstatSync', (path, ...args) => {
+    const info = lstat(path, ...args);
+    if (!info && path === join(folder, 'review.json') && !swapped) {
+      swapped = true;
+      fs.rmdirSync(folder);
+      symlinkSync(join(cwd, 'previous'), folder, process.platform === 'win32' ? 'junction' : 'dir');
+    }
+    return info;
+  });
+  let actualState;
+  syncBuiltinESMExports();
+  try { actualState = snapshot(cwd, files, { includeGit: false }); }
+  finally { observer.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal(swapped, true);
+  assert.match(compareCheckpointFiles(cwd, { files, actualState })[0], /^unchecked /);
+});
+
 test('portable comparisons detect executable and link target changes with identical bytes', { skip: process.platform === 'win32' }, t => {
   const cwd = workspace(t);
   const files = ['build.sh', 'current'];

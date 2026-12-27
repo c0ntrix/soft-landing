@@ -245,7 +245,10 @@ function workspaceEntry(cwd, path) {
         // A branch switch can point "current/receipt" at an older release.
         // Include the missing suffix so creating ordinary directories is safe.
         const folder = realpathSync.native(dirname(parent));
-        if (!withinProject(cwd, folder)) return;
+        // The parent could have been replaced between lstat and realpath.
+        // Confirm absence under the same resolved parent we will fingerprint.
+        if (!withinProject(cwd, folder) || lstatSync(join(folder, part), { throwIfNoEntry: false }) ||
+            realpathSync.native(dirname(parent)) !== folder) return;
         const target = join(folder, parts.slice(i).join(sep));
         return { absent: true, targetHash: targetHash(cwd, target) };
       }

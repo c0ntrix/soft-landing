@@ -158,7 +158,8 @@ comparison couldn't be made.
 For example, switching branches can redirect `current/review.json`
 to a receipt for an older release. Since beta.9, Soft Landing records
 a hash of the expected destination even for absent files. A different
-destination makes the comparison **unchecked**. Verify the release and
+destination makes the comparison **unchecked**. Use the same spelling
+and capitalization for new folders and files. Verify the release and
 request ID before retrying. A missing receipt alone can't tell you
 whether a request went through.
 
