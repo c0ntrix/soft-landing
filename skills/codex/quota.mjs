@@ -75,13 +75,16 @@ function notice(event, status, result, { activationOnly, acknowledge, policy, in
   const summary = 'Soft Landing · ' + report(status, result);
   if (critical && event === 'UserPromptSubmit') {
     const compact = status.windows?.filter(w => w.severity === 'handoff').length > 1;
+    // In selected mode the first invitation can be a steer. There is
+    // deliberately no record of work before activation.
+    const checkEarlier = interrupted || (policy.onMentionOnly && acknowledge);
     return {
       // The terminal displays both fields on a block. Keep the reading and
       // the recovery instructions together in the reason, exactly once.
       decision: 'block',
       reason: (confirmed || summary) +
         '\nThis prompt didn’t run or save.' +
-        (interrupted ? '\nCheck earlier work before retrying.' : '\nResend here when quota recovers.') +
+        (checkEarlier ? '\nCheck earlier work before retrying.' : '\nResend here when quota recovers.') +
         (compact ? '\n.soft-landing/runs/<ID>/notes.txt\nCheck files with status --pick.'
           : '\nOpen saved notes in this project\n.soft-landing/runs/<ID>/notes.txt\nCompare files with the status --pick command from setup.'),
     };
@@ -89,10 +92,12 @@ function notice(event, status, result, { activationOnly, acknowledge, policy, in
   if (activationOnly) {
     if (!critical) return { systemMessage: confirmed || summary };
     return {
-      systemMessage: summary + ' Asking Codex to pause.',
+      systemMessage: summary + ' Asking Codex to pause. If a task was in progress, check what ran before retrying.',
       hookSpecificOutput: {
         hookEventName: event,
-        additionalContext: summary + ' Acknowledge the check and end this turn. Do not start work or write files.',
+        additionalContext: summary + ' If work was already underway before this check, summarize progress, ' +
+          'uncertain actions and the next step here. Ask the user to verify the last action before retrying. ' +
+          'Otherwise just acknowledge the check. Do not start work or write files. Then end this turn.',
       },
     };
   }

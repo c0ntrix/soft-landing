@@ -52,7 +52,7 @@ first reply in Claude Code. Check that **Selected chats** or **All chats**
 matches your choice. If quota is unavailable, [save manually](#pick-up-where-you-left-off).
 
 **Codex already working?** To start checks mid-task, send
-`Use Soft Landing. Continue the current task.`
+`Use Soft Landing. Check what already ran and continue.`
 
 [Read the instructions](INSTALL.md) · [Install manually](#manual-installation) · [OpenCode and Gemini CLI](#opencode-gemini-cli-and-manual-saves)
 
@@ -85,7 +85,8 @@ If you already asked something else or work stopped abruptly, say
 
 > Use Soft Landing. Check what already ran and continue.
 
-**Prompt held before it ran?** Send that prompt again when quota recovers.
+**First prompt held?** Resend it when quota recovers. If work had already
+started, check what ran first.
 
 **Switching chats or agents?** Open the same project folder. Use the
 `portable-` ID from the original chat or ask your agent to find the save.

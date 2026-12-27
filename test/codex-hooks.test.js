@@ -368,6 +368,30 @@ test('a standalone check while work is running cannot change the active task int
   }
 });
 
+test('starting selected checks during earlier work gives a safe fallback without tracking the original prompt', async t => {
+  for (const text of ['Use Soft Landing', 'Use Soft Landing. Check what already ran and continue.']) {
+    const { run, ask, home, reads } = fixture(t);
+    writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
+    assert.deepEqual(await ask('Request this review once.', 'one', 25), {});
+    assert.equal(reads(), 0);
+    assert.deepEqual(readdirSync(home), ['soft-landing.json']);
+    const held = await ask(text, 'one', 8);
+    assert.equal(held.decision, 'block');
+    assert.match(held.reason, /Check earlier work before retrying/);
+    assert.equal(held.hookSpecificOutput, undefined);
+    // Without a previous check we cannot assert that a task was in progress.
+    assert.deepEqual(await run(prompt, 80, 'fresh'), {});
+  }
+  const { run, ask, home } = fixture(t);
+  writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
+  await ask('Request this review once.', 'one', 25);
+  await ask('Use Soft Landing', 'one', 14);
+  const pause = await run(tool, 7, 'one');
+  assert.match(pause.systemMessage, /check what ran/i);
+  assert.match(pause.hookSpecificOutput.additionalContext, /If work was already underway.*verify the last action/);
+  assert.doesNotMatch(JSON.stringify(pause), /save|review once/i);
+});
+
 test('tool checks on a standalone invitation can warn and pause without asking for a save', async t => {
   const { run, ask, advance, home, env } = fixture(t);
   writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');

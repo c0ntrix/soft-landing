@@ -103,7 +103,7 @@ cannot confirm that hooks are running in this chat. For either plugin,
 tell the user to send `Use Soft Landing` in an idle chat to check
 whether a reading is available. This activates the chat in selected
 mode. To start checks while Codex is already working, suggest
-`Use Soft Landing. Continue the current task.` Leave this step to the user.
+`Use Soft Landing. Check what already ran and continue.` Leave this step to the user.
 
 Include one copyable command to review saves offline from a project
 folder. Use the actual installed CLI path, quoted for the user's shell.

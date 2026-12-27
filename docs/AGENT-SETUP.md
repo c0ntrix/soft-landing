@@ -24,9 +24,12 @@ quota without requesting a save for that message. The pause threshold
 still applies.
 
 If Codex is already working and you want to enable checks mid-task,
-include the task. A bare invitation can look like a setup check.
+include the task. Until the first invitation, selected mode has no
+record of the running work. If a standalone check leads to a pause,
+the hook asks for a summary in the chat if work was underway. It
+doesn’t request a file or assume there’s a task to resume.
 
-> Use Soft Landing. Continue the current task.
+> Use Soft Landing. Check what already ran and continue.
 
 Checks continue in that chat. A mention inside a sentence, a file or
 a tool result won't activate them. Other chats make no Soft Landing
