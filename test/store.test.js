@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RunStore, acquireLock, unlock, atomicJson, snapshot, compareCheckpointFiles, savePortable } from '#app/store.js';
 import { listRuns } from '#app/runs.js';
+import { gitFixture } from './git-fixture.js';
 
 export const cp = { goal: 'test', completed: ['one'], files: ['file.txt'], tests: ['verified'], open: ['two'], uncertain: [], nextStep: 'two' };
 function workspace(t) {
@@ -37,19 +38,6 @@ test('a beta 1 quota retry checks the latest journaled turn without rewriting th
     assert.equal(store.load().legacyRetry, true);
   }
 });
-
-function gitFixture(t, cwd) {
-  // Git for Windows cannot read Node's device path for the null device.
-  const env = {
-    PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
-    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(cwd, 'absent.gitconfig'),
-  };
-  const git = (...args) => spawnSync('git', args, { cwd, env, windowsHide: true, encoding: 'utf8', timeout: 10000 });
-  const init = git('init', '--quiet', '--template=');
-  if (init.error?.code === 'ENOENT') { t.skip('Git unavailable'); return; }
-  assert.equal(init.status, 0, init.stderr);
-  return git;
-}
 
 test('managed task locking seeds private ignore rules and never edits existing rules', t => {
   const cwd = workspace(t);

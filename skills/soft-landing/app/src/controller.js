@@ -261,12 +261,6 @@ export class Controller extends EventEmitter {
     const resumeId = resume ? this.state.threadId : null;
     let session;
     if (resumeId) {
-      // Persist a preflight view before loading history. Never replay a timed-out start.
-      this.state.resumeInspection = snapshot(this.cwd, this.state.checkpoint?.files || []);
-      const branch = branchWarning(this.state);
-      if (branch) this.emit('notice', branch + ' Check the intended branch before editing.');
-      this.store.event('resume-inspection', this.state.resumeInspection);
-      this.persist();
       this.resumeActivity = new Set();
       session = await this.loadThread(options);
     } else {
@@ -364,6 +358,15 @@ export class Controller extends EventEmitter {
     if (!this.state.limits.canStart) {
       this.state.status = 'waiting-for-budget'; this.persist();
       throw new Error('Quota became critical or unavailable before turn start. Resume manually later.');
+    }
+    // A held task may have no prior thread. Inspect once, after thread setup
+    // and the final quota read, so edits made during either reach the prompt.
+    if (this.resuming) {
+      this.state.resumeInspection = snapshot(this.cwd, this.state.checkpoint?.files || []);
+      const branch = branchWarning(this.state);
+      if (branch) this.emit('notice', branch + ' Check the intended branch before editing.');
+      this.store.event('resume-inspection', this.state.resumeInspection);
+      this.persist();
     }
     // Setup can cross the stop threshold and recover before this final read.
     // The next drop must still reach the new turn, including on first start.

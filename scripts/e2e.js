@@ -105,11 +105,11 @@ try {
   await c.prepare({ resume: true });
   assert.equal(c.state.threadId, first.threadId);
   assert.equal(c.state.checkpointFile, handoffCheckpoint);
-  assert.equal(c.state.resumeInspection.files['phase1.txt']?.sha256, before.sha256);
   timeout = setTimeout(() => c.fail(new Error('Resume E2E timeout')), 180000);
   const second = await c.run();
   clearTimeout(timeout);
   assert.equal(second.status, 'turn-completed', second.error || 'Expected a completed continuation');
+  assert.equal(second.resumeInspection.files['phase1.txt']?.sha256, before.sha256);
   assert.equal(second.threadId, first.threadId);
   assert.notEqual(second.lastTurnId, first.lastTurnId);
   assert.equal(second.lastTurnCheckpointSaved, true);

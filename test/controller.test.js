@@ -1,5 +1,6 @@
 import test from 'node:test';
 import { mockTimers } from './mock-timers.js';
+import { gitFixture } from './git-fixture.js';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
@@ -399,6 +400,51 @@ function statusWorkspace(t) {
   return { cwd, store, status };
 }
 
+for (const held of [true, false]) {
+  const phase = held ? 'before the first thread' : 'during the final quota check';
+  test('resume detects a branch switch ' + phase, async t => {
+    const { cwd, store } = statusWorkspace(t);
+    const command = gitFixture(t, cwd);
+    if (!command) return;
+    const git = (...args) => {
+      const result = command(...args);
+      assert.equal(result.status, 0, result.stderr);
+    };
+    git('symbolic-ref', 'HEAD', 'refs/heads/base');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      'commit', '--allow-empty', '--quiet', '-m', 'Initial');
+
+    const first = new FakeRpc();
+    const c = reopen(t, { cwd, store, config: validateConfig() }, first);
+    if (held) {
+      first.used = 95;
+      await assert.rejects(c.prepare({ goal: 'edit draft' }), /No safe start/);
+      assert.equal(store.load().status, 'waiting-for-budget');
+      assert.ok(!store.load().threadId);
+    } else await c.prepare({ goal: 'edit draft' });
+    await c.close();
+    if (held) git('checkout', '-qb', 'another');
+
+    const rpc = new FakeRpc(), notices = [];
+    const resumed = reopen(t, c, rpc);
+    resumed.on('notice', text => notices.push(text));
+    await resumed.prepare({ resume: true });
+    const check = holdRequest(rpc, 'account/rateLimits/read');
+    const running = resumed.run();
+    await check.started;
+    if (!held) git('checkout', '-qb', 'another');
+    check.reply(quota(0, defaultReset + 3600));
+    await settle();
+    const input = rpc.calls.find(call => call.method === 'turn/start')?.params.input[0].text;
+    complete(rpc);
+    const state = await running;
+    assert.equal(state.resumeInspection?.head, state.checkpoint.actualState.head);
+    assert.notEqual(state.resumeInspection.branchId, state.checkpoint.actualState.branchId);
+    assert.match(input, /Git branch changed.*ask before editing/);
+    assert.equal(notices.filter(message => message.includes('Git branch changed')).length, 1);
+  });
+}
+
 function statusAfterTurns(t) {
   const { cwd, store, status } = statusWorkspace(t);
   let turnNumber = 0;
@@ -452,8 +498,13 @@ test('a live full turn recovers a missed final checkpoint exactly once and prese
   await resumed.prepare({ resume: true });
   assert.equal(store.load().checkpointFile, paused.checkpointFile);
   assert.deepEqual(store.load().checkpoint, paused.checkpoint);
-  assert.notEqual(store.load().resumeInspection.files['draft.md'].sha256, paused.checkpoint.actualState.files['draft.md'].sha256);
   assert.equal(store.load().needsAttention, null);
+  next.turnId = 'continuation';
+  const continuation = resumed.run(); await settle();
+  const inspection = store.load().resumeInspection;
+  assert.notEqual(inspection.files['draft.md'].sha256, paused.checkpoint.actualState.files['draft.md'].sha256);
+  complete(next);
+  await continuation;
 });
 
 test('a repeated completed message preserves the original fingerprint and later tool warning when shared', async t => {
@@ -835,13 +886,14 @@ test('grace deadline interrupts a still-running turn without another model call'
   assert.ok(rpc.calls.some(x => x.method === 'turn/interrupt'));
   assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false); await c.close();
 });
-test('resume inspects state, carries uncertain tools and waits for explicit run', async () => {
+test('resume waits for an explicit run before inspecting state and carrying uncertain tools', async () => {
   const { c, store } = create(); await c.prepare({ goal: 'original objective' });
   c.state.tools.cmd = { status: 'outcome-unknown', command: 'side effect' }; c.state.status = 'paused'; c.persist(); await c.close();
   const rpc = new FakeRpc(), resumed = new Controller({ cwd: process.cwd(), config: validateConfig(), rpc, store });
   await resumed.prepare({ resume: true });
-  assert.ok(resumed.state.resumeInspection.at); assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false);
+  assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false);
   const run = resumed.run({ resumePrompt: '' }); await new Promise(resolve => setImmediate(resolve));
+  assert.ok(resumed.state.resumeInspection.at);
   const input = rpc.calls.find(x => x.method === 'turn/start').params.input[0].text;
   assert.match(input, /original objective/); assert.match(input, /outcome-unknown/); assert.match(input, /First verify the actual state/);
   rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } }); await run; await resumed.close();
