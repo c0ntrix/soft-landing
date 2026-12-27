@@ -131,6 +131,43 @@ test('limits --plugin separates missing data from the action a trusted plugin wo
   }
 });
 
+test('the chat-facing plugin preview hides raw pool identifiers, issues and server diagnostics', t => {
+  const { cwd, run, env, setQuota } = fixture(t);
+  env.CODEX_HOME = cwd;
+  const data = { rateLimitsByLimitId: {
+    codex: { primary: { usedPercent: 7, windowDurationMins: 300 } },
+    'private customer/other': { primary: { usedPercent: 92, windowDurationMins: 300 } },
+    'sensitive missing account': {},
+  } };
+  setQuota(data);
+  const held = run(monday, 'limits', '--plugin');
+  assert.equal(held.status, 2);
+  assert.doesNotMatch(held.stdout + held.stderr, /sensitive|private|customer/);
+  assert.match(held.stdout, /Main pool.*93% remaining/);
+  assert.match(held.stdout, /Other pool.*8% remaining/);
+  assert.match(held.stdout, /incomplete/i);
+  assert.match(held.stdout, /Hold the prompt/);
+  assert.match(run(monday, 'limits').stdout, /private customer\/other\/primary/);
+  setQuota({ rateLimits: {
+    limitId: 'private unknown', primary: { usedPercent: 99 }, secondary: { usedPercent: 85 },
+    individualLimit: { remainingPercent: 7 },
+  } });
+  const sparse = run(monday, 'limits', '--plugin');
+  assert.match(sparse.stdout, /Primary: 1% remaining/);
+  assert.match(sparse.stdout, /Secondary: 15% remaining/);
+  assert.match(sparse.stdout, /Individual allowance: 7% remaining/);
+  assert.doesNotMatch(sparse.stdout, /private/);
+  writeFileSync(join(cwd, 'app-server'), [
+    "const input = require('node:readline').createInterface({ input: process.stdin });",
+    "input.on('line', line => console.log(JSON.stringify({ id: JSON.parse(line).id,",
+    "  error: { code: -1, message: 'sensitive customer rpc error' } })));",
+  ].join('\n'));
+  const failed = run(monday, 'limits', '--plugin');
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /could not check/i);
+  assert.doesNotMatch(failed.stdout + failed.stderr, /customer|sensitive/);
+});
+
 test('the CLI checks custom thresholds before a turn and saves them for resume', t => {
   const { cwd, run, setQuota, requests } = fixture(t);
   const pair = ['--thresholds', '35/25'];

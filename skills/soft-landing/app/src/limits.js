@@ -148,10 +148,16 @@ export class LimitMonitor {
           }
           continue;
         }
+        // Unrecognized fields must never override the monitor's identity,
+        // validity or severity, or become part of a saved reading.
         const w = key === 'individual' ? {
           usedPercent: typeof raw.remainingPercent === 'number' ? 100 - raw.remainingPercent : NaN,
           resetsAt: raw.resetsAt, windowDurationMins: null,
-        } : raw;
+        } : {
+          usedPercent: raw.usedPercent, resetsAt: raw.resetsAt,
+          windowDurationMins: Number.isSafeInteger(raw.windowDurationMins) && raw.windowDurationMins > 0
+            ? raw.windowDurationMins : null,
+        };
         // A valid reading establishes the window even if an overlapping
         // malformed event keeps this check on hold. Bad data alone cannot.
         const valid = validReading(w);
@@ -239,7 +245,7 @@ export class LimitMonitor {
         // Compare the sum to avoid missing an inclusive decimal boundary
         // when subtraction rounds up (100 - 89.8 is slightly above 10.2).
         const severity = w.usedPercent + pauseAt >= 100 ? 'handoff' : w.usedPercent + warningRemaining >= 100 ? 'warning' : null;
-        windows.push({ key, ...w, severity, profiled });
+        windows.push({ ...w, key, severity, profiled });
         const old = this.sent[key];
         // A sparse warning can acquire its reset later. Record it without
         // repeating the warning so that the next period can rearm it.

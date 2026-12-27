@@ -3,8 +3,9 @@
 const labels = { five_hour: '5h', seven_day: '7d', spend_limit: 'spend estimate' };
 const day = 86400000;
 
-function select(windows, now) {
+function select(windows, now, pause) {
   if (!Array.isArray(windows) || !Number.isFinite(now)) return;
+  const held = {};
   let lowest;
   for (const window of windows) {
     const { kind, percentUsed, resetsAt } = window || {};
@@ -14,11 +15,14 @@ function select(windows, now) {
     // Without a bounded reset a previous response could hold a chat forever.
     const duration = kind === 'five_hour' ? 5 / 24 : kind === 'seven_day' ? 7 : 32;
     if (!Number.isFinite(reset) || reset <= now || reset - now > duration * day + 60000) continue;
+    // Compare before subtraction to include fractional thresholds. Duplicate
+    // readings contribute only the latest reset that actually triggered a hold.
+    if (percentUsed + pause >= 100 && (held[kind] == null || reset > held[kind])) held[kind] = reset;
     if (!lowest || percentUsed > lowest.used) {
       lowest = { kind, reset, used: percentUsed };
     }
   }
-  return lowest;
+  if (lowest) return { ...lowest, held };
 }
 
 function valid(warning, pause) {
@@ -30,21 +34,28 @@ function remainingLabel(used) {
   const left = Number((100 - used).toFixed(2));
   if (left === 100 && used > 0) return '<100';
   if (left === 0) return '<0.01';
-  // Match the decision's addition below. Rounding 10.001 to 10 would
+  // Match the decision's addition. Rounding 10.001 to 10 would
   // make an admitted prompt look as though it should have been held.
   const sum = left + used;
   return (sum === 100 ? '' : sum < 100 ? '>' : '<') + left;
 }
 
-function describe({ kind, used, reset }) {
-  const date = new Date(reset).toISOString().slice(0, 16).replace('T', ' ');
-  return 'Last reported ' + labels[kind] + ' · ' + remainingLabel(used) + '% remaining. Resets ' + date + ' UTC.';
+function utc(reset) {
+  return new Date(reset).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 }
 
-async function read($) {
+function describe({ kind, used, reset, held }) {
+  const reading = 'Last reported ' + labels[kind] + ' · ' + remainingLabel(used) + '% remaining. Resets ' + utc(reset) + '.';
+  const others = Object.keys(held).filter(name => name !== kind || held[name] > reset)
+    .sort((a, b) => held[b] - held[a])
+    .map(name => labels[name] + ' (resets ' + utc(held[name]) + ')');
+  return others.length ? reading + ' Also waiting on ' + others.join(' and ') + '.' : reading;
+}
+
+async function read($, state) {
   try {
     const { rateLimits } = await $.session.usage();
-    return select(rateLimits, await $.clock.now());
+    return select(rateLimits, await $.clock.now(), state.pause);
   } catch { /* Missing usage never blocks the conversation. */ }
 }
 
@@ -80,11 +91,10 @@ async function check($, event, next, stateFor, injected) {
     }
     return result;
   }
-  const usage = await read($);
+  const usage = await read($, state);
   // Batches carry the prompt ID, but no source or prompt text.
   let turn = state.turn?.id === event.prompt_id ? state.turn : undefined;
-  // Compare before subtraction to include fractional thresholds.
-  if (usage && usage.used + state.pause >= 100) {
+  if (usage && usage.held[usage.kind] != null) {
     if (prompt) {
       const block = 'Soft Landing held this prompt before it ran. ' + describe(usage) +
         ' This prompt saved nothing. Check /usage and submit it again in this chat when quota recovers.' + offline;
@@ -148,7 +158,7 @@ async function configure($, event, state) {
   }
   if (state.mode === 'off') return { text: 'Soft Landing is off for this session. Use /soft-landing-quota on to resume checks.' };
   if (!valid(state.warning, state.pause)) return { text: 'Invalid thresholds. No automatic pause. ' + help };
-  const usage = await read($);
+  const usage = await read($, state);
   return { text: thresholds(state) + ' ' + (usage ? describe(usage) : 'Quota unavailable. No automatic pause.') };
 }
 

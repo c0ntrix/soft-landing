@@ -39,6 +39,40 @@ async function run({ settings, ...scenario }, event = 'UserPromptSubmit') {
   return output;
 }
 
+test('a notification alone cannot certify a complete quota check when the reply contains no readings', async () => {
+  for (const reply of [{}, { rateLimits: {} }, { ordinaryUsageAllowed: true }, { rateLimitsByLimitId: {} }]) {
+    const scenario = { during: [healthy], reply };
+    const status = await checkProfile(defaults, fakeServer(scenario));
+    assert.equal(status.health, 'unknown');
+    assert.equal(status.canStart, false);
+    assert.match((await run(scenario)).systemMessage, /could not check/);
+    const warning = await run({ during: [usage(85)], reply });
+    assert.match(warning.systemMessage, /15% remaining[\s\S]*incomplete/);
+    assert.match(warning.hookSpecificOutput.additionalContext, /Save at the next safe point/);
+    const held = await run({ during: [critical], reply });
+    assert.equal(held.decision, 'block');
+    assert.match(held.reason, /4% remaining[\s\S]*incomplete/);
+  }
+  assert.deepEqual(await run({ during: [healthy], reply: healthy }), {});
+});
+
+test('a denial keeps the hold but cannot make a notification into a complete quota read', async () => {
+  for (const scenario of [
+    { during: [{ rateLimits: { ...critical.rateLimits, spendControlReached: true } }] },
+    { during: [healthy], reply: { ordinaryUsageAllowed: false } },
+    { during: [{ ...critical, ordinaryUsageAllowed: false }] },
+  ]) {
+    const status = await checkProfile(defaults, fakeServer(scenario));
+    assert.equal(status.health, 'unknown');
+    assert.equal(status.canStart, false);
+    assert.equal(status.blocked, true);
+    const held = await run(scenario);
+    assert.equal(held.decision, 'block');
+    assert.match(held.reason, /usage blocked[\s\S]*incomplete/);
+  }
+  assert.equal((await checkProfile(defaults, fakeServer({ reply: { ...critical, ordinaryUsageAllowed: false } }))).health, 'blocked');
+});
+
 test('a different Codex profile cannot supply a warning or pause during initialization', async () => {
   for (const params of [usage(85), critical, denied, { ordinaryUsageAllowed: false }]) {
     const rpc = Object.assign(new EventEmitter(), {

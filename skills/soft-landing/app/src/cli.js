@@ -16,7 +16,7 @@ import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy, percentage, validateSavedMonitor } from './limits.js';
 import { RunStore, acquireLock, inspectCheckpointFiles, unlock, validRunId } from './store.js';
 import { doctor, readQuotaOnce } from './doctor.js';
-import { assess, checkProfile } from './plugin-quota.js';
+import { assess, checkProfile, windowLabels } from './plugin-quota.js';
 import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns, taskHeading } from './runs.js';
 import { agentText, escapeJsonControls, liveQuota, plain, quotaNotice, statusLabel, statusRow, taskPreview, taskResult } from './terminal.js';
 
@@ -138,13 +138,16 @@ function parseCommand(args) {
 
 export function displayLimits(result, { plugin = false } = {}) {
   console.log(`Limit data: ${result.health}`);
+  const label = plugin && windowLabels(result.windows);
   for (const w of result.windows) {
     const reset = Number.isFinite(w.resetsAt) ? new Date(w.resetsAt * 1000).toLocaleString() : 'unknown';
     const minutes = Number.isFinite(w.windowDurationMins) ? w.windowDurationMins : '?';
-    const name = plain(w.key).replace(/\s+/g, ' ');
+    const name = plugin ? label(w) || 'Window' : plain(w.key).replace(/\s+/g, ' ');
     console.log(`${name}: ${percentage(w.remaining, w.usedPercent)} remaining | ${minutes} min | reset ${reset}`);
   }
-  for (const issue of result.issues) console.log(plain(issue).replace(/\s+/g, ' '));
+  if (plugin) {
+    if (result.issues.length) console.log('Quota readings are incomplete.');
+  } else for (const issue of result.issues) console.log(plain(issue).replace(/\s+/g, ' '));
   if (!plugin && result.health === 'fresh' && !result.canStart) console.log('Pause threshold reached. New turns are on hold.');
   const policy = formatFiveHourPolicy(result.fiveHourPolicy);
   if (policy) {
@@ -321,7 +324,9 @@ function savedSettings(cwd, state, configFile) {
 async function checkPluginLimits({ config, onMentionOnly }) {
   console.log(`Codex plugin thresholds | warn at ${config.warningRemaining}% | pause at ${config.handoffRemaining}%`);
   if (onMentionOnly) console.log('Only on request. Start a prompt with "Use Soft Landing." to enable checks in that chat.');
-  const result = await checkProfile(config);
+  let result;
+  try { result = await checkProfile(config); }
+  catch { throw new Error('Could not check the default Codex profile. Check your connection and sign-in.'); }
   displayLimits(result, { plugin: true });
   // This is a policy preview. Hook trust and chat activation belong to Codex.
   const { level } = assess(result);

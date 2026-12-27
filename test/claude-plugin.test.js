@@ -99,6 +99,63 @@ test('Claude warns once per turn across changing limits and still checks for a p
   assert.equal(hold.additionalContext, undefined);
 });
 
+test('a prompt, batch and quota command show the weekly hold beyond the five-hour reset', async () => {
+  const f = await fixture();
+  const hour = 3600000;
+  f.usage(window(98, 'five_hour', iso(hour)), window(95, 'seven_day', iso(140 * hour)));
+  const reading = 'Last reported 5h · 2% remaining. Resets 2026-12-26 15:00 UTC. ' +
+    'Also waiting on 7d (resets 2027-01-01 10:00 UTC).';
+  assert.equal(await f.command(), 'Warn at 20% · Pause at 10%. ' + reading);
+  assert.ok((await f.event(prompt)).block.includes(reading));
+  assert.ok((await f.event(batch)).stopReason.includes(reading));
+  assert.equal(f.reads(), 3);
+});
+
+test('additional holds use the session threshold and the latest valid held reset per kind', async () => {
+  const f = await fixture();
+  const day = 86400000;
+  const weekly = window(89.8, 'seven_day', iso(day));
+  f.usage(window(98, 'five_hour', iso(3600000)), window(110, 'spend_limit', iso(30 * day)), weekly,
+    { ...window(89.8, 'seven_day', iso(3 * day)), label: 'sensitive diagnostics' }, weekly,
+    window(89.799, 'seven_day', iso(5 * day)), window(100, 'seven_day', iso(9 * day)));
+  const primary = 'Last reported spend estimate · 0% remaining. Resets 2027-01-25 14:00 UTC. ';
+  assert.equal(await f.command(), 'Warn at 20% · Pause at 10%. ' + primary +
+    'Also waiting on 5h (resets 2026-12-26 15:00 UTC).');
+  const reading = primary + 'Also waiting on 7d (resets 2026-12-29 14:00 UTC) ' +
+    'and 5h (resets 2026-12-26 15:00 UTC).';
+  assert.equal(await f.command('25.1/10.2'), 'Warn at 25.1% · Pause at 10.2%. ' + reading);
+  assert.ok((await f.event(prompt)).block.includes(reading));
+  assert.ok((await f.event(batch)).stopReason.includes(reading));
+});
+
+test('a different reset on a duplicate held kind cannot make an earlier reset look sufficient', async () => {
+  const f = await fixture();
+  for (const group of [
+    [window(97, 'five_hour', iso(3600000)), window(95, 'five_hour', iso(7200000))],
+    [window(95, 'five_hour', iso(7200000)), window(97, 'five_hour', iso(3600000))],
+  ]) {
+    f.usage(...group);
+    const output = await f.command();
+    assert.match(output, /3% remaining.*15:00 UTC.*16:00 UTC/);
+    assert.ok((await f.event(prompt)).block.includes('16:00 UTC'));
+  }
+});
+
+test('one distinct hold keeps its original copy despite duplicate, warning or invalid readings', async () => {
+  const f = await fixture({ warning_remaining: 20, pause_remaining: 5 });
+  const low = window(95, 'five_hour', iso(3600000));
+  f.usage(low);
+  const status = await f.command();
+  assert.equal(status, 'Warn at 20% · Pause at 5%. Last reported 5h · 5% remaining. Resets 2026-12-26 15:00 UTC.');
+  const held = await f.event(prompt);
+  const stopped = await f.event(batch);
+  f.usage(low, low, window(94.999, 'seven_day', iso(86400000)), window(100, 'spend_limit', iso(0)),
+    window(100, 'sensitive diagnostics'), window(101, 'seven_day'));
+  assert.equal(await f.command(), status);
+  assert.deepEqual(await f.event(prompt), held);
+  assert.deepEqual(await f.event(batch), stopped);
+});
+
 test('a stopped batch prompts one recovery check after a hold, even when the reading expired', async () => {
   const f = await fixture();
   f.usage(window(94));

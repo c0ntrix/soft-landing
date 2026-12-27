@@ -3,6 +3,27 @@ import { latestReading, LimitMonitor } from './limits.js';
 import { ProfileMismatch } from './profile.js';
 import { AppServer } from './rpc.js';
 
+// Pool IDs can include account or provider data. Use the same anonymous
+// names for the hook and the preview that people ask their agent to run.
+export function windowLabels(windows) {
+  const id = w => w.key?.slice(0, w.key.lastIndexOf('/'));
+  const pools = new Set(windows.map(id));
+  const names = new Map();
+  if (pools.size > 1) {
+    if (pools.delete('codex')) names.set('codex', 'Main pool');
+    let i = 0;
+    for (const pool of [...pools].sort()) names.set(pool, pools.size === 1 ? 'Other pool' : 'Pool ' + ++i);
+  }
+  return w => {
+    const pool = names.get(id(w)) || '';
+    if (w.windowDurationMins) return pool;
+    const kind = w.key?.split('/').at(-1);
+    const label = kind === 'individual' ? 'Individual allowance' : kind === 'primary' ? 'Primary'
+      : kind === 'secondary' ? 'Secondary' : '';
+    return [pool, label].filter(Boolean).join(' · ');
+  };
+}
+
 export function assess(status) {
   if (status.blocked || status.health === 'blocked') return { level: 'pause' };
   const windows = status.windows.toSorted((a, b) => a.remaining - b.remaining);
@@ -30,7 +51,7 @@ class ProfileMonitor extends LimitMonitor {
       this.buckets = new Map();
     }
     const result = super.ingest(data, now, full, updates);
-    if (full && result.health !== 'unknown' && !this.denied.size && !this.initial.size) return result;
+    if (full && result.health !== 'unknown' && !this.denied.size && !this.initial.size && !updates.size) return result;
 
     // Only the reply itself can confirm recovery from an earlier denial.
     const sample = new LimitMonitor(this.config);
@@ -55,7 +76,16 @@ class ProfileMonitor extends LimitMonitor {
         if (clean || (prior === 'spend' && pool.spendControlReached === false)) this.denied.delete(id);
       }
     }
-    return full ? this.withEvidence(result, now, measured) : result;
+    if (!full) return result;
+    const final = this.withEvidence(result, now, measured);
+    // Overlapping events can prove a reason to save or hold, but a reply
+    // with no usable reading cannot confirm that the profile is healthy.
+    if (!measured.size && final.windows.length && final.health !== 'unknown') {
+      final.health = 'unknown';
+      final.canStart = false;
+      final.issues.push('Quota response contained no usable readings.');
+    }
+    return final;
   }
 
   // A sparse event or reply can omit the duration that selects the weekday policy.

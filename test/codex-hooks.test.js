@@ -530,6 +530,93 @@ test('a stalled tool cannot block prompt reads or silence checks indefinitely', 
   checkMarkers(env.PLUGIN_DATA, 1);
 });
 
+test('a later weekly hold stays visible alongside the short reset, including on an account denial', async t => {
+  const { run } = fixture(t);
+  const two = { rateLimits: { limitId: 'private id',
+    primary: { windowDurationMins: 300, usedPercent: 98, resetsAt: 4102444800 },
+    secondary: { windowDurationMins: 10080, usedPercent: 95, resetsAt: 4102963200 },
+  } };
+  const expected = /5h · 2% remaining\. Resets 2100-01-01 00:00 UTC\.[\s\S]*7d · 5% remaining\. Resets 2100-01-07 00:00 UTC\./;
+  const held = await run(prompt, two);
+  assert.match(held.reason, expected);
+  assert.equal(held.decision, 'block');
+  assert.equal(held.systemMessage, undefined);
+  const toolHold = await run(tool, two, 'second');
+  assert.match(toolHold.systemMessage, expected);
+  assert.equal(toolHold.hookSpecificOutput.additionalContext.match(/Save now/g).length, 1);
+  const denied = await run(prompt, { ...two, ordinaryUsageAllowed: false }, 'third');
+  assert.match(denied.reason, /usage blocked/);
+  assert.match(denied.reason, expected);
+  assert.doesNotMatch(JSON.stringify([held, toolHold, denied]), /private id|resume at|retry at/i);
+  two.rateLimits.secondary.usedPercent = 89;
+  assert.doesNotMatch((await run(prompt, two)).reason, /2100-01-07|7d/);
+});
+
+test('separate pools have anonymous labels and missing data does not hide a measured warning', async t => {
+  const { run, ask, reads, env } = fixture(t);
+  const other = 'private account/other bucket';
+  const data = { rateLimitsByLimitId: {
+    codex: { primary: { windowDurationMins: 300, usedPercent: 7 } },
+    [other]: { primary: { windowDurationMins: 300, usedPercent: 92 } },
+  } };
+  assert.match((await run(prompt, data)).reason, /Other pool · 5h · 8% remaining/);
+  data.rateLimitsByLimitId[other].primary.usedPercent = 85;
+  data.rateLimitsByLimitId['private unreadable'] = {};
+  const warning = await ask('Use Soft Landing', 'second', data);
+  assert.match(warning.systemMessage, /Other pool · 5h · 15% remaining/);
+  assert.match(warning.systemMessage, /Main pool · 5h · 93% remaining/);
+  assert.match(warning.systemMessage, /incomplete/i);
+  assert.equal(reads(), 2);
+  assert.doesNotMatch(JSON.stringify(warning) + readFileSync(join(env.PLUGIN_DATA, 'recent-checks.json')), /private|bucket/);
+});
+
+test('anonymous labels remain consistent when a response reorders the same pools', async t => {
+  const { run, ask } = fixture(t);
+  const a = ['private/a', { primary: { usedPercent: 99 } }];
+  const b = ['private/b', { individualLimit: { remainingPercent: 4 } }];
+  for (const entries of [[b, a], [a, b]]) {
+    const held = await run(prompt, { rateLimitsByLimitId: Object.fromEntries(entries) });
+    assert.match(held.reason, /Pool 1 · Primary · 1% remaining/);
+    assert.match(held.reason, /Pool 2 · Individual allowance · 4% remaining/);
+    assert.doesNotMatch(held.reason, /private/);
+  }
+  const ok = await ask('Use Soft Landing', 'all', { rateLimits: {
+    primary: { usedPercent: 9 }, secondary: { usedPercent: 18 }, individualLimit: { remainingPercent: 41 },
+  } });
+  assert.match(ok.systemMessage, /1 more quota window\./);
+});
+
+test('extra fields cannot break anonymous labels or turn a hold into a hook failure', async t => {
+  const { run } = fixture(t);
+  const data = { rateLimits: {
+    primary: { usedPercent: 99, invalid: true, severity: null },
+    secondary: { usedPercent: 12, key: { name: 'sensitive' }, windowDurationMins: 'private' },
+  } };
+  const hold = await run(prompt, data);
+  assert.match(hold.reason, /1% remaining/);
+  assert.equal(hold.decision, 'block');
+  const denied = await run(prompt, { ...data, ordinaryUsageAllowed: false });
+  assert.equal(denied.decision, 'block');
+  assert.match(denied.reason, /usage blocked/);
+  assert.doesNotMatch(JSON.stringify([hold, denied]), /sensitive|private/);
+});
+
+test('many simultaneous holds keep the latest reported reset and never imply all reset times are known', async t => {
+  const { run } = fixture(t);
+  const pools = Array.from({ length: 60 }, (_, i) => [
+    'private/' + i, { primary: { windowDurationMins: 300, usedPercent: i ? 93 : 99,
+      resetsAt: i === 1 ? undefined : 4102444800 + i * 86400 } },
+  ]);
+  const result = await run(prompt, { rateLimitsByLimitId: Object.fromEntries(pools) });
+  assert.equal(result.decision, 'block');
+  assert.match(result.reason, /1% remaining/);
+  assert.match(result.reason, /2100-03-01 00:00 UTC/);
+  assert.match(result.reason, /58 more/);
+  assert.match(result.reason, /reset time.*unknown/i);
+  assert.doesNotMatch(result.reason, /private|resume at|retry at/i);
+  assert.ok(result.reason.length < 640);
+});
+
 test('the most depleted critical window wins even when other data is missing', async t => {
   const { run } = fixture(t);
   const windows = (p, s) => ({ rateLimitsByLimitId: { missing: {}, sensitive: {

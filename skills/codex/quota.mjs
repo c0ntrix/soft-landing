@@ -1,6 +1,6 @@
 import { pluginSettings } from '../soft-landing/app/src/config.js';
 import { percentage } from '../soft-landing/app/src/limits.js';
-import { assess, checkProfile } from '../soft-landing/app/src/plugin-quota.js';
+import { assess, checkProfile, windowLabels } from '../soft-landing/app/src/plugin-quota.js';
 import { readEvent } from './event.mjs';
 import { beginCheck, chatEnabled, rememberPause, takePause } from './checks.mjs';
 
@@ -17,27 +17,63 @@ function describe(window) {
   return (duration && duration + ' · ') + percentage(remaining, window.usedPercent) + ' remaining.' + reset;
 }
 
-function confirmation(window, policy, fiveHourPolicy) {
-  const mode = policy.onMentionOnly ? 'Selected chats' : 'All chats';
+function thresholds(window, policy, fiveHourPolicy) {
   const limits = window.profiled ? fiveHourPolicy : policy.config;
-  return 'Soft Landing · ' + mode + '\nDefault Codex profile · ' + describe(window) +
-    '\nAsk to save at ' + limits.warningRemaining + '% · Hold prompts at ' + limits.handoffRemaining + '%.';
+  return 'Ask to save at ' + limits.warningRemaining + '% · Hold prompts at ' + limits.handoffRemaining + '%.';
 }
 
-function notice(event, { level, window }, { activationOnly, confirmed }) {
+// A short reset is not a recovery time when another window also holds
+// the prompt. Keep the deciding reading first, then the latest other hold.
+function report(status, { level, window }, policy) {
+  const held = level === 'pause';
+  const windows = status.windows ?? [];
+  const name = windowLabels(windows);
+  const label = w => [name(w), describe(w)].filter(Boolean).join(' · ');
+  const rows = [];
+  if (policy) rows.push('Soft Landing · ' + (policy.onMentionOnly ? 'Selected chats' : 'All chats'));
+  if (!window) rows.push('Default Codex profile · usage blocked.');
+  const relevant = held ? windows.filter(w => w.severity === 'handoff') : policy ? windows : [window];
+  const first = window ?? relevant.toSorted((a, b) => a.remaining - b.remaining)[0];
+  if (first) {
+    const profile = relevant.length > 1 && held ? 'Default Codex profile\n' : 'Default Codex profile · ';
+    rows.push((window ? profile : '') + label(first));
+    const limits = policy && thresholds(first, policy, status.fiveHourPolicy);
+    if (limits) rows.push(limits);
+    const others = relevant.filter(w => w !== first);
+    if (others.length) {
+      const [next] = others.sort(held ? (a, b) => (b.resetsAt ?? 0) - (a.resetsAt ?? 0)
+        : (a, b) => a.remaining - b.remaining);
+      rows.push((held ? 'Also held · ' : '') + label(next));
+      if (limits) {
+        const second = thresholds(next, policy, status.fiveHourPolicy);
+        if (second !== limits) rows.push(second);
+      }
+      const extra = others.length - 1;
+      if (extra) rows.push(extra + (held ? ' more at or below pause.' : extra === 1 ? ' more quota window.' : ' more quota windows.'));
+      if (held && relevant.some(w => w.resetsAt == null)) rows.push('Some reset times are unknown.');
+    }
+  }
+  if (status.health === 'unknown') rows.push('Quota readings are incomplete.');
+  return rows.join('\n');
+}
+
+function notice(event, status, result, { activationOnly, acknowledge, policy }) {
+  const { level } = result;
   if (level === 'unknown') return failure;
-  if (level === 'ok') return confirmed ? { systemMessage: confirmed } : {};
   const critical = level === 'pause';
-  const reading = 'Default Codex profile · ' + describe(window);
-  const summary = 'Soft Landing · ' + reading;
+  const confirmed = acknowledge && !critical && report(status, result, policy);
+  if (level === 'ok') return confirmed ? { systemMessage: confirmed } : {};
+  const summary = 'Soft Landing · ' + report(status, result);
   if (critical && event === 'UserPromptSubmit') {
+    const compact = status.windows?.filter(w => w.severity === 'handoff').length > 1;
     return {
       // The terminal displays both fields on a block. Keep the reading and
       // the recovery instructions together in the reason, exactly once.
       decision: 'block',
       reason: summary +
         '\nThis prompt didn’t run or save.\nResend here when quota recovers.' +
-        '\nOpen saved notes in this project\n.soft-landing/runs/<ID>/notes.txt\nCompare files with the status --pick command from setup.',
+        (compact ? '\n.soft-landing/runs/<ID>/notes.txt\nCheck files with status --pick.'
+          : '\nOpen saved notes in this project\n.soft-landing/runs/<ID>/notes.txt\nCompare files with the status --pick command from setup.'),
     };
   }
   if (activationOnly) {
@@ -110,9 +146,7 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
     try { cache.remember?.(result.level, activationOnly); } catch { /* Keep the live decision. */ }
     if (tool && cache.notified?.(result.level)) return {};
     const acknowledge = context.activationOnly || (context.invite && policy.onMentionOnly);
-    const confirmed = acknowledge && result.window && result.level !== 'pause' &&
-      confirmation(result.window, policy, status.fiveHourPolicy);
-    const response = notice(event, result, { activationOnly, confirmed });
+    const response = notice(event, status, result, { activationOnly, acknowledge, policy });
     if (tool && !activationOnly && result.level === 'pause' && context.foreground !== false) {
       const remembered = context.foreground && rememberPause(env.PLUGIN_DATA, context.session);
       if (!remembered) {

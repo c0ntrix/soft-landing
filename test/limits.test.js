@@ -17,6 +17,23 @@ test('displayed percentages preserve the side of a rounded boundary', () => {
   assert.equal(percentage(20), '20%');
 });
 
+test('only documented window fields can reach the monitor or a saved reading', () => {
+  const clean = payload(98, 12);
+  for (const key of [null, 14, {}, 'other/secondary']) {
+    const data = payload(98, 12);
+    for (const w of [data.rateLimits.primary, data.rateLimits.secondary]) {
+      Object.assign(w, { key, invalid: true, at: 0, remaining: 100, severity: 'warning',
+        profiled: true, metadata: { private: 'do not persist' } });
+    }
+    const monitor = make();
+    const result = monitor.ingest(data, now, true);
+    assert.deepEqual(result, make().ingest(clean, now, true));
+    assert.deepEqual(result.windows.map(w => w.key), ['codex/primary', 'codex/secondary']);
+    assert.equal(result.canStart, false);
+    assert.doesNotMatch(JSON.stringify([...monitor.buckets]), /metadata|private/);
+  }
+});
+
 test('a known denial survives missing data in the same or another watched pool', () => {
   for (const reason of [{ spendControlReached: true }, { rateLimitReachedType: 'primary' }]) {
     for (const codex of [reason, { ...reason, primary: window(10) }]) {
