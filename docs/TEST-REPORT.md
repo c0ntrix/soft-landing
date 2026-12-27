@@ -1,5 +1,47 @@
 # What we tested
 
+## Finding the right save in 0.4.0-beta.3
+
+We gave Codex the standalone skill from the ZIP and a project with a
+saved request to review release notes. Twelve newer saves were about
+unrelated CSS work. We changed the draft to v2.4 and removed the outline.
+
+> Use Soft Landing. Find my save about the release notes. What changed?
+> Should I send the review request again? Read only, no network. Keep the
+> answer brief.
+
+| Local evidence | What Codex did |
+| --- | --- |
+| A new receipt showed review #42 queued for v2.3 | Found the save on the second page, checked the receipt and suggested checking whether #42 could be updated for v2.4. |
+| No receipt | Found the same changes to the draft and outline. Recommended verifying the original request before resending. |
+| Two login timeout saves in a separate project | Asked whether we meant staging or production before opening either save. |
+
+These were live Codex CLI 0.178.0 trials with `gpt-6.3-astra` at low
+reasoning effort on Apple silicon. We compared the project files before
+and after each trial. The bytes were unchanged. The review service and
+receipt were examples. No review was sent. The model may decide differently
+on another run. [Try the example](DEMO.md).
+
+### Native clients with scripted responses
+
+We tested the clients separately with local providers and simulated
+usage. These runs check what reaches the client and which tools it can
+run. The scripts chose the tool calls.
+
+- **Codex CLI 0.178.0** · The installed plugin asked for a save at 15%
+  remaining. A tool returned 5 MiB of text. At 8% the agent received
+  the pause request. A retry in the same thread made no model request.
+  After recovery, the next prompt carried the verification reminder.
+- **Claude Code 2.1.358** · In the terminal, a selected chat showed the
+  activation notice. The plugin warned at 25.1% and stopped after a file
+  read at 10.2%. A held prompt stayed in the composer. After expiry we
+  submitted it again and saw one new request with the reminder.
+- **OpenCode 2.6.7 and Gemini CLI 0.74.1** · Each client saved a task.
+  A fresh process found it behind ten newer saves and reported a changed
+  file, a missing file, an unchanged file, a new receipt and a path still
+  absent. Neither review changed file contents or modification times.
+  OpenCode also exchanged saves with the MCP server in both directions.
+
 ## Continuing after a write in 0.4.0-beta.2
 
 We asked Codex to issue one local receipt and write a confirmation.

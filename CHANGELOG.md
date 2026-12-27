@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.0-beta.3
+
+- **Find a save by task.** Ask your agent to look for a goal in the same
+  project. You can also use `review --list` for portable saves or choose
+  a task by number with `status --pick` offline.
+- **Check the last action.** Reviews distinguish a file that was absent
+  both times from one that couldn’t be checked. The picker flags
+  unreadable saves, uncertain dates and new saves made while you choose.
+- **Try a pause.** [Open the receipt](docs/DEMO.md) on GitHub, choose
+  desktop menu **6** or run `node src/cli.js demo` in a checkout.
+  The local example uses real file checks and simulated quota readings.
+- Codex handles large tool results, partial quota updates and changes
+  of weekday during a check. Child sessions no longer suppress checks
+  in the main chat. Claude Code displays fractional limits more clearly.
+- Ambiguous JSON with duplicate fields is rejected before it can hide
+  a restriction, a warning or an unfinished step.
+
 ## 0.4.0-beta.2
 
 - **Continue in the same chat.** After a mid-task pause, the next prompt

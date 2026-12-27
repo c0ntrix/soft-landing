@@ -73,8 +73,9 @@ runs on Windows x64, macOS Apple silicon and macOS Intel. Each native job
 builds its ZIP, verifies the manifest and exercises both launch paths.
 The workflow checks local documentation paths inside the archives.
 It also tests the portable skill separately from the desktop
-install. It saves a draft in a plain folder, edits it and verifies that a
-fresh process detects the change.
+install. It saves a draft in a plain folder, edits it and creates a
+receipt. A fresh process finds the task by goal. The JSON review and
+offline picker must both report the edit and the new receipt.
 
 - Reject damaged files and a truncated installer. Preserve an existing skill,
   its backup and unrelated shortcuts on update.
