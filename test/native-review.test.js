@@ -29,11 +29,11 @@ function project(t) {
     assert.doesNotMatch(result.stdout + result.stderr, /private|state\.json|sha256|targetHash|executeBits|actualState|threadId/i);
     return expected ? result.stderr : result.stdout;
   }
-  function save(id, day) {
+  function save(id, day, changes = {}) {
     const store = new RunStore(cwd, id);
     const at = new Date(Date.UTC(2026, 0, day)).toISOString();
     store.save({ cwd, kind: 'portable', status: 'saved', updatedAt: '2026-02-01',
-      checkpoint: { source: 'portable', at, goal: 'Draft', nextStep: 'Check the draft.', files: [] } });
+      checkpoint: { source: 'portable', at, goal: 'Draft', nextStep: 'Check the draft.', files: [], ...changes } });
     return store;
   }
   return { cwd, launch, run, save };
@@ -206,19 +206,16 @@ test('a nested tool can save and review in the selected folder without reading e
 test('a later save for the same goal is visible even if the reply was lost and the files match', t => {
   const { cwd, run, save } = project(t);
   const { call } = checkpointTools(cwd);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) });
   writeFileSync(join(cwd, 'draft.md'), 'No changes');
   const goal = 'Check the review request';
   const file = ['draft.md'];
   const { id } = JSON.parse(call('save_checkpoint', { goal, nextStep: 'Submit the request.', files: file }));
   const first = new RunStore(cwd, id);
   const earlier = first.load();
-  earlier.checkpoint.at = '2026-01-01T00:00:00.000Z';
-  first.save(earlier);
+  assert.equal(earlier.checkpoint.observedUntil, earlier.checkpoint.at);
+  t.mock.timers.setTime(Date.UTC(2026, 0, 2));
   const later = JSON.parse(call('save_checkpoint', { goal, nextStep: 'Do not submit again. Receipt R-158.', files: file }));
-  const record = new RunStore(cwd, later.id);
-  const saved = record.load();
-  saved.checkpoint.at = '2026-01-02T00:00:00.000Z';
-  record.save(saved);
   // A list of only the most recent page misses both saves.
   for (let day = 3; day <= 13; day++) save('portable-unrelated-' + day, day);
   assert.ok(JSON.parse(call('list_checkpoints', {})).checkpoints.every(entry => entry.goal !== goal));
@@ -232,13 +229,38 @@ test('a later save for the same goal is visible even if the reply was lost and t
     JSON.parse(run(['status', '--run', id, '--json'])).checkpointWarning]) {
     assert.match(output, /later save.*same goal/i);
     assert.ok(output.includes(later.id));
-    assert.ok(output.includes(saved.checkpoint.at));
+    assert.ok(output.includes(later.at));
     assert.match(output, /verify.*before repeating/i);
     assert.doesNotMatch(output, /R-158|unrelated|Do not submit/);
   }
   assert.doesNotMatch(result, /R-158|unrelated|Do not submit/);
-  assert.doesNotMatch(run(['review', '--run', later.id]), /later save/i);
+  assert.doesNotMatch(run(['review', '--run', later.id]), /later save|overlap/i);
   assert.deepEqual(first.load(), earlier);
+});
+
+test('overlapping saves warn in both directions without changing the selected notes or list order', t => {
+  const { cwd, run, save } = project(t);
+  const { call } = checkpointTools(cwd);
+  const slow = save('portable-slow', 1, {
+    observedUntil: '2026-01-04T00:00:00.000Z', nextStep: 'Check receipt R-158.', files: ['receipt.json'],
+  });
+  const fast = save('portable-fast', 2, { observedUntil: '2026-01-03T00:00:00.000Z' });
+  assert.deepEqual(JSON.parse(run(['review', '--list'])).checkpoints.map(row => row.id), [fast.id, slow.id]);
+  const latest = run(['review', '--latest']);
+  assert.doesNotMatch(latest, /R-158|receipt\.json|observedUntil/);
+  for (const [selected, peer] of [[fast, slow], [slow, fast]]) {
+    const output = run(['review', '--run', selected.id]);
+    if (selected === fast) assert.equal(output, latest);
+    const review = JSON.parse(output);
+    assert.deepEqual(review, JSON.parse(call('review_checkpoint', { id: selected.id })));
+    assert.equal(review.id, selected.id);
+    assert.equal(review.checkpoint.nextStep, selected.load().checkpoint.nextStep);
+    assert.match(review.guidance, /overlap.*same goal/i);
+    assert.ok(review.guidance.includes(peer.id));
+    assert.ok(review.guidance.includes(peer.load().checkpoint.at));
+    assert.doesNotMatch(review.guidance, /later save/i);
+    assert.match(review.guidance, /verify.*before repeating/i);
+  }
 });
 
 test('same-goal warnings use the complete goal and never choose between tied saves', t => {
@@ -256,8 +278,15 @@ test('same-goal warnings use the complete goal and never choose between tied sav
   draft('moved', 6, {}, join(cwd, 'another-folder'));
   draft('broken', 5, { nextStep: '' });
   draft('invalid', 4, { at: '2026-02-31T00:00:00.000Z' });
+  draft('legacy', 0, { actualState: { at: '2026-03-01T00:00:00.000Z' } });
+  draft('bad-end', 0, { observedUntil: '2026-02-31T00:00:00.000Z' });
   new RunStore(cwd, 'managed').save({ cwd, goal, status: 'paused', checkpoint: { goal, at: '2026-03-01' } });
   assert.doesNotMatch(review(), /same goal|portable-|managed/);
+  draft('touch', 0, { observedUntil: '2026-01-01T00:00:00.000Z' });
+  assert.match(review(), /overlap.*portable-touch/i);
+  draft('touch-again', 0, { observedUntil: '2026-01-01T00:00:00.000Z' });
+  assert.match(review(), /several saves.*overlap/i);
+  assert.doesNotMatch(review(), /portable-|latest timestamp/i);
   draft('peer', 1);
   assert.match(review(), /same goal and timestamp.*portable-peer.*order is unknown/i);
   assert.doesNotMatch(review(), /later save/i);

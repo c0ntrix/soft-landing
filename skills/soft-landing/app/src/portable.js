@@ -103,6 +103,13 @@ export function canReviewPortable(cwd, state) {
   return true;
 }
 
+// Older saves record only the start. Ignore an invalid or backwards end.
+function observationEnd({ at, observedUntil }) {
+  const start = Date.parse(at);
+  const end = Date.parse(portableTime(observedUntil));
+  return end > start ? end : start;
+}
+
 // A save can reach disk just before the chat loses its reply. A matching
 // goal is a reason to double-check, never permission to substitute notes.
 export function relatedSaveWarning(cwd, { id, kind, checkpoint }) {
@@ -117,7 +124,7 @@ export function relatedSaveWarning(cwd, { id, kind, checkpoint }) {
         if (run.status === 'unreadable') skipped = true;
         if (run.checkpoint?.goal !== checkpoint.goal) return;
         if (!canReviewPortable(cwd, run)) skipped = true;
-        else if (Date.parse(at) >= saved) return { id: run.id, at };
+        else if (observationEnd(run.checkpoint) >= saved) return { id: run.id, at };
       },
     }).filter(Boolean);
   } catch {
@@ -128,8 +135,13 @@ export function relatedSaveWarning(cwd, { id, kind, checkpoint }) {
   if (!first) return skipped ? incomplete : undefined;
   const check = (skipped ? ' Could not check every save.' : '') +
     ' Check which save applies and verify the outcome before repeating any action.';
-  if (first.at === second?.at) return 'Several saves with the same goal share the latest timestamp.' + check;
+  // Keep the start-time ordering. A shared millisecond cannot rule out overlap.
+  const overlap = first.at !== checkpoint.at && Date.parse(first.at) <= observationEnd(checkpoint);
+  if (first.at === second?.at) return (overlap
+    ? 'Several saves with the same goal may overlap this one.'
+    : 'Several saves with the same goal share the latest timestamp.') + check;
   const reference = ' (' + first.id + ', ' + first.at + ').';
+  if (overlap) return 'This save may overlap another save with the same goal' + reference + check;
   return (first.at === checkpoint.at
     ? 'Another save has the same goal and timestamp' + reference + ' Their order is unknown.'
     : 'A later save has the same goal' + reference) + check;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { hash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +55,77 @@ test('managed approvals distinguish successive versions of a new file, including
     assert.deepEqual(JSON.parse(call('review_checkpoint', { id: store.id })).files, [{ file, status: 'created' }]);
   }
   assert.deepEqual(store.load().checkpoint, checkpoint);
+});
+
+test('switching a release link cannot turn an old receipt into a new one or hide a real receipt', t => {
+  const cwd = workspace(t);
+  const current = join(cwd, 'current');
+  const redirect = folder => {
+    rmSync(current, { force: true });
+    symlinkSync(join(cwd, folder), current, process.platform === 'win32' ? 'junction' : 'dir');
+  };
+  mkdirSync(join(cwd, 'v22'));
+  mkdirSync(join(cwd, 'v23'));
+  writeFileSync(join(cwd, 'v22/review.json'), 'R-158');
+  redirect('v23');
+  const file = 'current/review.json';
+  const { call } = checkpointTools(cwd);
+  const { id, absent } = JSON.parse(call('save_checkpoint', { ...notes, files: [file] }));
+  assert.deepEqual(absent, [file]);
+  const review = () => JSON.parse(call('review_checkpoint', { id })).files;
+  assert.deepEqual(review(), [{ file, status: 'absent' }]);
+  const redirected = [{ file, status: 'unchecked', reason: 'resolved path changed' }];
+  redirect('v22');
+  assert.deepEqual(review(), redirected);
+  const legacy = { files: [file], actualState: { files: { [file]: 'absent inside workspace' } } };
+  assert.deepEqual(inspectCheckpointFiles(cwd, legacy), [
+    { file, status: 'unchecked', reason: 'no saved link destination' },
+  ]);
+  rmSync(join(cwd, 'v22/review.json'));
+  writeFileSync(join(cwd, 'v23/review.json'), 'R-159');
+  assert.deepEqual(review(), redirected);
+  redirect('v23');
+  assert.deepEqual(review(), [{ file, status: 'created' }]);
+  const existing = capture(cwd, [file]);
+  redirect('v22');
+  assert.deepEqual(inspectCheckpointFiles(cwd, existing), redirected);
+});
+
+test('an existing directory keeps its name when the filesystem folds case', t => {
+  const cwd = workspace(t);
+  mkdirSync(join(cwd, 'Reports'));
+  const saved = capture(cwd, ['reports/new']);
+  writeFileSync(join(cwd, 'Reports/new'), 'ok');
+  const expected = existsSync(join(cwd, 'reports/new')) ? 'created' : 'absent';
+  assert.equal(inspectCheckpointFiles(cwd, saved)[0].status, expected);
+});
+
+test('a missing folder that becomes a link cannot prove creation, even in a shared save', t => {
+  const cwd = workspace(t), file = 'out/new.txt';
+  const store = new RunStore(cwd);
+  mkdirSync(join(cwd, 'earlier'));
+  writeFileSync(join(cwd, 'earlier/new.txt'), 'old');
+  store.checkpoint({ ...notes, source: 'agent', files: [file] }, { cwd, status: 'paused' }, { includeGit: false });
+  const { args } = sharePreview(cwd, store.id);
+  const { call } = checkpointTools(cwd, args[1]);
+  symlinkSync(join(cwd, 'earlier'), join(cwd, 'out'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.deepEqual(JSON.parse(call('review_checkpoint', { id: store.id })).files, [
+    { file, status: 'unchecked', reason: 'resolved path changed' },
+  ]);
+});
+
+test('older confirmed absences still work and invalid destination hashes fail closed', t => {
+  const cwd = workspace(t), file = 'draft.md';
+  const saved = capture(cwd, [file]);
+  const previous = saved.actualState.files[file];
+  assert.deepEqual(previous, { absent: true, targetHash: hash('sha256', file) });
+  writeFileSync(join(cwd, file), 'new');
+  for (const targetHash of [null, undefined, 'invalid', [previous.targetHash]]) {
+    saved.actualState.files[file] = { ...previous, targetHash };
+    assert.equal(inspectCheckpointFiles(cwd, saved)[0].status, 'unchecked');
+  }
+  saved.actualState.files[file] = 'absent inside workspace';
+  assert.equal(inspectCheckpointFiles(cwd, saved)[0].status, 'created');
 });
 
 test('legacy, unchecked and out-of-limit entries cannot establish creation', t => {

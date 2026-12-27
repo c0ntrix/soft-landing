@@ -188,6 +188,10 @@ function checkpointPath(cwd, file) {
   return isAbsolute(file) ? file : cwd + sep + file;
 }
 
+function targetHash(cwd, path) {
+  return createHash('sha256').update(relative(cwd, path).split(sep).join('/')).digest('hex');
+}
+
 function fileFingerprint(cwd, path, wasAbsent = false) {
   if (outsideWorkspace(cwd, path)) return 'outside workspace; inspect manually';
   let actualPath;
@@ -208,16 +212,16 @@ function fileFingerprint(cwd, path, wasAbsent = false) {
     }
     // A symlink can point to an identical copy or a script can lose its
     // execute bit. Store no absolute paths or unlisted link destinations.
-    const target = relative(cwd, actualPath).split(sep).join('/');
     return {
       sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length,
-      targetHash: createHash('sha256').update(target).digest('hex'),
+      targetHash: targetHash(cwd, actualPath),
       ...(process.platform !== 'win32' && { executeBits: Number(after.mode & 0o111n) }),
     };
   } catch (error) {
     // Disappearance after a successful lookup is an inconclusive observation.
     if (error.code !== 'ENOENT' || actualPath) return 'unreadable';
-    return workspaceEntry(cwd, path) === verifiedAbsence ? verifiedAbsence : 'unresolved path';
+    const entry = workspaceEntry(cwd, path);
+    return entry?.absent ? entry : 'unresolved path';
   }
 }
 
@@ -236,7 +240,15 @@ function workspaceEntry(cwd, path) {
       if (part === '..' && outsideWorkspace(cwd, parent)) return;
       let entry = lstatSync(parent, { throwIfNoEntry: false });
       // Creating a missing folder in "folder/../old" can reveal an existing file.
-      if (!entry) return parts.includes('..', i) ? undefined : verifiedAbsence;
+      if (!entry) {
+        if (parts.includes('..', i)) return;
+        // A branch switch can point "current/receipt" at an older release.
+        // Include the missing suffix so creating ordinary directories is safe.
+        const folder = realpathSync.native(dirname(parent));
+        if (!withinProject(cwd, folder)) return;
+        const target = join(folder, parts.slice(i).join(sep));
+        return { absent: true, targetHash: targetHash(cwd, target) };
+      }
       if (entry.isSymbolicLink()) {
         parent = realpathSync.native(parent);
         if (!withinProject(cwd, parent)) return;
@@ -260,6 +272,8 @@ function metadataChange(before, after) {
   return changes.join(', ');
 }
 
+const isDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+
 /** @returns {{ file: string, status: string, reason?: string, sha256?: string }[] | null} */
 export function inspectCheckpointFiles(cwd, checkpoint) {
   if (!Array.isArray(checkpoint?.files)) return null;
@@ -269,20 +283,24 @@ export function inspectCheckpointFiles(cwd, checkpoint) {
     const unchecked = reason => ({ file, status: 'unchecked', reason });
     if (index >= maxCheckpointFiles) return unchecked('200-file limit');
     const previous = saved && !Array.isArray(saved) && Object.hasOwn(saved, file) ? saved[file] : null;
-    const wasAbsent = previous === verifiedAbsence;
-    if (!wasAbsent && (typeof previous?.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(previous.sha256))) {
-      return unchecked('no saved fingerprint');
+    const wasAbsent = previous === verifiedAbsence || previous?.absent === true;
+    if (!wasAbsent && !isDigest(previous?.sha256)) return unchecked('no saved fingerprint');
+    const { targetHash: destination, executeBits } = previous;
+    if ((destination !== undefined || previous.absent) && !isDigest(destination) ||
+        previous.absent && (previous.sha256 !== undefined || executeBits !== undefined) ||
+        executeBits !== undefined && (!Number.isInteger(executeBits) || (executeBits & 0o111) !== executeBits)) {
+      return unchecked('invalid saved metadata');
     }
-    if (!wasAbsent) {
-      const { targetHash, executeBits } = previous;
-      if (targetHash !== undefined && (typeof targetHash !== 'string' || !/^[a-f0-9]{64}$/.test(targetHash)) ||
-          executeBits !== undefined && (!Number.isInteger(executeBits) || (executeBits & 0o111) !== executeBits)) {
-        return unchecked('invalid saved metadata');
-      }
-    }
-    const current = fileFingerprint(cwd, checkpointPath(cwd, file), wasAbsent);
-    if (current === verifiedAbsence) return { file, status: wasAbsent ? 'absent' : 'missing' };
+    const path = checkpointPath(cwd, file);
+    const current = fileFingerprint(cwd, path, wasAbsent);
     if (typeof current === 'string') return unchecked(current);
+    if (previous === verifiedAbsence && targetHash(cwd, path) !== current.targetHash) {
+      return unchecked('no saved link destination');
+    }
+    if ((wasAbsent || current.absent) && destination !== undefined && destination !== current.targetHash) {
+      return unchecked('resolved path changed');
+    }
+    if (current.absent) return { file, status: wasAbsent ? 'absent' : 'missing' };
     // Two different edits can have the same status. Confirm the exact contents.
     if (wasAbsent) return { file, status: 'created', ...current };
     const reason = metadataChange(previous, current);
@@ -357,7 +375,7 @@ function portableReceipt({ id, checkpoint }) {
   let fingerprintedCount = 0;
   for (const file of checkpoint.files) {
     const saved = checkpoint.actualState.files[file];
-    if (saved === verifiedAbsence) absent.push(file);
+    if (saved?.absent) absent.push(file);
     else if (saved?.sha256) fingerprintedCount++;
     else unchecked.push(file);
   }
@@ -400,7 +418,9 @@ export function savePortable(project, notes) {
   };
   const id = portablePrefix + randomUUID();
   const checkpoint = {
-    ...notes, source: 'portable', at: new Date().toISOString(), actualState: snapshot(cwd, notes.files, { includeGit: false }),
+    ...notes, source: 'portable', at: new Date().toISOString(),
+    actualState: snapshot(cwd, notes.files, { includeGit: false }),
+    observedUntil: new Date().toISOString(),
   };
   const state = { id, cwd, kind: 'portable', status: 'saved', goal: notes.goal, checkpoint };
   const receipt = portableReceipt(state);

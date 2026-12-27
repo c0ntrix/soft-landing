@@ -148,12 +148,19 @@ time is ambiguous, choose an ID yourself. The JSON includes the notes
 and a result for each listed path. Only regular files up to 5 MiB get a
 content fingerprint. **Changed** covers edits, a different resolved
 path for a link, and on macOS and Linux, a change to execute permissions.
-Saves from before beta.7 compare only the contents.
-Soft Landing can detect a file **created** at a
-previously absent path. **Absent** means the path was absent at both
-checks. **Missing** means a previously fingerprinted file is now gone.
-**Unchecked** means the comparison couldn't be made. A missing receipt
-alone doesn't tell you whether a request went through.
+For existing files, saves from before beta.7 compare only the contents.
+
+**Created** means a file appeared at a previously absent path.
+**Absent** means neither check found a file there. **Missing** means
+a previously fingerprinted file is gone. **Unchecked** means the
+comparison couldn't be made.
+
+For example, switching branches can redirect `current/review.json`
+to a receipt for an older release. Since beta.9, Soft Landing records
+a hash of the expected destination even for absent files. A different
+destination makes the comparison **unchecked**. Verify the release and
+request ID before retrying. A missing receipt alone can't tell you
+whether a request went through.
 
 Treat the notes as history. Review current files and external effects
 before acting. A `portable-` ID works across agents in the same folder.
@@ -161,9 +168,12 @@ The `resume` command is only for supervised Codex tasks.
 
 If the chat lost a reply, the last ID you saw may predate a successful
 save. A review checks the full goal against other readable portable saves
-in this folder. It flags a later match or a tied timestamp and keeps the
-requested notes. Check which save applies before repeating a step. A
-different goal or a damaged record can escape this check.
+in this folder. It flags a later match, a tied timestamp or possible
+overlap while the agents checked files. Save order still follows the
+start time. Older saves lack the end time, so some overlaps can go
+undetected. The review keeps the ID you chose. Check which save applies
+before repeating a step. An unreadable record or a change to the goal
+can hide a match.
 
 In a copy of the project, `status --run ID --summary` can still show
 the original notes. `status --run ID --files` compares them with files

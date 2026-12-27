@@ -121,9 +121,10 @@ includes the exact ID and asks for a review without edits or retries.
 You can also get the request from [the offline picker](../INSTALLATION.md#review-a-save-offline).
 For older notes, include the `portable-` ID from the original chat.
 
-If a later save has exactly the same goal, the review flags it without
-switching IDs. A reply can go missing after the agent saves. Verify the
-last action even if no files changed.
+A reply can go missing after the agent saves. If a later save has the
+same goal, the review flags it and keeps your chosen ID. Two chats can
+also save at the same time. If you see an overlap warning, check both
+saves before repeating the last action.
 
 The newest save can belong to another task. If no save matches, return
 to the original chat and check what actually ran. When ready, ask your
@@ -520,12 +521,11 @@ node /path/to/soft-landing/src/cli.js mcp --cwd /path/to/project
 - `review_checkpoint` takes the `id` from the list. It compares current files
   with the saved fingerprints. **Changed** covers file contents, a new
   resolved path for a link and, on macOS and Linux, executable bits.
-  Pre-beta.7 saves compare contents only.
-  **Created** means a file appeared at a
-  previously absent path. **Absent** means neither check found a file
-  there. **Unchecked** means the comparison could
-  not be made. Files larger than 5 MiB and links outside the project are
-  skipped. Changes to unlisted files won't appear.
+  **Created** means a file appeared at a previously absent path.
+  **Absent** means neither check found a file there. **Unchecked**
+  means a comparison wasn't possible, for example when a link now
+  leads to an older receipt. Files over 5 MiB, links outside the project
+  and unlisted paths aren't compared. [File checks in older saves](CLI.md#save-and-review)
 
 Each server accepts up to ten tool calls per second.
 
