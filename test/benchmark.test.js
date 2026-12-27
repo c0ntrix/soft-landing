@@ -11,7 +11,9 @@ test('the offline benchmark distinguishes named warnings, missing evidence and k
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const script = fileURLToPath(new URL('../scripts/benchmark.js', import.meta.url));
   const result = spawnSync(process.execPath, [script], {
-    cwd: temp, encoding: 'utf8', windowsHide: true, timeout: 60000,
+    // Each of seven cases makes four sequential CLI calls with its own
+    // 15-second deadline. Keep a last-resort guard outside that total.
+    cwd: temp, encoding: 'utf8', windowsHide: true, timeout: 8 * 60_000,
     env: { TMPDIR: temp, TMP: temp, TEMP: temp, CODEX_BIN: join(temp, 'must-not-use'), SystemRoot: process.env.SystemRoot || '' },
   });
   assert.ifError(result.error);

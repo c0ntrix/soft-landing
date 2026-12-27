@@ -36,7 +36,7 @@ function measure(scenario, label) {
         CODEX_BIN: action === 'status' ? join(root, 'no-server') : process.execPath, BENCHMARK_CASE: scenario,
       },
     });
-    assert.ifError(result.error);
+    if (result.error) throw new Error(`${label} · ${action} failed`, { cause: result.error });
     assert.equal(result.status, action === 'start' ? 2 : 0, label + '\n' + result.stderr);
     return result.stdout;
   }
