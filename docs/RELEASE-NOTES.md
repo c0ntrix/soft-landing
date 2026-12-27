@@ -16,6 +16,12 @@ resend it after the reset. [How to tell the difference](https://github.com/c0ntr
 
 ### What else changed
 
+- Start your task with `Use Soft Landing.` to see the chat mode and
+  available quota in Codex CLI. Add details during the turn without
+  getting repeated requests to save at the same warning level.
+- A script can lose its execute permissions and a link can point to
+  a different file without changing a single byte of content. Reviews
+  now catch both in new saves on macOS and Linux.
 - If you turn checks on during a command, a held invitation reminds
   you to check what ran. A first invitation can't recover earlier
   activity that the plugin never saw.

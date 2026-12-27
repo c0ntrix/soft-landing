@@ -2,6 +2,13 @@
 
 ## 0.4.0-beta.7
 
+- Start a task with `Use Soft Landing.` to see the Codex chat mode,
+  quota and thresholds without a separate setup prompt. More messages
+  during the same turn no longer repeat the same request to save.
+- Flag changes to a link’s destination or a script’s execute permissions
+  when reviewing new saves. Treat files changing during a check as unchecked.
+- Recheck the project and save folders during writes and retries to
+  avoid publishing notes in a replacement folder.
 - Check that Codex reports the expected profile before asking for
   quota, even when `CODEX_HOME` is unset.
 - When you first mention Soft Landing during a command, Codex gets a

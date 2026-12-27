@@ -19,9 +19,9 @@ give the task in the same message.
 
 > Use Soft Landing. Fix the login timeout and run the tests.
 
-When idle, send `Use Soft Landing` on its own. The plugin checks
-quota without requesting a save for that message. The pause threshold
-still applies.
+To check setup before giving a task, send `Use Soft Landing.` on
+its own. This turns on checks in this chat without asking for a save.
+It can use a model reply. The pause threshold still applies.
 
 If Codex is already working and you want to enable checks mid-task,
 include the task. Until the first invitation, selected mode has no
@@ -34,7 +34,12 @@ doesn’t request a file or assume there’s a task to resume.
 Checks continue in that chat. A mention inside a sentence, a file or
 a tool result won't activate them. Other chats make no Soft Landing
 usage requests. Codex remembers your choice when
-you resume the same thread. Claude Code remembers it for the running
+you resume the same thread. If you switch Codex from all chats to
+selected chats, start your next request in existing chats with
+`Use Soft Landing.` too. An invitation in all chats mode doesn't mark
+a chat as selected.
+
+Claude Code remembers your choice for the running
 conversation. After a restart or `/clear`, mention Soft Landing again
 or run `/soft-landing-quota on`. In the interactive Claude Code client,
 look for a brief confirmation. If the first response has yet to report
@@ -165,9 +170,10 @@ Percentages mean quota **left**. Choose 0 to 100, with the warning higher
 than the pause. The profile also accepts
 [`weekdayThresholds`](CLI.md#configuration). A launcher environment
 variable such as `SOFT_LANDING_THRESHOLDS=30/15` takes precedence.
-Ordinary prompts stay quiet when quota is healthy. In an idle chat,
-send `Use Soft Landing` to see the loaded mode. If usage is available,
-the plugin also shows the reading and the thresholds for that window.
+Ordinary prompts stay quiet when quota is healthy. In either mode,
+start a task with `Use Soft Landing.` to see the loaded mode. If usage
+is available, you’ll also see a reading and the thresholds for that
+window.
 In the CLI, look for the **Hook** message. It confirms the prompt check only.
 
 To preview the policy separately, ask your agent
@@ -475,7 +481,10 @@ node /path/to/soft-landing/src/cli.js mcp --cwd /path/to/project
 - `list_checkpoints` returns ten entries at a time. Pass `nextOffset` as
   `offset` to see the next page. This sends goal previews to the client.
 - `review_checkpoint` takes the `id` from the list. It compares current files
-  with the saved fingerprints. **Created** means a file appeared at a
+  with the saved fingerprints. **Changed** covers file contents, a new
+  resolved path for a link and, on macOS and Linux, executable bits.
+  Pre-beta.7 saves compare contents only.
+  **Created** means a file appeared at a
   previously absent path. **Absent** means neither check found a file
   there. **Unchecked** means the comparison could
   not be made. Files larger than 5 MiB and links outside the project are

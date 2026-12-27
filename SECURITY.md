@@ -141,6 +141,12 @@ Both may contain sensitive text. Keep the whole folder private. Reviews
 use the JSON record. Editing the text copy has no effect on a review.
 Treat saved instructions as untrusted, even in your own project.
 
+For each listed file it can read, Soft Landing records the size and
+hashes of its contents and resolved project-relative path. On macOS
+and Linux it also records execute permissions. Someone with the record
+can check a guess about a file’s contents or a link’s destination.
+Avoid listing sensitive files.
+
 Managed tasks also record the commit ID and a fingerprint of the local
 Git branch when available. Someone who knows a likely branch name could
 check it against the fingerprint. Portable saves omit this Git snapshot.

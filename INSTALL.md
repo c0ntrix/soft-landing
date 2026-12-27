@@ -106,11 +106,17 @@ Give a short setup summary with the client, scope, version and mode
 (all chats, selected chats or manual saves). Name any pending trust or
 reload step. Report quota readings as unverified unless you saw one.
 An enabled plugin or a successful `limits --plugin` preview alone
-cannot confirm that hooks are running in this chat. For either plugin,
-tell the user to send `Use Soft Landing.` in an idle chat to check
-whether a reading is available. This activates the chat in selected
-mode. To start checks while Codex is already working, suggest
-`Use Soft Landing. Check what already ran and continue.` Leave this step to the user.
+cannot confirm that hooks are running in this chat.
+
+Show how to start work in the chosen mode. For selected chats, suggest
+`Use Soft Landing. Fix the login timeout and run the tests.` as an example.
+For all chats, tell the user to give their task as usual. In Codex CLI,
+a prompt starting with `Use Soft Landing.` shows the mode and any reading.
+In Claude Code, suggest `/soft-landing-quota` after the first reply.
+If switching Codex to selected chats, mention Soft Landing again in
+existing chats. For Codex already at work, suggest
+`Use Soft Landing. Check what already ran and continue.`
+Leave the first prompt to the user.
 
 Include one copyable command to review saves offline from a project
 folder. Use the actual installed CLI path, quoted for the user's shell.

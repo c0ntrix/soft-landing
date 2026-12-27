@@ -1,5 +1,34 @@
 # What we tested
 
+## Starting a task in 0.4.0-beta.7
+
+We ran Codex CLI 0.178.0 and the CLI bundled with 0.180.0-alpha.5.1
+against a local scripted provider with simulated quota. We tried both
+**Selected chats** and **All chats** in a 70-column terminal.
+
+> Use Soft Landing. Fix the login timeout and run the tests.
+
+Each prompt reached the provider as one task. The hook showed the mode,
+68% remaining and the configured 30% and 15% thresholds. We excluded
+separate requests to generate a chat title. Switching from all chats to
+selected chats required a fresh invitation in the same thread.
+
+With the default thresholds, we sent three follow-ups during one command.
+The initial 19% produced one request to save. Readings of 18%, 17% and
+16% didn't repeat it. At 8% the third follow-up was held. At 7% a tool
+result carried one request to save and end the turn. After a simulated
+reset the next prompt included one reminder to verify the last action.
+
+## Checking a save when folders or files change
+
+On macOS, we exercised the CLI and the local MCP tools with a script
+that lost its execute permissions and a link redirected to an identical
+copy. Both reported the changes without returning the unlisted targets.
+We also replaced the project, storage folder or runs folder during a
+file read. The save failed in each case and the replacement stayed empty.
+These are tests at specific points during a save. Avoid moving folders
+while saving.
+
 ## Turning on checks halfway through a command in 0.4.0-beta.7
 
 We started a command without activating Soft Landing. While it was

@@ -8,8 +8,8 @@ run low, the plugin asks your agent to save progress and pause.
 After the reset, pick up in the same chat. The saved notes tell
 your agent what’s done, what to check and where to continue.
 
-Your agent requested a review, then hit a limit before you saw the
-reply. [Would you send it again?](docs/DEMO.md)
+Did the review request go through before the chat stopped?
+[See how a saved note and a new file answer that question.](docs/DEMO.md)
 
 **Already at your limit?** Open the notes linked in the chat or
 [find a save offline](INSTALLATION.md#review-a-save-offline).
@@ -20,48 +20,46 @@ You’ll need Git and Node.js 22+. Soft Landing is [free and open source](LICENS
 Your agent uses its usual quota. In Codex, [trusted hooks](SECURITY.md#in-your-current-chat)
 run outside the tool sandbox and check your default ChatGPT profile.
 
-Paste this into Codex or Claude Code to **choose chats individually**.
+Paste one of these into Codex or Claude Code.
+
+**Selected chats** · Turn it on in your first prompt.
 
 ```text
 Install Soft Landing for selected chats only using
 https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
 ```
 
-<details>
-<summary><strong>All chats</strong> · Install once and use your usual prompts.</summary>
+**All chats** · Install once and use your usual prompts.
 
 ```text
 Install Soft Landing for all my chats using
 https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
 ```
 
-</details>
+[Read the instructions](INSTALL.md) · [Install manually](#manual-installation) · [OpenCode and Gemini CLI](#opencode-gemini-cli-and-manual-saves)
 
-In **Codex**, reopen the chat. Review both commands in `/hooks` (CLI)
-or **Settings → Hooks** (desktop, if available). Checks start once you
-trust them. In **Claude Code**, confirm [your chosen mode](docs/AGENT-SETUP.md#choose-which-chats-to-protect)
-in `/config`.
+In **Codex**, reopen the chat. Review and trust both commands in
+`/hooks` (CLI) or **Settings → Hooks** (desktop, if available).
+In **Claude Code**, turn on **Only when I ask** in `/config` for
+selected chats. Leave it off for all chats.
 
-**Check setup** before giving your agent real work. In an idle chat,
-send `Use Soft Landing.` This turns checks on in that chat without
-requesting a save.
+## Start work
 
-- **Codex CLI** · Look for the **Hook** message.
-- **Claude Code** · Run `/soft-landing-quota` after the first reply.
-
-Check for your chosen mode and a remaining percentage. Without a
-reading, including on Codex desktop, [save manually](#pick-up-where-you-left-off).
-
-For **selected chats**, start your first prompt like this.
+For **selected chats**, include Soft Landing in your first prompt.
 
 > Use Soft Landing. Fix the login timeout and run the tests.
 
-For **all chats**, use your usual prompts.
+For **all chats**, just give your task. If Codex is already working,
+you can turn checks on with `Use Soft Landing. Check what already ran and continue.`
 
-**Codex already working?** To start checks mid-task, send
-`Use Soft Landing. Check what already ran and continue.`
+**Check setup.** In Codex CLI, a prompt starting with `Use Soft Landing.`
+should show your mode, quota and limits in a **Hook** message.
+In Claude Code, run `/soft-landing-quota` after the first reply.
+[Check the mode or troubleshoot](docs/AGENT-SETUP.md#choose-which-chats-to-protect)
 
-[Read the instructions](INSTALL.md) · [Install manually](#manual-installation) · [OpenCode and Gemini CLI](#opencode-gemini-cli-and-manual-saves)
+**No reading, or taking a break early?** While you can still send
+prompts, say `Soft Landing, save my place.` Look for a `portable-` ID.
+Open `.soft-landing/runs/<ID>/notes.txt` even after you run out of quota.
 
 ## When should it pause?
 
@@ -76,8 +74,8 @@ For more room, set [Codex](docs/AGENT-SETUP.md#codex-plugin) or
 [Claude Code](docs/AGENT-SETUP.md#claude-code-plugin) to `30/15`.
 Choose two percentages from 0 to 100, higher one first.
 
-Both plugins are in beta. [Codex checks all reported quota pools](docs/AGENT-SETUP.md#codex-plugin).
-Claude Code uses its last reported limits. A five-hour reset can leave
+Both plugins are in beta. [Codex checks quota](docs/AGENT-SETUP.md#codex-plugin)
+on prompts and tool results. Claude Code uses its last reported limits. A five-hour reset can leave
 you at the weekly limit. Missing data or a sudden drop can leave you
 without a save.
 
@@ -105,13 +103,9 @@ started, check what ran first.
 
 > Use Soft Landing. Find my save about the login timeout. What changed?
 
-The agent can spot edits to files in the save, even when Git already
-listed them as modified. [Try it with a missing reply](docs/DEMO.md).
+Your agent can spot edits to the listed files, even when Git already
+showed them as modified. [Try it with a missing reply](docs/DEMO.md).
 If there’s no matching save, check the original chat and files first.
-
-Taking a break early? Say `Soft Landing, save my place.` Look for a
-`portable-` ID. New saves include a `notes.txt` you can open even
-when you have no quota left.
 
 ## Manual installation
 
@@ -132,9 +126,10 @@ To choose chats individually, set `"onMentionOnly": true` in
 If it’s new, use `{"onMentionOnly":true}`. Keep any existing settings.
 
 Reopen the same chat and [review both hooks](docs/AGENT-SETUP.md#codex-plugin).
-Trust them to start checks. Send `Use Soft Landing.` and look for the
-**Hook** message. A `limits --plugin` preview alone can’t confirm that
-hooks are running in this chat.
+Once you trust them, start a prompt with `Use Soft Landing.` and look
+for the **Hook** message. Sending just `Use Soft Landing.` activates
+this chat without requesting a save. A `limits --plugin` preview alone
+can’t confirm that hooks are running in this chat.
 
 ### Claude Code
 
@@ -146,7 +141,8 @@ In your current chat, enter
 
 To choose chats individually, enable **Only when I ask** in the
 plugin’s settings in `/config`. Run `/soft-landing-quota` after a
-reply to check the mode and last reading.
+reply to check the mode and last reading. If the command is missing,
+try `/reload-plugins`.
 [Claude Code setup](docs/AGENT-SETUP.md#claude-code-plugin)
 
 ### OpenCode, Gemini CLI and manual saves

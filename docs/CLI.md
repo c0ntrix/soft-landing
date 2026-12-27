@@ -136,7 +136,10 @@ With a single portable save, `review` needs no ID. Use `review --latest`
 to select the newest explicitly. If a record is unreadable or the latest
 time is ambiguous, choose an ID yourself. The JSON includes the notes
 and a result for each listed path. Only regular files up to 5 MiB get a
-content fingerprint. Soft Landing can detect a file **created** at a
+content fingerprint. **Changed** covers edits, a different resolved
+path for a link, and on macOS and Linux, a change to execute permissions.
+Saves from before beta.7 compare only the contents.
+Soft Landing can detect a file **created** at a
 previously absent path. **Absent** means the path was absent at both
 checks. **Missing** means a previously fingerprinted file is now gone.
 **Unchecked** means the comparison couldn't be made. A missing receipt
