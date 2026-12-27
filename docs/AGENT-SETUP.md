@@ -19,7 +19,7 @@ give the task in the same message.
 
 > Use Soft Landing. Fix the login timeout and run the tests.
 
-You can also send `Use Soft Landing` on its own. The plugin checks
+When idle, send `Use Soft Landing` on its own. The plugin checks
 quota without requesting a save for that message. The pause threshold
 still applies.
 
@@ -162,9 +162,10 @@ Percentages mean quota **left**. Choose 0 to 100, with the warning higher
 than the pause. The profile also accepts
 [`weekdayThresholds`](CLI.md#configuration). A launcher environment
 variable such as `SOFT_LANDING_THRESHOLDS=30/15` takes precedence.
-Ordinary prompts stay quiet when quota is healthy. Send `Use Soft Landing`
-on its own for a reading and the thresholds for that window. In the CLI,
-look for the **Hook** message. It confirms the prompt check only.
+Ordinary prompts stay quiet when quota is healthy. In an idle chat,
+send `Use Soft Landing` to see the loaded mode. If usage is available,
+the plugin also shows the reading and the thresholds for that window.
+In the CLI, look for the **Hook** message. It confirms the prompt check only.
 
 To preview the policy separately, ask your agent
 `Soft Landing, check my quota with limits --plugin.` Look

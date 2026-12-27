@@ -8,6 +8,10 @@ export { checkProfile };
 
 const failure = { systemMessage: 'Soft Landing could not check the default Codex profile. No automatic pause for this event.' };
 
+function chatMode(policy) {
+  return policy.onMentionOnly ? 'Selected chats' : 'All chats';
+}
+
 function describe(window) {
   if (!window) return 'usage blocked.';
   const { remaining, resetsAt, windowDurationMins: minutes } = window;
@@ -30,15 +34,18 @@ function report(status, { level, window }, policy) {
   const name = windowLabels(windows);
   const label = w => [name(w), describe(w)].filter(Boolean).join(' · ');
   const rows = [];
-  if (policy) rows.push('Soft Landing · ' + (policy.onMentionOnly ? 'Selected chats' : 'All chats'));
+  if (policy) rows.push('Soft Landing · ' + chatMode(policy));
   if (!window) rows.push('Default Codex profile · usage blocked.');
   const relevant = held ? windows.filter(w => w.severity === 'handoff') : policy ? windows : [window];
   const first = window ?? relevant.toSorted((a, b) => a.remaining - b.remaining)[0];
   if (first) {
-    const profile = relevant.length > 1 && held ? 'Default Codex profile\n' : 'Default Codex profile · ';
-    rows.push((window ? profile : '') + label(first));
+    const severalHolds = held && relevant.length > 1;
+    const profile = severalHolds ? 'Default Codex profile\n' : 'Default Codex profile · ';
     const limits = policy && thresholds(first, policy, status.fiveHourPolicy);
-    if (limits) rows.push(limits);
+    // Keep overlapping holds adjacent, even on a short terminal.
+    if (limits && severalHolds) rows.push(limits);
+    rows.push((window ? profile : '') + label(first));
+    if (limits && !severalHolds) rows.push(limits);
     const others = relevant.filter(w => w !== first);
     if (others.length) {
       const [next] = others.sort(held ? (a, b) => (b.resetsAt ?? 0) - (a.resetsAt ?? 0)
@@ -59,9 +66,11 @@ function report(status, { level, window }, policy) {
 
 function notice(event, status, result, { activationOnly, acknowledge, policy, interrupted }) {
   const { level } = result;
-  if (level === 'unknown') return failure;
+  if (level === 'unknown') {
+    return acknowledge ? { systemMessage: failure.systemMessage + '\nMode · ' + chatMode(policy) } : failure;
+  }
   const critical = level === 'pause';
-  const confirmed = acknowledge && !critical && report(status, result, policy);
+  const confirmed = acknowledge && report(status, result, policy);
   if (level === 'ok') return confirmed ? { systemMessage: confirmed } : {};
   const summary = 'Soft Landing · ' + report(status, result);
   if (critical && event === 'UserPromptSubmit') {
@@ -70,7 +79,7 @@ function notice(event, status, result, { activationOnly, acknowledge, policy, in
       // The terminal displays both fields on a block. Keep the reading and
       // the recovery instructions together in the reason, exactly once.
       decision: 'block',
-      reason: summary +
+      reason: (confirmed || summary) +
         '\nThis prompt didn’t run or save.' +
         (interrupted ? '\nCheck earlier work before retrying.' : '\nResend here when quota recovers.') +
         (compact ? '\n.soft-landing/runs/<ID>/notes.txt\nCheck files with status --pick.'

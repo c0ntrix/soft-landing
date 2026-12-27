@@ -100,9 +100,10 @@ Give a short setup summary with the client, scope, version and mode
 reload step. Report quota readings as unverified unless you saw one.
 An enabled plugin or a successful `limits --plugin` preview alone
 cannot confirm that hooks are running in this chat. For either plugin,
-let the user know they can send `Use Soft Landing` on its own to see
-whether a reading is available. This also activates the current chat in
-selected mode. Leave this step to the user.
+tell the user to send `Use Soft Landing` in an idle chat to check
+whether a reading is available. This activates the chat in selected
+mode. To start checks while Codex is already working, suggest
+`Use Soft Landing. Continue the current task.` Leave this step to the user.
 
 Include one copyable command to review saves offline from a project
 folder. Use the actual installed CLI path, quoted for the user's shell.

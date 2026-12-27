@@ -76,7 +76,7 @@ test('only an explicit invitation can start checks in one chat, including the in
   assert.deepEqual(readdirSync(home), ['soft-landing.json']);
   const invited = await ask('Use Soft Landing. Fix the login timeout.');
   assert.equal(invited.decision, 'block');
-  assert.match(invited.reason, /14%/);
+  assert.match(invited.reason, /Selected chats[\s\S]*14% remaining[\s\S]*Ask to save at 30% · Hold prompts at 15%/);
   assert.deepEqual(await run(prompt, 8, 'two', 'elsewhere'), {});
   assert.match((await run(prompt, 24, 'two', 'private session')).systemMessage, /24%/);
   assert.match((await run(tool, 8, 'two', 'private session')).systemMessage, /pause/);
@@ -119,6 +119,25 @@ test('an explicit check shows the measured window and its effective limits witho
   assert.match(unavailable.systemMessage, /could not check/);
   assert.doesNotMatch(unavailable.systemMessage, /%/);
   assert.equal(reads(), 5);
+});
+
+test('a setup check identifies the chat mode when a reading fails or holds the prompt', async t => {
+  for (const [mode, selected] of [['Selected chats', true], ['All chats', false]]) {
+    const { ask, env, home, reads } = fixture(t);
+    writeFileSync(join(home, 'soft-landing.json'), JSON.stringify({ onMentionOnly: selected }));
+    env.SOFT_LANDING_THRESHOLDS = '30/15';
+    const unavailable = await ask('Use Soft Landing', 'offline', null);
+    assert.ok(unavailable.systemMessage.includes(mode));
+    assert.match(unavailable.systemMessage, /No automatic pause/);
+    assert.doesNotMatch(unavailable.systemMessage, /%/);
+    const held = await ask('Use Soft Landing', 'hold', 14);
+    assert.equal(held.decision, 'block');
+    assert.equal(held.systemMessage, undefined);
+    assert.ok(held.reason.includes(mode));
+    assert.match(held.reason, /14% remaining[\s\S]*Hold prompts at 15%[\s\S]*status --pick/);
+    assert.equal(held.reason.match(/14% remaining/g).length, 1);
+    assert.equal(reads(), 2);
+  }
 });
 
 test('a rounded display cannot imply an admitted invitation should have been held', async t => {

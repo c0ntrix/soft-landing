@@ -17,6 +17,15 @@ In all three cases, `Continue.` at 80% in the same chat carried one
 reminder to check the last action. The scripted replies let us check
 the messages Codex received. They don't prove it will follow them.
 
+## Checking the chat mode in Codex
+
+We ran `Use Soft Landing` in the same two CLI builds with unavailable
+usage data. The first showed **Selected chats**, the second **All chats**.
+Neither displayed a percentage. With simultaneous 5-hour and weekly
+holds, both readings and the offline review hint stayed visible in
+a 40-column, 16-row terminal on the bundled build. The held prompt
+didn't reach the scripted provider.
+
 ## Checking the installation in Claude Code
 
 We ran the same setup check twice in Claude Code 2.1.358 with a local

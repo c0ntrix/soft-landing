@@ -5,6 +5,8 @@
 - See **Selected chats** or **All chats** in Claude Code even after
   enabling the current chat. The desktop menu now distinguishes
   checking the Codex connection from checking chat hooks.
+- Confirm the Codex chat mode with `Use Soft Landing` even if quota
+  is unavailable or the check itself is held.
 - Keep checking quota when Codex handles a follow-up during a task.
   A blocked message can no longer silence the next pause request.
   After a held follow-up, the next prompt can carry a reminder to
