@@ -1,6 +1,6 @@
 import { needsVerification } from './recovery.js';
 import { stripVTControlCharacters, styleText } from 'node:util';
-import { checkpointWarning, reviewDetails, windowLabel } from './runs.js';
+import { checkpointWarning, portableTime, reviewDetails, windowLabel } from './runs.js';
 import { formatFiveHourPolicy, percentage } from './limits.js';
 import { weekdayFormatter } from './config.js';
 
@@ -102,6 +102,7 @@ export function taskPreview(state, files) {
   row('Unconfirmed guidance', state.unconfirmedResumePrompt, 'yellow');
   row('Pending guidance', state.pendingResumePrompt);
   if (checkpoint?.source === 'controller-initial') row('Saved', 'Original task only');
+  else if (state.kind === 'portable') row('Saved', localTime(portableTime(checkpoint?.at)) || 'Date unavailable');
   else row('Saved', localTime(checkpoint?.at));
   lines.push(...notes.map(plain), ...policy.map(plain));
   row('Check', checkpointStatus, 'yellow');

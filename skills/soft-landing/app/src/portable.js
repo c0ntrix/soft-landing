@@ -1,6 +1,6 @@
 import { hash } from 'node:crypto';
 import { inspectCheckpointFiles, portablePrefix, RunStore, savePortable, verifiedAbsence } from './store.js';
-import { checkpointWarning, listRuns, mayBeActive } from './runs.js';
+import { checkpointWarning, listRuns, mayBeActive, portableTime } from './runs.js';
 import { sameWorkspace } from './profile.js';
 import { needsVerification } from './recovery.js';
 import { bindProject } from './inputs.js';
@@ -95,17 +95,15 @@ function save(cwd, input) {
 
 function available(cwd, state) {
   const record = state.checkpoint;
-  return record && typeof record.goal === 'string' && typeof record.at === 'string' && record.at.length <= 35 &&
-    Number.isFinite(Date.parse(record.at)) && sameWorkspace(state.cwd, cwd);
+  if (!record || typeof record.goal !== 'string' || !sameWorkspace(state.cwd, cwd)) return false;
+  if (state.kind === 'portable') return Boolean(portableTime(record.at));
+  return typeof record.at === 'string' && record.at.length <= 35 && Number.isFinite(Date.parse(record.at));
 }
 
 const pickNotes = record => Object.fromEntries(Object.keys(fields).map(key => [key, record[key]]));
 
 export function canReviewPortable(cwd, state) {
   if (state.kind !== 'portable' || !available(cwd, state)) return false;
-  // Portable saves always use ISO UTC. Date.parse also accepts comments
-  // and normalizes impossible dates, which can change the newest selection.
-  if (new Date(state.checkpoint.at).toISOString() !== state.checkpoint.at) return false;
   try { validateNotes(pickNotes(state.checkpoint)); }
   catch (error) {
     if (error instanceof InputError) return false;

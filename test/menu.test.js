@@ -323,6 +323,25 @@ test('status --pick shows one offline review by number, even with no working age
   assert.doesNotMatch(stdout, /Resume this task|Sign in|Private|Do not print|sha256/);
 });
 
+test('if another save arrives during selection the picker keeps the chosen ID and flags the new save', async t => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing arriving ')));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const cwd = join(root, 'project');
+  mkdirSync(cwd);
+  const { call } = checkpointTools(cwd);
+  const save = nextStep => JSON.parse(call('save_checkpoint', { goal: 'Confirm the upload.', nextStep }));
+  const selected = save('Check the remote listing.');
+  let latest;
+  const { stdout, stderr } = await offlineMenu(root, cwd, [
+    ['Task number (0 = exit): ', '1', () => { latest = save('Upload received. Do not retry.'); }],
+  ], { entry: join(menu, '..', 'cli.js'), args: ['status', '--pick'] });
+  assert.equal(stderr, '');
+  assert.match(stdout, /Another save arrived[\s\S]*Check the remote listing/);
+  assert.ok(stdout.includes(selected.id));
+  assert.ok(!stdout.includes(latest.id));
+  assert.doesNotMatch(stdout, /Upload received/);
+});
+
 test('a narrow picker keeps the damaged-save warning visible on every page', async t => {
   const root = mkdtempSync(join(tmpdir(), 'soft landing compact '));
   t.after(() => rmSync(root, { force: true, recursive: true }));

@@ -1,8 +1,9 @@
+import { readdirSync } from 'node:fs';
 import { stdout } from 'node:process';
 import { checkedFolder } from './inputs.js';
 import { ask } from './menu-input.js';
 import { listRuns, taskHeading } from './runs.js';
-import { RunStore } from './store.js';
+import { portablePrefix, RunStore, runsRoot } from './store.js';
 import { highlight, localTime, plain, shortGoal, statusLabel } from './terminal.js';
 
 export async function pickTask(folder, { exit = 'back', onEmpty } = {}) {
@@ -15,13 +16,24 @@ export async function pickTask(folder, { exit = 'back', onEmpty } = {}) {
   const selected = await chooseTask(runs, exit);
   if (!selected) return;
   // Recheck the selected folder and reload the record after the user chose it.
-  return new RunStore(checkedFolder(folder), selected.id).load();
+  const cwd = checkedFolder(folder);
+  const state = new RunStore(cwd, selected.id).load();
+  // Portable saves get new IDs. Check names only and keep the original
+  // selection even if a different task now occupies that number.
+  if (state.kind === 'portable') {
+    const seen = new Set(runs.map(run => run.id));
+    if (readdirSync(runsRoot(cwd)).some(id => id.startsWith(portablePrefix) && !seen.has(id))) {
+      console.log(highlight('Another save arrived while you were choosing. Showing your selection. Reopen the list before continuing.', 'yellow'));
+    }
+  }
+  return state;
 }
 
 async function chooseTask(runs, exit) {
-  const damaged = runs.some(run => run.status === 'unreadable');
+  const warning = runs.some(run => run.status === 'unreadable') ? 'An unreadable save may be newer.'
+    : runs.some(run => !run.at && run.id.startsWith(portablePrefix)) ? 'An undated save may be newer.' : '';
   // Leave room for the wrapped range, navigation keys and warning on small screens.
-  const reserved = ((stdout.columns || 80) <= 40 ? 8 : 6) + (damaged ? 2 : 0);
+  const reserved = ((stdout.columns || 80) <= 40 ? 8 : 6) + (warning ? 2 : 0);
   const pageSize = Math.max(2, Math.min(8, Math.floor(((stdout.rows || 24) - reserved) / 2)));
   let first = 0;
   while (true) {
@@ -43,7 +55,7 @@ async function chooseTask(runs, exit) {
       const info = [detail, id].filter(Boolean).join(compact ? ' · ' : '   ·   ');
       if (info) console.log('   ' + (info.length + 3 <= width ? info : shortGoal({ goal: detail }, width - 3)));
     }
-    if (damaged) console.log(highlight('An unreadable save may be newer.', 'yellow'));
+    if (warning) console.log(highlight(warning, 'yellow'));
     const next = end < runs.length ? 'n = next, ' : '';
     const previous = first ? 'p = previous, ' : '';
     const options = `${next}${previous}0 = ${exit}`;

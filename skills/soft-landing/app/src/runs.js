@@ -3,9 +3,18 @@ import { existsSync, readdirSync } from 'node:fs';
 import { RunStore, runsRoot, compareCheckpointFiles, portablePrefix } from './store.js';
 import { formatFiveHourPolicy, percentage } from './limits.js';
 
+// Portable saves always use ISO UTC. Date.parse accepts comments and
+// normalizes impossible dates, which can silently reorder the picker.
+export function portableTime(value) {
+  if (typeof value !== 'string' || value.length > 35) return;
+  const time = Date.parse(value);
+  if (Number.isFinite(time) && new Date(time).toISOString() === value) return value;
+}
+
 function lastActivity(run) {
+  if (run.kind === 'portable') return portableTime(run.checkpoint?.at);
   // Older saves have a creation date and may have a more recent checkpoint.
-  const dates = run.kind === 'portable' ? [run.checkpoint?.at] : [run.updatedAt, run.checkpoint?.at, run.createdAt];
+  const dates = [run.updatedAt, run.checkpoint?.at, run.createdAt];
   return dates.find(value => typeof value === 'string' && Number.isFinite(Date.parse(value)));
 }
 
@@ -168,6 +177,7 @@ export function formatRunSummary(state) {
   const initial = checkpoint?.source === 'controller-initial' ? ' (controller initial)' : '';
   const portable = state.kind === 'portable';
   const saved = portable ? 'Saved' : 'Checkpoint';
+  const when = portable ? portableTime(checkpoint?.at) : state.checkpointFile || checkpoint?.at;
   const suffix = portable ? '' : ' in checkpoint';
   const lines = [
     `${portable ? 'Save ID' : 'Run'}: ${state.id || missing}`,
@@ -179,7 +189,7 @@ export function formatRunSummary(state) {
     state.priorGuidance && `Earlier guidance: ${state.priorGuidance}`,
     state.unconfirmedResumePrompt && `Unconfirmed guidance: ${state.unconfirmedResumePrompt}`,
     state.pendingResumePrompt && `Pending guidance: ${state.pendingResumePrompt}`,
-    `${saved}: ${state.checkpointFile || checkpoint?.at || missing}${initial}`,
+    `${saved}: ${when || missing}${initial}`,
     checkpointStatus,
     summaryList('Completed' + suffix, checkpoint?.completed),
     summaryList(portable ? 'Tests' : 'Tests recorded in checkpoint', checkpoint?.tests, missing),

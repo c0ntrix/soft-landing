@@ -198,6 +198,30 @@ test('a damaged save is flagged before picking an older entry on the first page'
   assert.doesNotMatch(first.stdout, /private|Save ID:|Next +/);
 });
 
+test('an unreliable date cannot put a portable save behind a full page of older tasks without warning', t => {
+  const { launch, run, save } = project(t);
+  for (let i = 1; i <= 8; i++) save('portable-' + i, i);
+  const recent = save('portable-recent', 9);
+  const state = recent.load();
+  for (const at of [undefined, '2026-02-31T00:00:00.000Z', '2026-01-09 (extra text)']) {
+    recent.save({ ...state, checkpoint: { ...state.checkpoint, at } });
+    assert.match(run(['review', '--latest'], 1), /status --pick/);
+    const page = launch(['status', '--pick'], '0\n');
+    assert.equal(page.status, 0, page.stderr);
+    assert.match(page.stdout, /1–8 of 9[\s\S]*undated save may be newer[\s\S]*Task number/i);
+    assert.doesNotMatch(page.stdout, /extra text|Feb|Save ID:/);
+    assert.match(run(['status', '--list']), /portable-recent +No date +Unavailable for handoff/);
+  }
+  const summary = run(['status', '--run', recent.id, '--summary']);
+  assert.match(summary, /Saved: Not recorded[\s\S]*Check the draft/);
+  assert.doesNotMatch(summary, /extra text/);
+  const single = project(t);
+  const undated = single.save('portable-only', 1);
+  undated.save({ ...undated.load(), checkpoint: recent.load().checkpoint });
+  const review = single.run(['status', '--pick'], 0, '1\n');
+  assert.match(review, /Date unavailable[\s\S]*Check the draft/);
+});
+
 test('duplicate fields on disk cannot hide restrictions during offline pickup', t => {
   const { launch, run, save } = project(t);
   const newer = save('portable-new', 2);
