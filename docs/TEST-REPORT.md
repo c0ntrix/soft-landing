@@ -360,7 +360,7 @@ two chats.
 | OpenCode 2.6.7 | Standalone skill and shell tools | Local scripted responses |
 | Gemini CLI 0.74.1 | Standalone skill and shell tools over ACP | Local scripted responses |
 
-The client trials ran on macOS with disposable projects. We tested the
+The table covers macOS trials with disposable projects. We tested the
 Codex CLI. Desktop builds can differ in plugin availability and trust
 controls. We did not use paid Claude, Gemini or OpenCode accounts.
 
@@ -402,9 +402,21 @@ controls. We did not use paid Claude, Gemini or OpenCode accounts.
 - A low reading supplied a save request. A critical reading held a new
   prompt or stopped continuation after a tool batch. A jump straight to
   the pause threshold can leave no opportunity for a save.
-- The client's install command could succeed even when a test sandbox
-  refused to persist a setting. Check `/soft-landing-quota` in a fresh
-  chat before relying on selective activation.
+- In a macOS sandbox without access to secure storage, Claude Code
+  installed beta 8 from GitHub with `outcome: ok` and `configApplied: false`.
+  The selected-chats setting stayed off. A second attempt with
+  `plugin configure` reported failure without changing the existing settings.
+- In an isolated Debian 13 ARM64 guest we installed the same plugin
+  from a local marketplace. `--config on_mention_only=true` took effect.
+  The CLI reported selected chats, waited for the invitation and then
+  showed checks on for the chat. We set 30/15, switched to all chats
+  and back using `plugin configure --values-stdin`, and checked that
+  both numbers survived. This used a local scripted provider with
+  no account or quota reading.
+- With fresh Linux profiles, `--scope project` put `enabledPlugins`
+  in `.claude/settings.json`, and `--scope local` used
+  `.claude/settings.local.json`. Both wrote the marketplace entry
+  and `on_mention_only` to the user profile.
 
 ### Switching agents
 
@@ -416,6 +428,31 @@ unchanged paths. The review did not alter the project. This checks tool
 compatibility. The scripted clients did not choose when to save.
 
 ## Packages and upgrades
+
+### 0.4.0-beta.8
+
+The [tagged build](https://github.com/c0ntrix/soft-landing/actions/runs/52058805123)
+passed on Apple silicon, Intel Mac and Windows x64. On Apple silicon
+(Node.js 22.0.0 and 26.15.1) and Debian ARM64 (22.0.0 and 24.24.0),
+each local run passed 671 tests with four Windows checks skipped.
+
+We verified all five [release ZIPs](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.8)
+against their checksums and GitHub attestations for the tag, commit and
+release workflow. A separate offline build from the published source
+with cached runtimes reproduced all ten files byte for byte.
+
+- We upgraded the Apple silicon desktop package from beta 5 and from
+  beta 7. The original notes, file edits and IDs survived. A supervised
+  task resumed in the same simulated thread with one review receipt.
+- In disposable profiles we installed Codex and Claude Code plugins
+  from GitHub, saved with beta 7 and updated twice. Both clients
+  kept the original notes unchanged. The new offline picker printed a
+  review request for the old save and identified a changed draft and
+  a new receipt. We also installed directly from the beta 8 tag.
+- We tested the published skill ZIP with OpenCode and Gemini CLI on
+  macOS. Their shell tools saved and reviewed files in fresh sessions
+  using local scripted model responses. OpenCode also exchanged saves
+  with the MCP server.
 
 ### 0.4.0-beta.7
 
