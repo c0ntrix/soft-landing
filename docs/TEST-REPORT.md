@@ -207,6 +207,26 @@ compatibility. The scripted clients did not choose when to save.
 
 ## Packages and upgrades
 
+### 0.4.0-beta.5
+
+The [release workflow](https://github.com/c0ntrix/soft-landing/actions/runs/52045009067)
+passed on Apple silicon, Intel Mac and Windows x64. On Apple silicon
+(Node.js 22.0.0 and 26.15.1) and Debian ARM64 (22.0.0 and 24.24.0),
+each run passed 628 tests and skipped four Windows checks.
+
+We downloaded [the five release ZIPs](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.5)
+and verified their checksums and GitHub attestations against the tag,
+commit and release workflow. An offline rebuild from the published
+source with cached runtimes reproduced all five ZIPs and all five
+checksum files byte for byte.
+
+In an isolated Apple silicon profile, we installed the published
+0.4.0-beta.4 launcher, saved work and upgraded to 0.4.0-beta.5.
+The original save IDs still worked. File checks detected edits and
+a simulated managed task continued in the same thread with one receipt.
+
+### 0.4.0-beta.4
+
 The [0.4.0-beta.4 release workflow](https://github.com/c0ntrix/soft-landing/actions/runs/52036379072)
 ran the offline suite and [installer checks](PACKAGE-CHECK.md) on three
 platforms. The suite also ran in a Debian ARM64 VM with Git 2.47.3.
