@@ -1,5 +1,5 @@
 import {
-  mkdirSync, writeFileSync, readFileSync, renameSync, linkSync, copyFileSync, openSync, closeSync,
+  mkdirSync, readdirSync, writeFileSync, readFileSync, renameSync, linkSync, copyFileSync, openSync, closeSync,
   fsyncSync, appendFileSync, fstatSync, readSync, unlinkSync, rmSync, statSync, lstatSync, realpathSync, constants,
 } from 'node:fs';
 import { resolve, relative, isAbsolute, join, dirname, sep } from 'node:path';
@@ -8,7 +8,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { reviewOutcomes, readLegacyState } from './recovery.js';
 import { formatSavedNotes } from './text.js';
-import { bindProject, parseStoredJson } from './inputs.js';
+import { bindProject, checkedFolder, parseStoredJson } from './inputs.js';
 
 export const portablePrefix = 'portable-';
 
@@ -53,24 +53,39 @@ function retrySharingConflict(operation) {
     }
   }
 }
-function replaceFile(temp, file) {
-  retrySharingConflict(() => renameSync(temp, file));
-}
-
-function atomicWrite(file, text, exclusive = false) {
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+function atomicWrite(file, text, { exclusive = false, parent } = {}) {
+  // A staged save owns an existing directory. Never recreate it if a
+  // cleanup or a checkout switch removes it between files.
+  if (parent) checkedFolder(parent);
+  else mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${randomUUID()}.tmp`;
   const fd = openSync(temp, 'wx', 0o600);
   let renamed = false;
   try {
-    try { writeFileSync(fd, text); fsyncSync(fd); }
-    finally { closeSync(fd); }
-    if (exclusive) publishExclusive(temp, file);
-    else { replaceFile(temp, file); renamed = true; }
-  } finally { if (!renamed) retrySharingConflict(() => unlinkSync(temp)); }
+    try {
+      if (parent) checkedFolder(parent);
+      writeFileSync(fd, text);
+      fsyncSync(fd);
+    } finally { closeSync(fd); }
+    if (exclusive) {
+      if (parent) checkedFolder(parent);
+      publishExclusive(temp, file);
+    } else {
+      retrySharingConflict(() => {
+        if (parent) checkedFolder(parent);
+        renameSync(temp, file);
+      });
+      renamed = true;
+    }
+  } finally {
+    if (!renamed) retrySharingConflict(() => {
+      if (!parent || parent.unchanged()) unlinkSync(temp);
+    });
+  }
 }
+const jsonText = value => JSON.stringify(value, null, 2) + '\n';
 export function atomicJson(file, value, exclusive = false) {
-  atomicWrite(file, JSON.stringify(value, null, 2) + '\n', exclusive);
+  atomicWrite(file, jsonText(value), { exclusive });
 }
 export function alive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -88,12 +103,12 @@ function readLock(file) {
 
 // First saves from separate MCP clients can race to seed the same rule.
 // Preserve existing rules, including a one-byte '*' from a partial copy.
-function ensurePrivateRules(root, label = '.soft-landing') {
+function ensurePrivateRules(root, label = '.soft-landing', parent) {
   const rules = join(root, '.gitignore');
   const seed = '*\n';
   let info = lstatSync(rules, { throwIfNoEntry: false });
   if (!info) {
-    try { return atomicWrite(rules, seed, true); }
+    try { return atomicWrite(rules, seed, { exclusive: true, parent }); }
     catch (error) { if (error.code !== 'EEXIST') throw error; }
     info = lstatSync(rules);
   }
@@ -160,6 +175,12 @@ function outsideWorkspace(cwd, path) {
   return rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel);
 }
 
+// Both inputs must already be canonical. path.relative folds case even
+// on Windows volumes with case-sensitive directories.
+function withinProject(cwd, resolved) {
+  return cwd === resolved || resolved.startsWith(cwd.endsWith(sep) ? cwd : cwd + sep);
+}
+
 function checkpointPath(cwd, file) {
   // POSIX resolves links before '..', including inside a link's own target.
   // Preserve the original spelling until the native filesystem lookup.
@@ -172,15 +193,27 @@ function fileFingerprint(cwd, path, wasAbsent = false) {
   let actualPath;
   try {
     actualPath = realpathSync.native(path);
-    if (outsideWorkspace(cwd, actualPath)) return 'symlink outside workspace; inspect manually';
+    if (!withinProject(cwd, actualPath)) return 'symlink outside workspace; inspect manually';
     // A replacement directory may lead outside and then link back inside.
     if (wasAbsent && workspaceEntry(cwd, path) !== 'present') return 'unresolved path';
     // macOS realpath can drop an invalid trailing slash on a regular file.
-    const stat = statSync(path);
-    if (!stat.isFile() || stat.size > maxCheckpointFileBytes) return 'directory or >5 MB; inspect manually';
+    const before = statSync(path, { bigint: true });
+    if (!before.isFile() || before.size > maxCheckpointFileBytes) return 'directory or >5 MB; inspect manually';
     const file = readFileSync(actualPath, { flag: readFlags });
     if (file.length > maxCheckpointFileBytes) return 'directory or >5 MB; inspect manually';
-    return { sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length };
+    const after = statSync(path, { bigint: true });
+    if (before.dev !== after.dev || before.ino !== after.ino || before.ctimeNs !== after.ctimeNs ||
+        before.mtimeNs !== after.mtimeNs || BigInt(file.length) !== after.size || realpathSync.native(path) !== actualPath) {
+      return 'changed during inspection';
+    }
+    // A symlink can point to an identical copy or a script can lose its
+    // execute bit. Store no absolute paths or unlisted link destinations.
+    const target = relative(cwd, actualPath).split(sep).join('/');
+    return {
+      sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length,
+      targetHash: createHash('sha256').update(target).digest('hex'),
+      ...(process.platform !== 'win32' && { executeBits: Number(after.mode & 0o111n) }),
+    };
   } catch (error) {
     // Disappearance after a successful lookup is an inconclusive observation.
     if (error.code !== 'ENOENT' || actualPath) return 'unreadable';
@@ -206,13 +239,25 @@ function workspaceEntry(cwd, path) {
       if (!entry) return parts.includes('..', i) ? undefined : verifiedAbsence;
       if (entry.isSymbolicLink()) {
         parent = realpathSync.native(parent);
-        if (outsideWorkspace(cwd, parent)) return;
+        if (!withinProject(cwd, parent)) return;
         entry = statSync(parent);
       }
       if (i === parts.length - 1) return 'present';
       if (!entry.isDirectory()) return;
     }
   } catch { /* An unresolved entry is neither a verified absence nor a safe creation. */ }
+}
+
+// Old saves only recorded contents. Compare extra fields when both
+// snapshots support them, including after a move between platforms.
+function metadataChange(before, after) {
+  const changes = [];
+  if (before.targetHash !== undefined && before.targetHash !== after.targetHash) changes.push('resolved path changed');
+  if (before.executeBits !== undefined && after.executeBits !== undefined && before.executeBits !== after.executeBits) {
+    changes.push('execute permissions changed');
+  }
+  if (changes.length && before.sha256 !== after.sha256) changes.unshift('contents changed');
+  return changes.join(', ');
 }
 
 /** @returns {{ file: string, status: string, reason?: string, sha256?: string }[] | null} */
@@ -228,12 +273,21 @@ export function inspectCheckpointFiles(cwd, checkpoint) {
     if (!wasAbsent && (typeof previous?.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(previous.sha256))) {
       return unchecked('no saved fingerprint');
     }
+    if (!wasAbsent) {
+      const { targetHash, executeBits } = previous;
+      if (targetHash !== undefined && (typeof targetHash !== 'string' || !/^[a-f0-9]{64}$/.test(targetHash)) ||
+          executeBits !== undefined && (!Number.isInteger(executeBits) || (executeBits & 0o111) !== executeBits)) {
+        return unchecked('invalid saved metadata');
+      }
+    }
     const current = fileFingerprint(cwd, checkpointPath(cwd, file), wasAbsent);
     if (current === verifiedAbsence) return { file, status: wasAbsent ? 'absent' : 'missing' };
     if (typeof current === 'string') return unchecked(current);
     // Two different edits can have the same status. Confirm the exact contents.
-    const status = wasAbsent ? 'created' : current.sha256 === previous.sha256 ? 'unchanged' : 'changed';
-    return { file, status, sha256: current.sha256 };
+    if (wasAbsent) return { file, status: 'created', ...current };
+    const reason = metadataChange(previous, current);
+    const status = reason || previous.sha256 !== current.sha256 ? 'changed' : 'unchanged';
+    return { file, status, ...current, ...(reason && { reason }) };
   });
 }
 
@@ -310,16 +364,40 @@ function portableReceipt({ id, checkpoint }) {
   return { id, at: checkpoint.at, fingerprintedCount, absent, unchecked };
 }
 
+// Only the selected project can be an alias. Bind each child before
+// using it, without recreating a missing parent or following a link.
+function bindSaveDirectory(path, { fresh = false } = {}) {
+  try { mkdirSync(path, { mode: 0o700 }); }
+  catch (error) { if (fresh || error.code !== 'EEXIST') throw error; }
+  const folder = bindProject(directory(path));
+  // A case-insensitive volume may return a different spelling of the
+  // name. Require a real directory immediately below the bound parent.
+  if (dirname(checkedFolder(folder)) !== dirname(path) || !lstatSync(path).isDirectory() ||
+      (fresh && readdirSync(path).length)) {
+    throw new Error('Save folder changed. Check the original .soft-landing folder.');
+  }
+  return folder;
+}
+
 // A portable save owns a new directory and never updates a managed run.
 // Keep it out of the run list until one rename publishes the complete record.
 // A terminated MCP process therefore cannot strand a controller lock.
-export function savePortable(cwd, notes) {
+export function savePortable(project, notes) {
+  const { cwd } = project;
   const checkIdle = () => {
-    const root = storageRoot(cwd);
+    const root = storageRoot(checkedFolder(project));
     if (lstatSync(join(root, 'controller.lock'), { throwIfNoEntry: false })) throw new Error('Workspace locked.');
     return root;
   };
-  ensurePrivateRules(checkIdle());
+  const root = checkIdle();
+  const storage = bindSaveDirectory(root);
+  ensurePrivateRules(checkedFolder(storage), '.soft-landing', storage);
+  const runs = bindSaveDirectory(join(checkedFolder(storage), 'runs'));
+  const checkDestination = () => {
+    checkIdle();
+    checkedFolder(storage);
+    checkedFolder(runs);
+  };
   const id = portablePrefix + randomUUID();
   const checkpoint = {
     ...notes, source: 'portable', at: new Date().toISOString(), actualState: snapshot(cwd, notes.files, { includeGit: false }),
@@ -327,23 +405,32 @@ export function savePortable(cwd, notes) {
   const state = { id, cwd, kind: 'portable', status: 'saved', goal: notes.goal, checkpoint };
   const receipt = portableReceipt(state);
   const text = formatSavedNotes(checkpoint, receipt);
-  mkdirSync(runsRoot(cwd), { recursive: true, mode: 0o700 });
-  const pending = join(checkIdle(), '.' + id + '.tmp');
-  mkdirSync(pending, { mode: 0o700 });
+  // Fingerprinting can outlast the checkout itself. Check its identity
+  // before making any more directories or writing the user's notes.
+  checkDestination();
+  const pending = join(storage.cwd, '.' + id + '.tmp');
+  const staged = bindSaveDirectory(pending, { fresh: true });
+  const write = (name, body) => {
+    // Creating the staging folder can race with a change of its parent.
+    checkDestination();
+    atomicWrite(join(pending, name), body, { parent: staged });
+  };
   try {
     // Custom parent rules may allow JSON files. Protect even an interrupted save.
-    atomicWrite(join(pending, '.gitignore'), '*\n');
-    atomicJson(join(pending, 'state.json'), state);
-    try { atomicWrite(join(pending, 'notes.txt'), text); }
+    write('.gitignore', '*\n');
+    write('state.json', jsonText(state));
+    try { write('notes.txt', text); }
     catch (error) {
       // Preserve the original save if the optional copy runs out of space.
       if (error.code !== 'ENOSPC' && error.code !== 'EDQUOT') throw error;
       receipt.notesUnavailable = true;
     }
-    checkIdle();
-    replaceFile(pending, join(runsRoot(cwd), id));
+    retrySharingConflict(() => {
+      checkDestination();
+      renameSync(checkedFolder(staged), join(runs.cwd, id));
+    });
   } catch (error) {
-    rmSync(pending, { recursive: true, force: true });
+    if (staged.unchanged()) rmSync(pending, { recursive: true, force: true });
     throw error;
   }
   return { ...state, receipt };

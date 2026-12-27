@@ -69,7 +69,7 @@ function validateNotes(notes) {
   return notes;
 }
 
-function save(cwd, input) {
+function save(project, input) {
   const notes = validateNotes({ completed: [], open: [], tests: [], uncertain: [], files: [], ...input });
   // Keep the first spelling. A trailing "/." requires a directory, so
   // only ignore dot segments before another component.
@@ -80,7 +80,7 @@ function save(cwd, input) {
     seen.add(key);
     return true;
   });
-  return savePortable(cwd, notes).receipt;
+  return savePortable(project, notes).receipt;
 }
 
 function available(cwd, state) {
@@ -241,7 +241,7 @@ export function checkpointTools(folder, sharedRef) {
       }
       throw new InputError('Unexpected tool or arguments.');
     }
-    if (name === 'save_checkpoint') return save(cwd, args);
+    if (name === 'save_checkpoint') return save(project, args);
     if (name === 'list_checkpoints') {
       const { offset = 0 } = args;
       if (!Number.isSafeInteger(offset) || offset < 0) throw new InputError('Use a nonnegative integer offset.');

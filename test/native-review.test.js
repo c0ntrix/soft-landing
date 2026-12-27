@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +26,7 @@ function project(t) {
     const result = launch(args, input, entry);
     assert.equal(result.status, expected, result.stderr);
     assert.equal(expected ? result.stdout : result.stderr, '');
-    assert.doesNotMatch(result.stdout + result.stderr, /private|state\.json|sha256|actualState|threadId/i);
+    assert.doesNotMatch(result.stdout + result.stderr, /private|state\.json|sha256|targetHash|executeBits|actualState|threadId/i);
     return expected ? result.stderr : result.stdout;
   }
   function save(id, day) {
@@ -56,6 +56,28 @@ test('a standalone skill works under a CommonJS parent with no agent or reposito
   assert.equal(result.id, id);
   assert.equal(result.files[0].status, 'changed');
 });
+
+test('review explains a new link destination and lost permissions without exposing the targets',
+  { skip: process.platform === 'win32' }, t => {
+    const { cwd, run } = project(t);
+    const script = join(cwd, 'build');
+    const link = join(cwd, 'current');
+    for (const file of ['build', 'private-a', 'private-b']) writeFileSync(join(cwd, file), 'Private text');
+    chmodSync(script, 0o755);
+    symlinkSync('private-a', link);
+    const notes = { goal: 'Build', nextStep: 'Check the result', files: ['build', 'current'] };
+    const { id } = JSON.parse(run(['save', '--json'], 0, JSON.stringify(notes)));
+    chmodSync(script, 0o644);
+    rmSync(link);
+    symlinkSync('private-b', link);
+    const result = JSON.parse(run(['review', '--run', id]));
+    assert.deepEqual(result.files, [
+      { file: 'build', status: 'changed', reason: 'execute permissions changed' },
+      { file: 'current', status: 'changed', reason: 'resolved path changed' },
+    ]);
+    const client = checkpointTools(cwd);
+    assert.deepEqual(JSON.parse(client.call('review_checkpoint', { id })).files, result.files);
+  });
 
 test('review returns one escaped JSON record with the same notes and live file checks as MCP', t => {
   const { cwd, run } = project(t);

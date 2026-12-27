@@ -48,7 +48,10 @@ test('managed approvals distinguish successive versions of a new file, including
   const { call } = checkpointTools(cwd, args[1]);
   for (const text of ['Draft A', 'Draft B']) {
     writeFileSync(join(cwd, file), text);
-    assert.deepEqual(inspectCheckpointFiles(cwd, checkpoint), [{ file, status: 'created', sha256: hash('sha256', text) }]);
+    const [current] = inspectCheckpointFiles(cwd, checkpoint);
+    assert.deepEqual(current, { file, status: 'created', ...capture(cwd, [file]).actualState.files[file] });
+    assert.equal(current.sha256, hash('sha256', text));
+    assert.equal(current.targetHash, hash('sha256', file));
     assert.deepEqual(JSON.parse(call('review_checkpoint', { id: store.id })).files, [{ file, status: 'created' }]);
   }
   assert.deepEqual(store.load().checkpoint, checkpoint);
@@ -118,7 +121,9 @@ test('creation checks follow links before parent segments and reject paths that 
   symlinkSync(outside, join(cwd, 'later'));
   symlinkSync(join(cwd, 'report'), join(outside, 'report'));
   const [local, escaped, returned] = inspectCheckpointFiles(cwd, saved);
-  assert.deepEqual(local, { file: 'bin/../report', status: 'created', sha256: hash('sha256', 'created') });
+  assert.deepEqual(local, { file: 'bin/../report', status: 'created', ...capture(cwd, ['src/report']).actualState.files['src/report'] });
+  assert.equal(local.sha256, hash('sha256', 'created'));
+  assert.equal(local.targetHash, hash('sha256', 'src/report'));
   assert.equal(escaped.status, 'unchecked');
   assert.equal(returned.status, 'unchecked');
 });

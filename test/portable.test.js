@@ -143,6 +143,175 @@ test('a full disk during the text export still allows a confirmed JSON save', t 
   assert.deepEqual(call('review_checkpoint', { id }).checkpoint, notes);
 });
 
+test('a different spelling of the storage folder works on case-insensitive volumes', t => {
+  const { cwd, call } = project(t);
+  const runs = join(cwd, '.SOFT-LANDING', 'RUNS');
+  mkdirSync(runs, { recursive: true });
+  const same = existsSync(join(cwd, '.soft-landing', 'runs'));
+  const { id } = call('save_checkpoint', notes);
+  assert.deepEqual(readdirSync(runs), same ? [id] : []);
+  assert.deepEqual(call('review_checkpoint', { id }).checkpoint, notes);
+});
+
+for (const folder of ['.', '.soft-landing', '.soft-landing/runs']) {
+  test(`replacing ${folder} during file checks cannot redirect portable notes`, t => {
+    const { temp, cwd, call } = project(t);
+    // Keep the child outside the selected folder so it can also move on Windows.
+    const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+      import assert from 'node:assert/strict';
+      import fs from 'node:fs';
+      import { basename, join } from 'node:path';
+      import { syncBuiltinESMExports } from 'node:module';
+      import { checkpointTools } from ${JSON.stringify(import.meta.resolve('#app/portable.js'))};
+      const cwd = process.argv[1];
+      const client = checkpointTools(cwd);
+      const target = join(cwd, process.argv[2]);
+      fs.mkdirSync(target, { recursive: true });
+      const read = fs.readFileSync;
+      fs.readFileSync = (file, ...args) => {
+        const bytes = read(file, ...args);
+        if (basename(file) === 'draft.md') {
+          fs.renameSync(target, 'original');
+          fs.mkdirSync(target);
+        }
+        return bytes;
+      };
+      syncBuiltinESMExports();
+      const expected = process.argv[2] === '.' ? /project folder/i : /could not confirm/i;
+      assert.throws(() => client.call('save_checkpoint', ${JSON.stringify(notes)}), expected);
+    `, cwd, folder], { cwd: temp, encoding: 'utf8', windowsHide: true, timeout: 10000 });
+    assert.equal(child.status, 0, child.stderr);
+    assert.ok(existsSync(join(temp, 'original')));
+    assert.deepEqual(call('list_checkpoints').checkpoints, []);
+    assert.deepEqual(readdirSync(join(cwd, folder)), []);
+  });
+}
+
+test('replacing storage during staging cannot receive even a temporary copy of the notes', t => {
+  const { cwd } = project(t);
+  const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+    import assert from 'node:assert/strict';
+    import fs from 'node:fs';
+    import { basename, dirname } from 'node:path';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { checkpointTools } from ${JSON.stringify(import.meta.resolve('#app/portable.js'))};
+    const { mkdirSync, writeFileSync } = fs;
+    let changed = false, wroteNotes = false;
+    fs.mkdirSync = (dir, ...args) => {
+      if (basename(dir).startsWith('.portable-')) {
+        fs.renameSync(dirname(dir), 'original');
+        mkdirSync(dirname(dir));
+        changed = true;
+      }
+      return mkdirSync(dir, ...args);
+    };
+    fs.writeFileSync = (file, data, ...args) => {
+      if (changed && String(data).includes(${JSON.stringify(notes.goal)})) wroteNotes = true;
+      return writeFileSync(file, data, ...args);
+    };
+    syncBuiltinESMExports();
+    const tools = checkpointTools(process.cwd());
+    assert.throws(() => tools.call('save_checkpoint', ${JSON.stringify(notes)}));
+    assert.ok(changed);
+    assert.equal(wroteNotes, false);
+  `], { cwd, encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  assert.equal(child.status, 0, child.stderr);
+});
+
+test('the first staging check rejects a link without writing or moving its target', t => {
+  const { cwd, call } = project(t);
+  const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+    import assert from 'node:assert/strict';
+    import fs from 'node:fs';
+    import { basename, resolve } from 'node:path';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { checkpointTools } from ${JSON.stringify(import.meta.resolve('#app/portable.js'))};
+    fs.mkdirSync('other');
+    fs.writeFileSync('other/keep.txt', 'unrelated');
+    const mkdir = fs.mkdirSync;
+    let redirected;
+    fs.mkdirSync = (dir, ...args) => {
+      const result = mkdir(dir, ...args);
+      if (basename(dir).startsWith('.portable-')) {
+        fs.renameSync(dir, 'original');
+        fs.symlinkSync(resolve('other'), dir, 'junction');
+        redirected = dir;
+      }
+      return result;
+    };
+    syncBuiltinESMExports();
+    const tools = checkpointTools(process.cwd());
+    assert.throws(() => tools.call('save_checkpoint', ${JSON.stringify(notes)}));
+    assert.ok(fs.lstatSync(redirected).isSymbolicLink());
+    assert.deepEqual(fs.readdirSync('other'), ['keep.txt']);
+  `], { cwd, encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  assert.equal(child.status, 0, child.stderr);
+  assert.deepEqual(call('list_checkpoints').checkpoints, []);
+});
+
+for (const replaced of [true, false]) {
+  test(`a portable save stops if its staging folder is ${replaced ? 'replaced' : 'removed'}`, t => {
+    const { cwd, call } = project(t);
+    const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+      import assert from 'node:assert/strict';
+      import fs from 'node:fs';
+      import { basename, dirname, join } from 'node:path';
+      import { syncBuiltinESMExports } from 'node:module';
+      import { checkpointTools } from ${JSON.stringify(import.meta.resolve('#app/portable.js'))};
+      const { mkdirSync, renameSync } = fs;
+      let pending, recreated = false;
+      fs.mkdirSync = (dir, ...args) => {
+        if (dir === pending && !fs.existsSync(dir)) recreated = true;
+        return mkdirSync(dir, ...args);
+      };
+      fs.renameSync = (from, to) => {
+        renameSync(from, to);
+        if (basename(to) !== '.gitignore' || !basename(dirname(to)).startsWith('.portable-')) return;
+        pending = dirname(to);
+        if (${replaced}) {
+          renameSync(pending, 'moved');
+          mkdirSync(pending);
+          fs.writeFileSync(join(pending, 'keep.txt'), 'unrelated');
+        } else fs.rmSync(pending, { recursive: true });
+      };
+      syncBuiltinESMExports();
+      const client = checkpointTools(process.cwd());
+      assert.throws(() => client.call('save_checkpoint', ${JSON.stringify(notes)}));
+      assert.ok(pending);
+      assert.equal(recreated, false);
+      if (${replaced}) assert.deepEqual(fs.readdirSync(pending), ['keep.txt']);
+      else assert.equal(fs.existsSync(pending), false);
+    `], { cwd, encoding: 'utf8', windowsHide: true, timeout: 10000 });
+    assert.equal(child.status, 0, child.stderr);
+    assert.deepEqual(call('list_checkpoints').checkpoints, []);
+  });
+}
+
+test('a busy rename never retries a save into a replacement runs folder', t => {
+  const { cwd, call } = project(t);
+  const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+    import assert from 'node:assert/strict';
+    import fs from 'node:fs';
+    import { basename, dirname } from 'node:path';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { checkpointTools } from ${JSON.stringify(import.meta.resolve('#app/portable.js'))};
+    const rename = fs.renameSync;
+    let attempts = 0;
+    fs.renameSync = (from, to) => {
+      if (!basename(to).startsWith('portable-') || attempts++) return rename(from, to);
+      rename(dirname(to), 'previous');
+      fs.mkdirSync(dirname(to));
+      throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    };
+    syncBuiltinESMExports();
+    const tools = checkpointTools(process.cwd());
+    assert.throws(() => tools.call('save_checkpoint', ${JSON.stringify(notes)}));
+    assert.equal(attempts, 1);
+  `], { cwd, encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  assert.equal(child.status, 0, child.stderr);
+  assert.deepEqual(call('list_checkpoints').checkpoints, []);
+});
+
 test('an interrupted portable save exposes either a complete record or none and never blocks another save', t => {
   const { cwd, call, run } = project(t);
   for (const published of [false, true]) {

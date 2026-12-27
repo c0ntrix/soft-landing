@@ -6,6 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RunStore, acquireLock, unlock, atomicJson, snapshot, compareCheckpointFiles, savePortable } from '#app/store.js';
+import { bindProject } from '#app/inputs.js';
 import { listRuns } from '#app/runs.js';
 import { gitFixture } from './git-fixture.js';
 
@@ -81,7 +82,7 @@ test('portable records stay out of routine Git adds even with custom parent rule
   mkdirSync(root);
   const rules = join(root, '.gitignore');
   writeFileSync(rules, '*.log\n');
-  const { id } = savePortable(cwd, cp);
+  const { id } = savePortable(bindProject(cwd), cp);
   assert.equal(readFileSync(rules, 'utf8'), '*.log\n');
   assert.equal(readFileSync(join(root, 'runs', id, '.gitignore'), 'utf8'), '*\n');
   const add = git('add', '--dry-run', '.');
@@ -119,7 +120,7 @@ test('managed saves distinguish branches at the same commit without storing thei
   assert.equal(snapshot(cwd).branchId, other.branchId);
   git('checkout', '--quiet', '--detach');
   assert.equal(snapshot(cwd).branchId, 'detached');
-  assert.equal(savePortable(cwd, cp).checkpoint.actualState.branchId, undefined);
+  assert.equal(savePortable(bindProject(cwd), cp).checkpoint.actualState.branchId, undefined);
 });
 
 test('Git ref bytes stay distinct and ambiguous output cannot establish a branch', t => {
@@ -614,6 +615,60 @@ test('stale lock can be explicitly removed; run path traversal refused', () => {
 });
 test('checkpoints do not read outside paths', () => {
   assert.equal(snapshot(process.cwd(), ['../outside.txt']).files['../outside.txt'], 'outside workspace; inspect manually');
+});
+
+test('a file rewritten during review is never reported as unchanged', t => {
+  const cwd = workspace(t);
+  const files = ['draft.txt'];
+  const file = join(fs.realpathSync.native(cwd), files[0]);
+  writeFileSync(file, 'first draft');
+  const actualState = snapshot(cwd, files, { includeGit: false });
+  const read = fs.readFileSync;
+  const observer = t.mock.method(fs, 'readFileSync', (path, ...args) => {
+    const bytes = read(path, ...args);
+    if (path === file) writeFileSync(file, 'ready for review');
+    return bytes;
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual(compareCheckpointFiles(cwd, { files, actualState }), ['unchecked "draft.txt" (changed during inspection)']);
+  } finally { observer.mock.restore(); syncBuiltinESMExports(); }
+  assert.deepEqual(compareCheckpointFiles(cwd, { files, actualState }), ['changed "draft.txt"']);
+});
+
+test('portable comparisons detect executable and link target changes with identical bytes', { skip: process.platform === 'win32' }, t => {
+  const cwd = workspace(t);
+  const files = ['build.sh', 'current'];
+  for (const name of ['build.sh', 'private-a', 'private-b']) writeFileSync(join(cwd, name), 'same');
+  fs.chmodSync(join(cwd, 'build.sh'), 0o755);
+  symlinkSync('private-a', join(cwd, 'current'));
+  const { id } = savePortable(bindProject(cwd), { ...cp, files });
+  const store = new RunStore(cwd, id);
+  const { checkpoint } = store.load();
+  assert.doesNotMatch(readFileSync(join(store.dir, 'state.json'), 'utf8'), /private-a/);
+  const unchanged = ['unchanged "build.sh"', 'unchanged "current"'];
+  assert.deepEqual(compareCheckpointFiles(cwd, checkpoint), unchanged);
+
+  fs.chmodSync(join(cwd, 'build.sh'), 0o644);
+  rmSync(join(cwd, 'current'));
+  symlinkSync('private-b', join(cwd, 'current'));
+  assert.deepEqual(compareCheckpointFiles(cwd, checkpoint), [
+    'changed "build.sh" (execute permissions changed)', 'changed "current" (resolved path changed)',
+  ]);
+  writeFileSync(join(cwd, 'build.sh'), 'revised');
+  assert.equal(compareCheckpointFiles(cwd, checkpoint)[0],
+    'changed "build.sh" (contents changed, execute permissions changed)');
+  writeFileSync(join(cwd, 'build.sh'), 'same');
+  checkpoint.actualState.files['build.sh'].executeBits = '73';
+  checkpoint.actualState.files.current.targetHash = null;
+  assert.deepEqual(compareCheckpointFiles(cwd, checkpoint), [
+    'unchecked "build.sh" (invalid saved metadata)', 'unchecked "current" (invalid saved metadata)',
+  ]);
+  for (const file of files) {
+    const { sha256, bytes } = checkpoint.actualState.files[file];
+    checkpoint.actualState.files[file] = { sha256, bytes };
+  }
+  assert.deepEqual(compareCheckpointFiles(cwd, checkpoint), unchanged);
 });
 
 test('checkpoint paths follow POSIX symlinks before evaluating parent segments', { skip: process.platform === 'win32' }, t => {
