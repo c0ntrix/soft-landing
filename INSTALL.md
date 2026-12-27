@@ -23,11 +23,8 @@ and report which checks remain unverified.
 ## Codex
 
 Use a current local Codex CLI, Git and Node.js 22+. Confirm this is the
-profile the user works in. The plugin checks all its chats unless you
-enable **Only when I ask** below. Apply the requested mode before
-asking the user to trust the hooks.
-Check `codex plugin marketplace list --json` and
-`codex plugin list --json`. Run only the missing steps.
+profile the user works in. Check `codex plugin marketplace list --json`
+and `codex plugin list --json`. Run only the missing steps.
 
 ```sh
 codex plugin marketplace add c0ntrix/soft-landing
@@ -37,18 +34,25 @@ codex plugin add soft-landing@soft-landing --json
 Keep the returned `installedPath` for the offline command below. Verify
 the plugin appears enabled in `codex plugin list --marketplace soft-landing --json`.
 The listing’s `source.path` points to the marketplace source.
+
+**Set and verify the mode.** Check `soft-landing.json` in the active
+profile (`CODEX_HOME` or `~/.codex`). Settings can outlive the plugin.
+Keep all other settings, including custom thresholds.
+
+- **Selected chats** · Set `"onMentionOnly": true`. If the file is
+  missing, create it with only `{"onMentionOnly":true}`.
+- **All chats** · Leave `onMentionOnly` absent or switch it to `false`.
+  No file is needed for this default.
+
+Read the setting back before asking the user to trust the hooks.
+If you can’t confirm the requested mode, explain the problem and
+report setup as incomplete.
+
 Ask the user to reopen this same chat and review the `UserPromptSubmit`
 and `PostToolUse` commands in `/hooks` (CLI) or **Settings → Hooks**
 (desktop, if available). Leave trust to the user. Until then, report
 quota checks as pending.
 Automatic checks require the default ChatGPT profile to report limits.
-
-**Only when I ask.** If the user wants to choose chats individually,
-set `"onMentionOnly": true` in the active profile’s `soft-landing.json`
-(`CODEX_HOME` or `~/.codex`). Preserve the rest of the file. If it is
-missing, create it with only `{"onMentionOnly":true}`. Leave the setting
-absent for all chats, or set it to `false` when switching back. Explain
-that a prompt starting with `Use Soft Landing.` starts checks for that chat.
 
 ## Claude Code
 
@@ -87,7 +91,8 @@ in `claude plugin list --json`. Installation can succeed with
 `configApplied: false`. When supported, read back the setting with
 `claude plugin configure soft-landing@soft-landing --json`.
 Compare `inputs.on_mention_only` to the string `"true"` for selected
-chats or `"false"` for all chats.
+chats or `"false"` for all chats. A default value can appear under
+`inputs` even when the option also appears in `unconfigured`.
 
 **New install for selected chats.** If you can’t confirm the setting,
 the plugin may check all chats. Before reloading, disable only the copy
