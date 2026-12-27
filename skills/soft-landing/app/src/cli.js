@@ -29,6 +29,7 @@ Usage:
   Installed from a ZIP? Replace --help with a command below.
   From source, run node src/cli.js followed by a command.
   Select a project with --cwd DIRECTORY. Defaults to the current folder.
+  Keep that folder for later saves and reviews. Subfolders have their own saves.
 
 Save and review progress offline
   demo    Try a simulated pause in a temporary folder. No account needed.
@@ -209,6 +210,7 @@ async function saveCheckpoint(values) {
   if (absent.length) console.log(`Confirmed absent · ${absent.length}`);
   if (!fingerprintedCount && !absent.length && !unchecked.length) console.log('Notes only. No files listed.');
   console.log(`Review it in this project with status --run ${id} --summary.`);
+  console.log('From another folder, add --cwd with the original project path.');
   if (unchecked.length) console.log(`Inspect unchecked files (${unchecked.length}) with status --run ${id} --files.`);
 }
 
@@ -232,7 +234,8 @@ function reviewCheckpoint({ cwd, run, latest, list, offset = 0 }) {
   let review;
   try { review = call('review_checkpoint', { id: run }); }
   catch {
-    throw new Error('Cannot review that save in this project. Check the ID and open the original project folder. ' +
+    throw new Error('Cannot review that save in this project. Check the ID and open the original project folder or use --cwd DIRECTORY. ' +
+      'Subfolders have separate saves. ' +
       'To inspect local notes offline, use status --pick. For supervised Codex tasks, use status --run ID --summary.');
   }
   printJson(review);
@@ -464,7 +467,7 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
   }
   if (command === 'doctor') {
     const result = await doctor({ menu });
-    const outcome = result.error || (result.canStart ? 'Setup is ready.' : 'Setup is complete. New tasks are on hold.');
+    const outcome = result.error || (result.canStart ? 'Ready for a separate Codex task.' : 'Connected. New Codex tasks are on hold.');
     console.log(values.json ? JSON.stringify(result) : plain([...result.checks, outcome].join('\n')));
     if (menu && result.ok) console.log('This check uses the defaults. For a saved task, choose 4, then q.');
     if (!result.ok) process.exitCode = 2;

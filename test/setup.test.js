@@ -57,6 +57,7 @@ test('setup separates installation readiness from quota and never starts a turn'
     }) });
     assert.equal(result.ok, ['ready', 'low'].includes(scenario));
     assert.equal(result.canStart, scenario === 'ready');
+    if (result.ok) assert.match(result.checks.join(' '), /Chat hooks and the Codex sandbox were not tested/);
     assert.equal(closed, true);
     assert.ok(calls.every(method => method.startsWith('account/')));
   }

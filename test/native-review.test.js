@@ -14,9 +14,9 @@ const cli = fileURLToPath(import.meta.resolve('#app/cli.js'));
 function project(t) {
   const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft landing review ')));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
-  function launch(args, input = '', entry = cli) {
+  function launch(args, input = '', entry = cli, from = cwd) {
     const result = spawnSync(process.execPath, [entry, ...args], {
-      input, cwd, encoding: 'utf8', timeout: 10000, windowsHide: true,
+      input, cwd: from, encoding: 'utf8', timeout: 10000, windowsHide: true,
       env: { HOME: cwd, USERPROFILE: cwd, CODEX_BIN: join(cwd, 'unavailable'), SystemRoot: process.env.SystemRoot || '' },
     });
     assert.ifError(result.error);
@@ -144,8 +144,41 @@ test('review --list escapes and bounds goal previews without revealing other not
   const { id, at } = JSON.parse(run(['save', '--json', ...target], 0, JSON.stringify(notes)));
   const output = run(['review', '--list', ...target]);
   assert.doesNotMatch(output.trim(), /[\n\r\x1b\x9b\u2028\u202e]/);
-  assert.deepEqual(JSON.parse(output), { checkpoints: [{ id, at, goal: preview, kind: 'portable' }] });
+  assert.deepEqual(JSON.parse(output), { checkpoints: [{ id, at, goal: preview, goalTruncated: true, kind: 'portable' }] });
   assert.doesNotMatch(run(['status', '--list', ...target]), /Login/);
+});
+
+test('a nested tool can save and review in the selected folder without reading either neighbor', t => {
+  const { cwd, run, launch } = project(t);
+  const sub = join(cwd, 'packages', 'api');
+  mkdirSync(sub, { recursive: true });
+  writeFileSync(join(sub, 'draft.md'), 'No edits');
+  const notes = { goal: 'Submit for review', files: ['packages/api/draft.md'], nextStep: 'Submit once.' };
+  const first = JSON.parse(run(['save', '--json'], 0, JSON.stringify(notes)));
+  const other = JSON.parse(run(['save', '--json', '--cwd', sub], 0,
+    JSON.stringify({ ...notes, files: ['draft.md'], nextStep: 'Separate subproject.' })));
+  const miss = run(['review', '--run', other.id], 1);
+  assert.match(miss, /original project folder.*--cwd.*Subfolders/);
+  const initial = run(['review', '--run', first.id]);
+  assert.match(initial, /Only this folder.*Unchanged files/);
+  assert.ok(!initial.includes(other.id));
+  const fromTool = (args, data) => {
+    const result = launch([...args, '--cwd', cwd], data, cli, sub);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(!result.stdout.includes(other.id));
+    assert.doesNotMatch(result.stdout, /Separate subproject/);
+    return JSON.parse(result.stdout);
+  };
+  const second = fromTool(['save', '--json'], JSON.stringify({ ...notes, nextStep: 'Request C-31 queued.' }));
+  assert.equal(second.fingerprintedCount, 1);
+  const reviewed = fromTool(['review', '--run', first.id]);
+  assert.equal(reviewed.id, first.id);
+  assert.ok(reviewed.guidance.includes(second.id));
+  assert.equal(reviewed.files[0].status, 'unchanged');
+  assert.equal(reviewed.checkpoint.nextStep, notes.nextStep);
+  assert.doesNotMatch(JSON.stringify(reviewed), /C-31/);
+  const nested = JSON.parse(run(['review', '--list', '--cwd', sub]));
+  assert.deepEqual(nested.checkpoints.map(entry => entry.id), [other.id]);
 });
 
 test('a later save for the same goal is visible even if the reply was lost and the files match', t => {

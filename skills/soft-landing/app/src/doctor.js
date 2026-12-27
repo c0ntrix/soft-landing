@@ -45,9 +45,9 @@ export async function doctor({ rpcFactory = () => new AppServer(), executable = 
     const limits = await readQuotaOnce(rpc, new LimitMonitor(defaults), { checks: result.checks, menu });
     result.canStart = limits.canStart;
     result.limitHealth = limits.health;
-    if (limits.health === 'unknown') throw new Error('Limit data is missing or incomplete. Check your connection and run Check setup again.');
-    result.checks.push(limits.canStart ? 'Limits available; enough quota to start.' : 'Limits available; insufficient quota to start right now. Check again later.');
-    result.checks.push('No model call was made. The Codex sandbox is only exercised by an actual task.');
+    if (limits.health === 'unknown') throw new Error('Quota data is missing or incomplete. Check your connection and try again.');
+    result.checks.push(limits.canStart ? 'Enough quota to start.' : 'Insufficient quota to start. Check again later.');
+    result.checks.push('No model call was made. Chat hooks and the Codex sandbox were not tested.');
     result.ok = true;
   } catch (error) { result.error = error.message; }
   finally { await rpc?.close(); }

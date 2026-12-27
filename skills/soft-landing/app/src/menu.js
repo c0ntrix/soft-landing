@@ -258,7 +258,7 @@ async function openClaude() {
 }
 
 const options = [
-  '1  Check setup (Codex)', '2  Show live quota (defaults)', '',
+  '1  Check Codex connection', '2  Show live quota (defaults)', '',
   '3  Start a separate Codex task', '4  Review saves or resume Codex tasks', '',
   '5  Sign in with ChatGPT', '6  View a paused example (offline)',
   '7  Set up MCP (Claude Code, OpenCode)',

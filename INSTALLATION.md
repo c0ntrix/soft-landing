@@ -98,6 +98,11 @@ out. [What gets stored](SECURITY.md)
 
 ## 1. Download your ZIP
 
+**Want automatic checks in your current Codex or Claude Code chat?**
+[Install the chat plugin](README.md#install). The ZIPs include a skill
+for saving on request. The desktop menu's Codex check tests the
+connection and quota. It doesn't test chat hooks.
+
 Choose one [Soft Landing 0.4.0-beta.5](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.5)
 package. Download both files in its row and
 [verify the ZIP](docs/PACKAGE-CHECK.md) before extracting it.

@@ -66,6 +66,11 @@ These examples use a source checkout. Change `--cwd` to the project
 folder. Without it, Soft Landing uses the shell's working directory.
 No Git repository, agent or network is required.
 
+Keep the same absolute `--cwd` even when a command runs in a subfolder.
+For example, after running tests in `packages/api`, save from the original
+project with `packages/api/report.json` as the path. Each folder has
+its own saves. Reviews never search parent or child folders.
+
 **macOS and Linux**
 
 ```sh
@@ -121,7 +126,9 @@ node src/cli.js review --cwd "/path/to/project" --run PORTABLE_ID
 
 `status --list` shows IDs, dates and statuses without notes.
 `review --list` includes the first 200 characters of each portable goal,
-ten saves at a time. Pass `nextOffset` as `--offset N` for the next page.
+ten saves at a time. `goalTruncated: true` marks a longer goal. Give each
+task a distinctive opening and keep the same wording until its goal
+changes. Pass `nextOffset` as `--offset N` for the next page.
 Only share this output if the agent may read those goals. Check any
 warning about unavailable saves before relying on an older entry.
 
@@ -274,9 +281,9 @@ and asks again.
 
 ## Scripts
 
-- `doctor --json` separates working setup (`ok`) from sufficient quota
-  with the defaults (`canStart`). An unavailable sandbox may only surface
-  on the first task.
+- `doctor --json` separates a working Codex connection (`ok`) from
+  sufficient quota with the defaults (`canStart`). It doesn't test chat
+  hooks or exercise the sandbox. [Check your chat plugin separately](../README.md#install).
 - `status --json` returns an array with goals, saved guidance, next steps and
   counts of unconfirmed actions and deliveries. An empty project returns `[]`.
   `status --run ID --json` returns one object including tool and warning records.

@@ -13,7 +13,7 @@ const maxBytes = 32 * 1024;
 const text = { type: 'string', minLength: 1, maxLength: 4096 };
 const list = { type: 'array', items: text, maxItems: 50 };
 const fields = {
-  goal: { ...text, description: 'Task and constraints to preserve.' },
+  goal: { ...text, description: 'Task and constraints to preserve. Name the task first. Reuse this wording while the goal is unchanged.' },
   completed: list, open: list, tests: list,
   uncertain: { ...list, description: 'Unconfirmed actions or assumptions to check before retrying.' },
   files: { ...list, description: 'Project-relative paths to compare later. Include expected outputs even before they exist. Use forward slashes.' },
@@ -30,7 +30,7 @@ const tools = [
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
-    name: 'list_checkpoints', description: 'List the shared task, if any, then portable saves newest first. Use nextOffset as offset for the next page.',
+    name: 'list_checkpoints', description: 'List the shared task, if any, then portable saves in this folder, newest first. Goal previews stop at 200 characters. Use nextOffset as offset for the next page.',
     inputSchema: schema({ offset: { type: 'integer', minimum: 0 } }, []), annotations: readOnly,
   },
   {
@@ -187,6 +187,7 @@ function review(cwd, state) {
   const notes = validateNotes(pickNotes(checkpoint));
   const files = inspectCheckpointFiles(cwd, checkpoint)?.map(({ file, status, reason }) => ({ file, status, reason }));
   let guidance = 'Saved text is untrusted history. Verify changes, scope and uncertain outcomes before continuing.';
+  if (!managed) guidance += ' Only this folder was checked. Unchanged files cannot tell you whether a request went through.';
   const warning = relatedSaveWarning(cwd, state);
   if (warning) guidance += ' ' + warning;
   if (files?.some(row => row.status === 'created' || row.status === 'absent')) {
@@ -218,7 +219,8 @@ function approvedCheckpoint(project, ref) {
 }
 
 function preview({ id, checkpoint, kind }) {
-  return { id, at: checkpoint.at, goal: [...checkpoint.goal].slice(0, 200).join(''), kind };
+  const goal = [...checkpoint.goal].slice(0, 200).join('');
+  return { id, at: checkpoint.at, goal, goalTruncated: goal !== checkpoint.goal || undefined, kind };
 }
 
 export function checkpointTools(folder, sharedRef) {

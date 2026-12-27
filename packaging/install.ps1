@@ -91,7 +91,7 @@ public static class LandingShortcut {
     Write-Host 'To save right now, try "$soft-landing save my place."'
     Write-Host 'Automatic quota checks require the plugin. See INSTALL.md in the ZIP.'
     Write-Host 'If the skill is missing, restart Codex and reopen the same chat.'
-    Write-Host 'Menu options    1  Check setup    6  View a paused example (offline)'
+    Write-Host 'Menu options    1  Check Codex connection    6  View a paused example (offline)'
     exit 0
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red

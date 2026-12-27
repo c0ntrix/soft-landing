@@ -246,7 +246,8 @@ def verify(target, codex_check=False):
         simulated = dict(env, CODEX_BIN=str(payload / 'app/runtime' / runtime))
         # A deliberate setup check uses the inherited profile and never saves it into the ZIP.
         output = offline(open_menu, input='1\n', env=simulated, cwd=base)
-        assert 'Setup is ready' in output and observed.read_text(encoding='utf-8') == env['CODEX_HOME'], output
+        assert 'Ready for a separate Codex task.' in output and 'Chat hooks and the Codex sandbox were not tested.' in output, output
+        assert observed.read_text(encoding='utf-8') == env['CODEX_HOME'], output
         assert not (payload / 'app/runtime/codex-home.txt').exists() and not skill_root.exists()
         observed.unlink()
 
@@ -335,7 +336,7 @@ def verify(target, codex_check=False):
             assert list(unrelated.parent.iterdir()) == [unrelated] and unrelated.is_dir()
             alias = alias / '..'
         assert not observed.exists() and 'Checking Codex setup' not in output
-        assert f'Installed Soft Landing {VERSION}' in output and 'Check setup' in output
+        assert f'Installed Soft Landing {VERSION}' in output and 'Check Codex connection' in output
         assert 'View a paused example (offline)' in output
         invitation = 'Use Soft Landing. Save my place at each milestone.'
         assert invitation in output and '$soft-landing save my place.' in output
@@ -414,7 +415,7 @@ def verify(target, codex_check=False):
         desktop_env = dict(simulated, CODEX_BIN=str(node))
         del desktop_env['CODEX_HOME']
         output = offline([node, '-e', drive, *shortcut], env=desktop_env, cwd=base)
-        assert 'SOFT LANDING' in output and 'Setup is ready' in output, output
+        assert 'SOFT LANDING' in output and 'Ready for a separate Codex task.' in output, output
         assert Path(observed.read_text(encoding='utf-8')).samefile(skill_root.parent)
         observed.unlink()
         conflict = dict(desktop_env, CODEX_HOME=str(base / 'different profile'))

@@ -6,13 +6,15 @@ license: MIT
 
 # Soft Landing
 
-Stay in the user's current conversation. Save or review in the selected
-project without starting another agent. If the project is ambiguous, ask
-which folder to use.
+Stay in the user's current conversation. Keep the same project folder for
+this task. Use the folder the user selected, usually where the chat
+started. A tool working in a subfolder doesn't change that selection.
+If the project is ambiguous, ask which folder to use.
 
 When a task starts with "Use Soft Landing." work on the task here.
 If the entire message is "Use Soft Landing" with or without the period,
-acknowledge it briefly and wait for the task. Don't create a save for it.
+acknowledge it briefly. Wait for a task if none is in progress. Don't
+create a save just for this check.
 The installed Codex or Claude Code plugin handles quota checks. The
 standalone skill cannot watch quota. Don't claim monitoring is active
 without confirmation, save an empty record or start another task.
@@ -22,7 +24,9 @@ unchanged save. Respect the user's write permissions.
 Resolve `app/` beside this SKILL.md. Run commands from the **project**
 with `node "<skill>/app/src/cli.js"` (Node.js 22+). In a desktop ZIP or
 installation, use the bundled `app/runtime/node` or `app/runtime/node.exe`
-instead of system Node. Use absolute paths and pass `--cwd DIR` if needed.
+instead of system Node. Use absolute paths. For every save, review and
+status command, pass `--cwd` with that same absolute project path.
+Never switch folders to work around a missing save or a write restriction.
 
 For a Soft Landing demo, run `demo` on its own. Start your reply with
 “Offline simulation”. The command uses a temporary project and simulated
@@ -34,7 +38,9 @@ Leave the user's project alone.
 
 Run `save --json` with **one UTF-8 JSON object on stdin**. Summarize
 what happened in this conversation. Use the user's language. Include
-only relevant project-relative file paths with forward slashes.
+only relevant paths relative to that project, with forward slashes.
+Put the distinctive task name first in `goal`. Reuse the exact goal
+for later saves of that task while its scope and constraints are unchanged.
 
 ```json
 {
@@ -81,8 +87,9 @@ before editing. Two branches can have identical files.
 After an interruption, a save may be missing or older than the last
 action. Without a matching ID, check this chat, tool results and relevant
 files first. Don't select a project save by recency. Verify the effect of
-an interrupted action before retrying it. Explain what you verified and
-what remains uncertain. If the task or a consequential side effect is
+an interrupted action before retrying it, even when files haven't changed.
+Explain what you verified and what remains uncertain.
+If the task or a consequential side effect is
 still ambiguous, ask before acting.
 
 Use `review --run ID` for a `portable-` ID. Ignore `notes.txt` during
@@ -92,12 +99,14 @@ An `absent` or `missing` receipt doesn't prove a request failed.
 If another save has the same goal, the last reply may have been lost.
 Keep the requested ID. Flag the other save and verify the outcome before
 repeating work. Ask which save applies if the conversation doesn't say.
+Only that folder's saves are compared. Subfolders have separate saves.
 If an ID is unavailable, check the ID and project folder with the user.
 On a moved copy, offer the user `status --pick` in a terminal for offline
 review. Don't open unrelated saves or resume from a different folder.
 
 When asked to find a save by task, use `review --list` for portable goal
-previews in this project. Follow `nextOffset` with `review --list --offset N`.
+previews in this project. `goalTruncated` means only the first 200
+characters are shown. Follow `nextOffset` with `review --list --offset N`.
 Keep unrelated goals private. If several saves match, ask which to review.
 Use `review --latest` only for an explicit request for the newest save.
 Never silently substitute an older save. For IDs without goals use
