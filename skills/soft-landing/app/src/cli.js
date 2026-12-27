@@ -18,7 +18,7 @@ import { RunStore, acquireLock, inspectCheckpointFiles, unlock, validRunId } fro
 import { doctor, readQuotaOnce } from './doctor.js';
 import { assess, checkProfile } from './plugin-quota.js';
 import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns, taskHeading } from './runs.js';
-import { agentText, liveQuota, plain, quotaNotice, statusLabel, statusRow, taskPreview, taskResult } from './terminal.js';
+import { agentText, escapeJsonControls, liveQuota, plain, quotaNotice, statusLabel, statusRow, taskPreview, taskResult } from './terminal.js';
 
 const help = `Soft Landing ${version}
 With the skill, add this to your prompt
@@ -153,15 +153,14 @@ export function displayLimits(result, { plugin = false } = {}) {
 }
 
 // Preserve the original notes for JSON readers without replaying terminal controls.
-function printReview(json) {
-  console.log(json.replace(/[\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
-    c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
+function printJson(json) {
+  console.log(escapeJsonControls(json));
 }
 
 export function printSharePreview(cwd, id) {
   const { review, args } = sharePreview(cwd, id);
   console.log('Offline preview. The client can send these notes and live file checks to its model provider.');
-  printReview(JSON.stringify(review, null, 2));
+  printJson(JSON.stringify(review, null, 2));
   return args;
 }
 
@@ -210,7 +209,7 @@ async function saveCheckpoint(values) {
 
 function reviewCheckpoint({ cwd, run, latest, list, offset = 0 }) {
   const { call } = checkpointTools(cwd || process.cwd());
-  if (list) return printReview(call('list_checkpoints', { offset }));
+  if (list) return printJson(call('list_checkpoints', { offset }));
   const choose = 'Use status --list for IDs or review --list for portable goal previews, then review --run ID.';
   if (!run) {
     const { checkpoints: [first, second], warning } = JSON.parse(call('list_checkpoints', {}));
@@ -231,7 +230,7 @@ function reviewCheckpoint({ cwd, run, latest, list, offset = 0 }) {
     throw new Error('Cannot review that save in this project. Check the ID and open the original project folder. ' +
       'To inspect local notes offline, use status --pick. For supervised Codex tasks, use status --run ID --summary.');
   }
-  printReview(review);
+  printJson(review);
 }
 
 // Keep local recovery available, but don't present another project's notes
@@ -269,13 +268,14 @@ function showStatus(cwd, values) {
   if (values['share-preview']) {
     const args = printSharePreview(cwd, values.run);
     console.log('To share this checkpoint, append these two strings to the MCP server arguments and restart the client.');
-    return console.log(JSON.stringify(args));
+    return printJson(JSON.stringify(args));
   }
   const state = values.run && new RunStore(cwd, values.run).load();
   if (values.files || values.summary) {
     const warning = statusWarning(cwd, state);
     if (warning) console.log(warning);
-    return console.log(plain(values.files ? formatRunFiles(cwd, state) : formatRunSummary(state)));
+    const text = values.files ? escapeJsonControls(formatRunFiles(cwd, state)) : formatRunSummary(state);
+    return console.log(plain(text));
   }
   if (values.list || (!state && !values.json && process.stdout.isTTY)) {
     const runs = listRuns(cwd, { select: values.list ? (run, at) => listEntry(cwd, run, at) : taskHeading });
@@ -300,9 +300,9 @@ function showStatus(cwd, values) {
     } : { tools: run.tools, warnings: run.warnings, priorGuidance: run.priorGuidance }),
   });
   const records = state ? [select(state)] : listRuns(cwd, { select });
-  if (values.json) return console.log(JSON.stringify(state ? records[0] : records));
+  if (values.json) return printJson(JSON.stringify(state ? records[0] : records));
   if (!records.length) console.log('No Soft Landing tasks in this project yet.');
-  for (const record of records) console.log(JSON.stringify(record, null, 2));
+  for (const record of records) printJson(JSON.stringify(record, null, 2));
 }
 
 function savedSettings(cwd, state, configFile) {

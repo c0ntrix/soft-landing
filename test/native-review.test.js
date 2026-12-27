@@ -70,6 +70,11 @@ test('review returns one escaped JSON record with the same notes and live file c
   };
   for (const file of notes.files.slice(0, 3)) writeFileSync(join(folder, file), 'Private text');
   const { id } = JSON.parse(run(['save', '--json', ...target], 0, JSON.stringify(notes)));
+  for (const extra of [[], ['--json']]) {
+    const status = run(['status', '--run', id, ...extra, ...target]);
+    assert.doesNotMatch(status, /[\x1b\x9b\u2028\u202e]/);
+    assert.equal(JSON.parse(status).goal, notes.goal);
+  }
   const store = new RunStore(folder, id);
   store.save({ ...store.load(), pendingResumePrompt: 'Private prompt', tools: { upload: { command: 'Private' } } });
   const before = store.load();
@@ -84,6 +89,27 @@ test('review returns one escaped JSON record with the same notes and live file c
   assert.deepEqual(review.files.map(row => row.status), ['changed', 'unchanged', 'missing', 'created', 'absent']);
   assert.match(review.guidance, /untrusted.*Verify/);
   assert.deepEqual(store.load(), before);
+});
+
+test('file reviews keep directional marks visible and distinguish similar filenames', t => {
+  const { cwd, run } = project(t);
+  const files = ['draft.md', 'draft\u202c.md', 'notes\u200b.md', 'メニュー.md'];
+  for (const file of files) writeFileSync(join(cwd, file), 'First');
+  const notes = { goal: 'Draft', nextStep: 'Check the review.', files };
+  const { id } = JSON.parse(run(['save', '--json'], 0, JSON.stringify(notes)));
+  writeFileSync(join(cwd, files[1]), 'Later');
+  const status = run(['status', '--run', id, '--files']);
+  const preview = run(['status', '--pick'], 0, '1\n');
+  const review = run(['review', '--run', id]);
+  for (const output of [status, preview, review]) {
+    assert.doesNotMatch(output, /[\u202c\u200b]/);
+    assert.match(output, /"draft\\u202c\.md"/);
+    assert.match(output, /"notes\\u200b\.md"/);
+    assert.match(output, /メニュー\.md/);
+  }
+  assert.match(status, /\nunchanged "draft\.md"\r?\nchanged "draft\\u202c\.md"/);
+  assert.match(preview, /Unchanged +draft\.md\r?\nChanged +"draft\\u202c\.md"/);
+  assert.deepEqual(JSON.parse(review).files.map(item => item.file), files);
 });
 
 test('review --list pages through portable goals only and never creates a save', t => {

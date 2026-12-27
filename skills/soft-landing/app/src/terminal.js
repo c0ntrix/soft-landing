@@ -29,6 +29,13 @@ export function plain(text) {
     .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '');
 }
 
+// Removing a direction mark can give two different files the same label.
+// Escape after JSON encoding so readers can recover the exact spelling.
+export function escapeJsonControls(text) {
+  return text.replace(/[\x7f-\x9f\u00ad\u200b\u2028\u2029\u2060-\u206f\ufeff\p{Bidi_Control}]/gu,
+    c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+}
+
 export function agentText(message) {
   return plain(message)
     .replace(/^```(?:json)?\s*\n```\s*$/gm, '').trim();
@@ -123,7 +130,8 @@ export function taskPreview(state, files) {
   if (files?.length) lines.push('', highlight('Files now'));
   else row('Files', files ? 'No files listed.' : 'File list not recorded.');
   for (const { file, status, reason } of files ?? []) {
-    const path = /[\s\x00-\x1f]/.test(file) ? JSON.stringify(file) : file;
+    const quoted = escapeJsonControls(JSON.stringify(file));
+    const path = /\s/.test(file) || quoted !== '"' + file + '"' ? quoted : file;
     row(status[0].toUpperCase() + status.slice(1), reason ? `${path} (${reason})` : path,
       status === 'unchanged' ? 'bold' : 'yellow');
   }
