@@ -7,7 +7,8 @@ import { parseAgentMessage } from './checkpoints.js';
 export function checkResumeThread(state) {
   if (typeof state.threadId === 'string' && state.threadId.trim()) return;
   const waiting = state.status === 'created' || state.status === 'waiting-for-budget';
-  const hasHistory = state.turnId || state.lastTurnId || state.startPending || state.historyIncomplete ||
+  const hasHistory = state.turnId || state.lastTurnId || state.startPending || state.historyIncomplete || state.laterTurnIds ||
+    state.preStartTurnIds || state.priorOutcome ||
     state.model || state.lastTurnCheckpointSaved != null || state.warnings?.length || Object.keys(state.tools || {}).length ||
     (state.checkpoint && state.checkpoint.source !== 'controller-initial');
   if (!waiting || state.threadId != null || hasHistory) {
@@ -17,6 +18,7 @@ export function checkResumeThread(state) {
 }
 
 export const checkpointSaveWarning = 'A newer save failed. Check the journal, Codex thread and files before relying on the saved step.';
+export const laterTurnWarning = 'The latest Codex turn may contain work missing from the saved notes. Review newer instructions and verify outcomes before repeating any action.';
 export const handoffWarning = 'The turn ended without a confirmed handoff. Verify the saved notes and any tool outcomes before resuming.';
 
 function unconfirmedLegacyHandoff(state) {
@@ -68,7 +70,23 @@ export function readLegacyState(state, latestTurnEvent) {
   return state;
 }
 
+export const reviewOutcomes = ['failed', 'interrupted', 'needs-attention'];
+
+export function outcomeWarning(state) {
+  const status = state.priorOutcome ?? state.status;
+  if (status === 'failed' || status === 'interrupted') {
+    const outcome = status === 'failed' ? 'failed' : 'was interrupted';
+    return `The last Codex turn ${outcome}. Check for partial work offline before continuing.`;
+  }
+  if (status === 'needs-attention' && !state.needsAttention) {
+    return 'This task needs attention. Review it offline before continuing.';
+  }
+}
+
 export function prepareHistory(state) {
+  // A quota hold describes this attempt. Keep the last turn's outcome
+  // separate until Codex acknowledges a new turn.
+  if (reviewOutcomes.includes(state.status)) state.priorOutcome ??= state.status;
   if (state.status === 'starting' && !state.turnId) state.startPending = true;
   if (state.turnId || state.startPending) state.historyIncomplete = true;
   if (state.turnId) {
@@ -92,9 +110,9 @@ export function queueGuidance(state, text) {
 // From the last save before dispatch, treat the instructions as possibly
 // delivered. Only a definite rejection or a local hold can roll this back.
 const startFields = ['lastTurnCheckpointSaved', 'startPending', 'startAfterTurnId', 'pendingHistoryTurnId', 'pendingHistoryGap',
-  'pendingResumePrompt', 'pendingGuidanceStart', 'unconfirmedResumePrompt'];
+  'pendingResumePrompt', 'pendingGuidanceStart', 'unconfirmedResumePrompt', 'preStartTurnIds'];
 
-export function beginTurn(state, lastSeenTurnId) {
+export function beginTurn(state, lastSeenTurnId, knownTurns) {
   const previous = Object.fromEntries(startFields.map(key => [key, state[key]]));
   if (state.pendingResumePrompt) {
     state.unconfirmedResumePrompt = append(state.unconfirmedResumePrompt, state.pendingResumePrompt);
@@ -103,7 +121,14 @@ export function beginTurn(state, lastSeenTurnId) {
   }
   state.startPending = true;
   state.startAfterTurnId = lastSeenTurnId ?? state.lastTurnId;
-  delete state.pendingHistoryTurnId;
+  // Acknowledging a new turn clears the review warning, but an older turn
+  // ID must never count as a new receipt, even across several resumes.
+  if (knownTurns?.size) state.preStartTurnIds = [...knownTurns].filter(id => typeof id === 'string' && id.trim());
+  // A truncated snapshot can hide earlier manual work. Without a trusted
+  // boundary, a lost receipt cannot be reconstructed from a sole successor.
+  if (state.laterTurnIds && (!lastSeenTurnId || !state.laterTurnIds.includes(lastSeenTurnId))) {
+    state.pendingHistoryTurnId = null;
+  } else delete state.pendingHistoryTurnId;
   delete state.pendingHistoryGap;
   state.lastTurnCheckpointSaved = false;
   return previous;
@@ -286,6 +311,7 @@ function pendingStartId(turns, state) {
   if ((previous && index < 0) || turns.length === index + 1) return;
   const id = turns.at(-1)?.id;
   if (turns.length !== index + 2 || typeof id !== 'string' || !id.trim() || id === state.lastTurnId) return null;
+  if (state.preStartTurnIds?.includes(id)) return null;
   const seen = new Set(turns.map(turn => turn.id));
   if (seen.size !== turns.length) return null;
   if (state.lastTurnId && !seen.has(state.lastTurnId)) return;
@@ -316,6 +342,7 @@ export function recoverActions(state, history) {
     }
     missing.add(id ?? null);
   }
+  if (state.startPending && state.pendingHistoryTurnId === null) missing.add(null);
   const target = state.startPending ? state.pendingHistoryTurnId : state.turnId ?? state.lastTurnId;
   if (state.legacyRetry) {
     // The last known turn might itself have been interrupted. Only a
@@ -422,6 +449,7 @@ export function branchWarning({ checkpoint, resumeInspection }) {
 
 export function continuationPrompt(state, needsAttention = state.needsAttention) {
   const branch = branchWarning(state);
+  const review = outcomeWarning(state);
   const { goal: originalGoal, checkpoint, resumeInspection: inspection, lastTurnCheckpointSaved,
     invalidCheckpoint, checkpointSaveFailed, toolActivitySinceCheckpoint, priorGuidance, unconfirmedResumePrompt, historyIncomplete } = state;
   const evidence = { originalGoal, checkpoint, inspection, ...pendingActions(state.tools), lastTurnCheckpointSaved, historyIncomplete,
@@ -434,6 +462,7 @@ export function continuationPrompt(state, needsAttention = state.needsAttention)
       'Check incomplete tools without replaying them. If tools ran after the save, inspect ' + folder + '/events.jsonl before relying on it. ' +
       (Object.values(state.tools).some(possiblePartialEffects) ? 'Failed actions may have partial effects. Verify those effects before repeating them. ' : '') +
       'Check any truncated or omitted actions in ' + folder + '/state.json.' +
+      (review ? ' ' + review : '') +
       (checkpointSaveFailed ? ' ' + checkpointSaveWarning : '') +
       (invalidCheckpoint ? ' A newer save was invalid. Check the journal and files for progress after the last valid save.' : '') +
       (priorGuidance ? ' Apply earlier scope changes and restrictions in order. Verify outcomes before repeating any action.' : '') +

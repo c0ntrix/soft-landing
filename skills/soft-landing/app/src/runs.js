@@ -1,4 +1,4 @@
-import { checkpointSaveWarning, needsVerification, possiblePartialEffects } from './recovery.js';
+import { checkpointSaveWarning, laterTurnWarning, needsVerification, outcomeWarning, possiblePartialEffects } from './recovery.js';
 import { existsSync, readdirSync } from 'node:fs';
 import { RunStore, runsRoot, compareCheckpointFiles, portablePrefix } from './store.js';
 import { formatFiveHourPolicy, percentage } from './limits.js';
@@ -48,6 +48,9 @@ const missing = 'Not recorded';
 
 export function checkpointWarning(state) {
   const warnings = [];
+  if (state.laterTurnIds) warnings.push(laterTurnWarning);
+  const outcome = outcomeWarning(state);
+  if (outcome) warnings.push(outcome);
   if (state.historyIncomplete) warnings.push('The interrupted turn has not been fully checked against Codex history. Verify its actions before continuing.');
   if (state.checkpointSaveFailed) warnings.push(checkpointSaveWarning);
   if (state.invalidCheckpoint) warnings.push('The latest save was invalid. Check the files for newer work.');

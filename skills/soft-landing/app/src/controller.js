@@ -4,7 +4,7 @@ import { journalItem } from './journal.js';
 import { LimitMonitor } from './limits.js';
 import {
   beginTurn, branchWarning, checkResumeThread, completionCheckpoint, confirmTurn, continuationPrompt, handoffWarning,
-  observeTool, prepareHistory, queueGuidance, recoverActions, StreamedMessages, toolOutcome,
+  laterTurnWarning, observeTool, prepareHistory, queueGuidance, recoverActions, StreamedMessages, toolOutcome,
 } from './recovery.js';
 import { assertSameHome, checkedOwner, mismatchedSetting, sameWorkspace } from './profile.js';
 import { RunStore, snapshot } from './store.js';
@@ -83,6 +83,7 @@ export class Controller extends EventEmitter {
     // reach disk. A later acknowledgment must never clear a recording error.
     if (this.finished && !saveAfterFinish) return;
     this.unconfirmedHandoff = false;
+    this.captureResumeActivity();
     // A disconnect during read-only setup has no uncertain thread creation.
     // Never replace a saved task before it has been loaded successfully.
     if (this.state.threadId || this.state.status === 'creating-thread') this.state.status = 'needs-attention';
@@ -220,14 +221,32 @@ export class Controller extends EventEmitter {
     }
     await this.preflight(this.readLimits(profile));
   }
+  rememberLaterTurns(ids) {
+    // IDs prevent replay even if Codex later omits these turns. Never import
+    // someone else's messages or actions. An empty list means activity was
+    // reported without a usable ID.
+    const known = new Set(this.state.laterTurnIds);
+    for (const id of ids) if (typeof id === 'string' && id.trim()) known.add(id);
+    this.state.laterTurnIds = [...known];
+  }
   async loadThread(options) {
     const threadId = this.state.threadId;
     try {
       const session = await this.preflight(this.rpc.request('thread/resume', { ...options, threadId }));
       const thread = session?.thread;
       if (thread?.id !== threadId) throw new Error('Codex did not resume the saved thread.');
+      const ids = thread.turns?.map(turn => turn.id) ?? [];
+      this.previousTurns = new Set(ids);
+      this.lastSeenTurnId = ids.at(-1);
+      const later = ids.slice(ids.lastIndexOf(this.state.lastTurnId) + 1);
       if (thread.status?.type !== 'idle' || thread.turns?.some(t => t.status === 'inProgress')) {
+        this.rememberLaterTurns(later);
         throw new Error('Saved thread is still active or has an unresolved turn. Inspect it in Codex before resuming.');
+      }
+      if (later.length) {
+        this.rememberLaterTurns(later);
+        // Persist before journal writes or configuration checks can fail.
+        this.persist();
       }
       return session;
     } catch (error) { this.abortPreflight(error); }
@@ -311,14 +330,11 @@ export class Controller extends EventEmitter {
     }
     if (resumeId) {
       const { thread } = session;
-      this.previousTurns = new Set(thread.turns?.map(turn => turn.id));
       this.checkResumeActivity();
-      this.lastSeenTurnId = thread.turns?.at(-1)?.id;
       this.recordHistory(thread.turns);
-      if (this.lastSeenTurnId && this.lastSeenTurnId !== this.state.lastTurnId) {
-        const warning = 'The latest Codex turn may contain work missing from the saved notes. Review newer instructions and verify outcomes before repeating any action.';
-        this.resumeAttention = [this.state.needsAttention, warning].filter(Boolean).join(' ');
-        this.emit('notice', warning);
+      if (this.state.laterTurnIds) {
+        this.resumeAttention = [this.state.needsAttention, laterTurnWarning].filter(Boolean).join(' ');
+        this.emit('notice', laterTurnWarning);
       }
       if (this.state.historyIncomplete) {
         this.store.event('incomplete-history', { lastTurnId: this.state.lastTurnId, turnIds: this.state.incompleteTurnIds });
@@ -337,8 +353,15 @@ export class Controller extends EventEmitter {
     if (this.cancelled) throw this.cancelled;
     this.ready = true;
   }
+  captureResumeActivity() {
+    if (!this.resumeActivity || this.turnRequested) return false;
+    const later = [...this.resumeActivity].filter(id => !id || !this.previousTurns?.has(id));
+    if (!this.resumeStatus && !later.length) return false;
+    this.rememberLaterTurns(later);
+    return true;
+  }
   checkResumeActivity() {
-    if (this.resumeActivity && (this.resumeStatus || [...this.resumeActivity].some(id => !id || !this.previousTurns.has(id)))) {
+    if (this.captureResumeActivity()) {
       this.abortPreflight(new Error('The saved thread changed during resume. Review the Codex thread and verify any actions before resuming again.'));
     }
   }
@@ -391,16 +414,19 @@ export class Controller extends EventEmitter {
     // Compaction can omit an earlier interrupted turn from this snapshot.
     // Its ID still cannot acknowledge a new instruction.
     if (this.previousTurns) {
-      const { startAfterTurnId, pendingHistoryTurnId, incompleteTurnIds } = this.state;
-      for (const id of [startAfterTurnId, pendingHistoryTurnId, ...(incompleteTurnIds ?? [])]) {
+      const { lastTurnId, startAfterTurnId, pendingHistoryTurnId, incompleteTurnIds, laterTurnIds, preStartTurnIds } = this.state;
+      for (const id of [lastTurnId, startAfterTurnId, pendingHistoryTurnId]) {
         if (id) this.previousTurns.add(id);
+      }
+      for (const ids of [incompleteTurnIds, laterTurnIds, preStartTurnIds]) {
+        for (const id of ids ?? []) if (id) this.previousTurns.add(id);
       }
       for (const tool of Object.values(this.state.tools)) {
         if (tool.unconfirmedTurnId) this.previousTurns.add(tool.unconfirmedTurnId);
         if (tool.recoveredFromTurn) this.previousTurns.add(tool.recoveredFromTurn);
       }
     }
-    const previous = beginTurn(this.state, this.lastSeenTurnId);
+    const previous = beginTurn(this.state, this.lastSeenTurnId, this.previousTurns);
     this.state.error = null;
     this.state.status = 'starting';
     this.store.event('turn-start-requested', { threadId: this.state.threadId }); this.persist();
@@ -481,6 +507,8 @@ export class Controller extends EventEmitter {
     confirmTurn(this.state, previous);
     if (!this.finished) {
       this.state.status = 'running';
+      delete this.state.laterTurnIds;
+      delete this.state.priorOutcome;
       this.state.needsAttention = this.unsupportedRequest ?? null;
     }
     const early = this.earlyEvents;
@@ -692,5 +720,10 @@ export class Controller extends EventEmitter {
     this.persist(); this.scheduleWarnings(); await this.queue;
   }
   finish() { this.finished = true; clearInterval(this.timer); clearTimeout(this.freshnessTimer); clearTimeout(this.graceTimer); clearTimeout(this.interruptTimer); this.resolveCompletion?.(); }
-  async close() { this.closing = true; this.finish(); await this.rpc.close(); }
+  async close() {
+    this.closing = true;
+    if (!this.finished && this.captureResumeActivity()) this.persistAfterFailure();
+    this.finish();
+    await this.rpc.close();
+  }
 }

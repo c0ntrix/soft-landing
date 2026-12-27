@@ -6,7 +6,7 @@ import { resolve, relative, isAbsolute, join, dirname, sep } from 'node:path';
 import { isUtf8 } from 'node:buffer';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { readLegacyState } from './recovery.js';
+import { reviewOutcomes, readLegacyState } from './recovery.js';
 import { formatSavedNotes } from './text.js';
 import { bindProject, parseStoredJson } from './inputs.js';
 
@@ -446,8 +446,11 @@ export class RunStore {
     const invalidWarnings = ['warnings', 'pendingWarnings'].some(key => state[key] != null && (!Array.isArray(state[key]) || !state[key].every(record)));
     const invalidTools = state.tools != null && (!record(state.tools) || !Object.values(state.tools).every(record));
     const invalidTurnId = id => id !== null && (typeof id !== 'string' || !id.trim());
+    const invalidIds = ids => ids !== undefined && (!Array.isArray(ids) || ids.some(id => id === null || invalidTurnId(id)));
     const invalidHistory = (state.incompleteTurnIds != null && (!Array.isArray(state.incompleteTurnIds) ||
       state.incompleteTurnIds.some(invalidTurnId))) ||
+      invalidIds(state.laterTurnIds) || invalidIds(state.preStartTurnIds) ||
+      (state.priorOutcome !== undefined && !reviewOutcomes.includes(state.priorOutcome)) ||
       (state.pendingHistoryTurnId !== undefined && invalidTurnId(state.pendingHistoryTurnId)) ||
       (state.pendingHistoryGap !== undefined && typeof state.pendingHistoryGap !== 'boolean');
     const files = state.checkpoint?.files;

@@ -515,6 +515,8 @@ test('invalid saved records stay isolated and cannot select another run', t => {
     { id: 'broken', incompleteTurnIds: 'old' }, { id: 'broken', incompleteTurnIds: [17] },
     { id: 'broken', pendingHistoryTurnId: 7 }, { id: 'broken', pendingHistoryTurnId: '  ' },
     { id: 'broken', pendingHistoryGap: 'yes' },
+    { id: 'broken', laterTurnIds: 'old' }, { id: 'broken', laterTurnIds: [' '] }, { id: 'broken', laterTurnIds: [null] },
+    { id: 'broken', preStartTurnIds: [null] }, { id: 'broken', priorOutcome: 'unknown' },
     { id: 'broken', startAfterTurnId: {} },
   ]) {
     writeFileSync(join(broken.dir, 'state.json'), JSON.stringify(value));

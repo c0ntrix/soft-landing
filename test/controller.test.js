@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Controller } from '#app/controller.js';
 import { validateConfig } from '#app/config.js';
-import { sharePreview } from '#app/portable.js';
+import { checkpointTools, sharePreview } from '#app/portable.js';
 import { RunStore } from '#app/store.js';
 import { taskPreview } from '#app/terminal.js';
 
@@ -2435,6 +2435,105 @@ test('a later turn prompts review without importing its instructions, actions or
   }
 });
 
+test('a later Codex turn invalidates a shared save even when quota stops dispatch', async t => {
+  const { cwd, store, status } = statusWorkspace(t);
+  const rpc = new FakeRpc();
+  const c = reopen(t, { cwd, store, config: validateConfig() }, rpc);
+  const prior = 'Private handoff issue.';
+  const state = { ...c.state, status: 'paused', threadId: 'thread', lastTurnId: 'managed',
+    lastTurnCheckpointSaved: true, needsAttention: prior };
+  store.checkpoint({ source: 'agent', goal: 'Request a review once.', files: [], nextStep: 'Submit the request.' },
+    state, { includeGit: false });
+  const { args } = sharePreview(cwd, store.id);
+  const client = checkpointTools(cwd, args[1]);
+  const turns = [{ id: 'managed', items: [] }, { id: 'manual', status: 'completed', items: [
+    { type: 'commandExecution', id: 'request', command: 'private command', status: 'completed', exitCode: 0 },
+    { type: 'agentMessage', id: 'reply', text: 'private receipt' },
+  ] }];
+  holdRequest(rpc, 'thread/resume').reply({ thread: { id: 'thread', status: { type: 'idle' }, turns } });
+  await c.prepare({ resume: true });
+  rpc.used = 92;
+  await assert.rejects(c.run(), /Quota became/);
+  await c.close();
+  const held = status('--run', store.id);
+  assert.equal(held.status, 'waiting-for-budget');
+  assert.equal(held.needsAttention, prior);
+  assert.match(held.checkpointWarning ?? '', /latest Codex turn/);
+  assert.throws(() => client.call('review_checkpoint', { id: store.id }), /preview.*reconnect/i);
+  assert.throws(() => checkpointTools(cwd, args[1]), /shared save changed/);
+  const { review } = sharePreview(cwd, store.id);
+  assert.match(review.managed.warning, /latest Codex turn/);
+  assert.doesNotMatch(JSON.stringify(review), /private/i);
+  assert.doesNotMatch(JSON.stringify(store.load()), /private command|private receipt/);
+
+  // An empty history cannot rule out the newer work. Keep both warnings
+  // until the new turn has a receipt.
+  const next = new FakeRpc(), resumed = reopen(t, c, next);
+  await resumed.prepare({ resume: true });
+  const start = holdRequest(next, 'turn/start');
+  const running = resumed.run();
+  const input = (await start.started).input[0].text;
+  const facts = JSON.parse(input.split('\n')[1]);
+  assert.ok(facts.needsAttention.includes(prior));
+  assert.match(facts.needsAttention, /latest Codex turn/);
+  assert.doesNotMatch(input, /private command|private receipt/);
+  assert.match(sharePreview(cwd, store.id).review.managed.warning, /latest Codex turn/);
+  start.reply({ turn: { id: next.turnId } });
+  await settle();
+  saveCheckpoint(next, 'Verified the receipt.');
+  complete(next);
+  await running;
+  assert.equal(sharePreview(cwd, store.id).review.managed.warning, undefined);
+});
+
+async function retryWithHiddenManualTurn(t) {
+  const { c, rpc, store, events } = create();
+  store.save({ ...c.state, status: 'paused', threadId: 'thread', lastTurnId: 'managed', lastTurnCheckpointSaved: true });
+  const action = { type: 'commandExecution', id: 'outside', command: 'private command' };
+  const turns = [{ id: 'managed', items: [] }, { id: 'manual', status: 'completed', items: [action, checkpointMessage('private checkpoint')] }];
+  const history = { thread: { id: 'thread', status: { type: 'idle' }, turns } };
+  holdRequest(rpc, 'thread/resume').reply(history);
+  await c.prepare({ resume: true, resumePrompt: 'Keep my title.' });
+  rpc.used = 98;
+  await assert.rejects(c.run(), /Quota became/);
+  await c.close();
+
+  const next = new FakeRpc(), resumed = reopen(t, c, next);
+  await resumed.prepare({ resume: true }); // This snapshot has no turns.
+  const start = holdRequest(next, 'turn/start');
+  const running = resumed.run();
+  const input = (await start.started).input[0].text;
+  assert.match(input, /User continuation: Keep my title/);
+  assert.doesNotMatch(input, /private command|private checkpoint/);
+  return { resumed, next, start, running, store, events, history, action };
+}
+
+test('a manual turn hidden on retry cannot fill a lost start receipt', async t => {
+  const { resumed, start, running, store, events, history } = await retryWithHiddenManualTurn(t);
+  start.reject(Object.assign(new Error('Lost start reply'), { uncertain: true }));
+  await running;
+  const rpc = new FakeRpc(), retry = reopen(t, resumed, rpc);
+  holdRequest(rpc, 'thread/resume').reply(history);
+  await retry.prepare({ resume: true });
+  assert.deepEqual(store.state.tools, {});
+  assert.equal(store.state.historyIncomplete, true);
+  assert.equal(store.state.unconfirmedResumePrompt, 'Keep my title.');
+  assert.doesNotMatch(JSON.stringify({ events, state: store.state }), /private command|private checkpoint/);
+});
+
+test('a manual turn hidden on retry cannot acknowledge new guidance on replay', async t => {
+  const { next, start, running, store, events, action } = await retryWithHiddenManualTurn(t);
+  itemEvent(next, 'item/completed', action, 'manual');
+  complete(next, 'manual');
+  start.reply({ turn: { id: 'manual' } });
+  assert.equal((await running).status, 'needs-attention');
+  assert.equal(store.state.lastTurnId, 'managed');
+  assert.equal(store.state.unconfirmedResumePrompt, 'Keep my title.');
+  assert.equal(store.state.priorGuidance, undefined);
+  assert.deepEqual(store.state.tools, {});
+  assert.doesNotMatch(JSON.stringify({ events, state: store.state }), /private command|private checkpoint/);
+});
+
 test('same-thread activity during the last quota check stops dispatch and preserves pending guidance', async t => {
   for (const [method, params] of [
     ['thread/status/changed', { status: { type: 'active' } }],
@@ -2543,7 +2642,7 @@ test('only a known completed replay can account for an active status before the 
   }
 });
 
-test('a later matching snapshot leaves only the previous handoff warning after a quota hold', async t => {
+test('a snapshot missing a known later turn keeps the older handoff warning and the later activity', async t => {
   const { c, rpc, store } = create();
   const prior = 'A handoff was not confirmed.';
   store.save({ ...c.state, status: 'paused', threadId: 'thread', lastTurnId: 'managed', needsAttention: prior });
@@ -2559,7 +2658,152 @@ test('a later matching snapshot leaves only the previous handoff warning after a
   await resumed.prepare({ resume: true });
   const running = resumed.run(); await settle();
   const text = next.calls.find(call => call.method === 'turn/start').params.input[0].text;
-  assert.equal(JSON.parse(text.split('\n')[1]).needsAttention, prior);
+  // A shorter snapshot cannot prove that the manual action did not run.
+  const warning = JSON.parse(text.split('\n')[1]).needsAttention;
+  assert.ok(warning.includes(prior));
+  assert.match(warning, /latest Codex turn/);
   assert.match(text, /User continuation: Keep my title/);
   complete(next); await running;
+});
+
+async function checkHeldSave(t, original, warning) {
+  const { cwd, store } = original;
+  const rpc = new FakeRpc();
+  rpc.used = 95;
+  const retry = reopen(t, original, rpc);
+  await assert.rejects(retry.prepare({ resume: true }), /No safe start/);
+  assert.equal(rpc.calls.some(call => call.method === 'thread/resume'), false);
+  const held = store.load();
+  assert.equal(held.status, 'waiting-for-budget');
+  const { args, review } = sharePreview(cwd, store.id);
+  assert.match(review.managed.warning, warning);
+  const result = checkpointTools(cwd, args[1]).call('review_checkpoint', { id: store.id });
+  assert.equal(result, JSON.stringify(review));
+  const preview = taskPreview(held);
+  assert.match(preview, warning);
+  assert.match(preview, /Saved step +Submit the request\./);
+  assert.doesNotMatch(preview, /Next +Submit the request\./);
+}
+
+for (const cause of ['a turn during the final quota check', 'an active thread', 'a journal failure', 'a disconnect', 'a cancellation']) {
+  test('a quota hold keeps a clean share invalid after ' + cause, async t => {
+    const { cwd, store } = statusWorkspace(t);
+    const rpc = new FakeRpc();
+    const c = reopen(t, { cwd, store, config: validateConfig() }, rpc);
+    const state = { ...c.state, status: 'turn-completed', threadId: 'thread',
+      lastTurnId: 'managed', lastTurnCheckpointSaved: true };
+    store.checkpoint({ source: 'agent', goal: 'Request a review once.', files: [], nextStep: 'Submit the request.' },
+      state, { includeGit: false });
+    const { args, review } = sharePreview(cwd, store.id);
+    assert.equal(review.managed.warning, undefined);
+    const client = checkpointTools(cwd, args[1]);
+
+    const turns = [{ id: 'managed', status: 'completed', items: [] }];
+    const active = cause === 'an active thread';
+    if (active || cause === 'a journal failure') {
+      turns.push({ id: 'manual', status: active ? 'inProgress' : 'completed', items: [] });
+    }
+    const status = { type: active ? 'active' : 'idle' };
+    holdRequest(rpc, 'thread/resume').reply({ thread: { id: 'thread', status, turns } });
+    if (active) await assert.rejects(c.prepare({ resume: true }), /still active/);
+    else if (cause === 'a journal failure') {
+      const event = store.event.bind(store);
+      store.event = (type, data) => {
+        if (type === 'thread-resumed') throw new Error('Journal unavailable');
+        event(type, data);
+      };
+      await assert.rejects(c.prepare({ resume: true }), /Journal unavailable/);
+      store.event = event;
+    } else {
+      await c.prepare({ resume: true });
+      const read = holdRequest(rpc, 'account/rateLimits/read');
+      const expected = cause === 'a disconnect' ? /offline/ : cause === 'a cancellation' ? /Stopped before/ : /thread changed.*review/i;
+      const stopped = assert.rejects(c.run(), expected);
+      await read.started;
+      complete(rpc, 'manual');
+      if (cause === 'a disconnect') rpc.emit('disconnect', new Error('offline'));
+      if (cause === 'a cancellation') await c.pause();
+      read.reply(quota(0));
+      await stopped;
+    }
+    await c.close();
+    assert.equal(rpc.calls.some(call => call.method === 'turn/start'), false);
+    assert.throws(() => checkpointTools(cwd, args[1]), /shared save changed/);
+    await checkHeldSave(t, c, /latest Codex turn/);
+    assert.throws(() => client.call('review_checkpoint', { id: store.id }), /preview.*reconnect/i);
+    assert.throws(() => checkpointTools(cwd, args[1]), /shared save changed/);
+  });
+}
+
+for (const status of ['failed', 'interrupted']) {
+  test('a quota hold keeps the warning for the previous ' + status + ' turn with a valid save', async t => {
+    const { cwd, store } = statusWorkspace(t);
+    const rpc = new FakeRpc();
+    const c = reopen(t, { cwd, store, config: validateConfig() }, rpc);
+    await c.prepare({ goal: 'Request a review once.' });
+    const running = c.run(); await settle();
+    const note = checkpointMessage('Request a review once.', 'Submit the request.');
+    itemEvent(rpc, 'item/completed', note);
+    // Full history rules out a separate warning about missing actions.
+    const turn = { id: rpc.turnId, status, itemsView: 'full', items: [note] };
+    rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn } });
+    assert.equal((await running).status, status);
+    await c.close();
+    const warning = new RegExp(status);
+    assert.match(sharePreview(cwd, store.id).review.managed.warning, warning);
+    await checkHeldSave(t, c, warning);
+  });
+}
+
+test('a fresh save clears the warning but an older manual turn still cannot acknowledge new instructions', async t => {
+  const { resumed, next, start, running, store, action } = await retryWithHiddenManualTurn(t);
+  start.reply({ turn: { id: next.turnId } });
+  await settle();
+  saveCheckpoint(next, 'Verified prior work.');
+  complete(next);
+  await running;
+  await resumed.close();
+
+  const rpc = new FakeRpc(), retry = reopen(t, resumed, rpc);
+  await retry.prepare({ resume: true, resumePrompt: 'Use plain text.' }); // History is empty again.
+  const dispatch = holdRequest(rpc, 'turn/start');
+  const done = retry.run();
+  assert.doesNotMatch((await dispatch.started).input[0].text, /latest Codex turn/);
+  itemEvent(rpc, 'item/completed', action, 'manual');
+  complete(rpc, 'manual');
+  dispatch.reply({ turn: { id: 'manual' } });
+  assert.equal((await done).status, 'needs-attention');
+  assert.equal(store.state.lastTurnId, next.turnId);
+  assert.equal(store.state.unconfirmedResumePrompt, 'Use plain text.');
+  assert.deepEqual(store.state.tools, {});
+});
+
+test('a known manual turn cannot fill a lost receipt when snapshots reveal earlier work out of order', async t => {
+  const { c, rpc, store } = create();
+  store.save({ ...c.state, status: 'paused', threadId: 'thread', lastTurnId: 'managed', lastTurnCheckpointSaved: true });
+  const managed = { id: 'managed', items: [] }, earlier = { id: 'earlier', items: [] };
+  const later = { id: 'later', items: [{ type: 'commandExecution', id: 'outside', command: 'private command' }] };
+  const history = turns => ({ thread: { id: 'thread', status: { type: 'idle' }, turns } });
+  holdRequest(rpc, 'thread/resume').reply(history([managed, later]));
+  await c.prepare({ resume: true });
+  rpc.used = 98;
+  await assert.rejects(c.run(), /Quota became/);
+  await c.close();
+
+  const next = new FakeRpc(), resumed = reopen(t, c, next);
+  holdRequest(next, 'thread/resume').reply(history([managed, earlier]));
+  await resumed.prepare({ resume: true, resumePrompt: 'Keep my title.' });
+  const start = holdRequest(next, 'turn/start');
+  const running = resumed.run();
+  await start.started;
+  start.reject(Object.assign(new Error('Lost start reply'), { uncertain: true }));
+  await running;
+  await resumed.close();
+
+  const last = new FakeRpc(), retry = reopen(t, resumed, last);
+  holdRequest(last, 'thread/resume').reply(history([managed, earlier, later]));
+  await retry.prepare({ resume: true });
+  assert.deepEqual(store.state.tools, {});
+  assert.equal(store.state.historyIncomplete, true);
+  assert.equal(store.state.unconfirmedResumePrompt, 'Keep my title.');
 });
