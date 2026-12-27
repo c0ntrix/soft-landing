@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0-beta.6
+
+- See **Selected chats** or **All chats** in Claude Code even after
+  enabling the current chat. The desktop menu now distinguishes
+  checking the Codex connection from checking chat hooks.
+- Keep checking quota when Codex handles a follow-up during a task.
+  A blocked message can no longer silence the next pause request.
+  After a held follow-up, the next prompt can carry a reminder to
+  check what already ran.
+- Keep the selected project folder when tools work in subfolders.
+  Review hints now explain folder boundaries. `review --list` marks
+  truncated goal previews.
+- Separate a supervised Codex task’s earlier quota peak from updates
+  during a reset. Keep critical usage and five-hour thresholds when
+  delayed readings arrive in a different order.
+
 ## 0.4.0-beta.5
 
 - See both reset times when a five-hour and a weekly limit hold the

@@ -1,5 +1,45 @@
 # What we tested
 
+## A follow-up during a command in 0.4.0-beta.6
+
+We ran Codex CLI 0.178.0 and the bundled 0.180.0-alpha.5.1 CLI against
+a local scripted provider with simulated quota. We held a command open
+and used Steer before it finished. Both clients shared the original
+turn ID across messages. We inspected the requests sent to the provider.
+
+| Follow-up | What happened |
+| --- | --- |
+| One message admitted at 16% or 25% left, another held at 8% | The held text stayed out of the model input. The next tool result at 7% triggered one request to save and end the turn. |
+| `Use Soft Landing` on its own at 14% during protected work | The check showed the reading. The next tool result at 7% still asked Codex to save the task. |
+| One message held at 8%, no other follow-up | The running command finished. Codex ended the turn without another model request. There was no opportunity to save. |
+
+In all three cases, `Continue.` at 80% in the same chat carried one
+reminder to check the last action. The scripted replies let us check
+the messages Codex received. They don't prove it will follow them.
+
+## Checking the installation in Claude Code
+
+We ran the same setup check twice in Claude Code 2.1.358 with a local
+scripted provider. We sent `Use Soft Landing` on its own and then
+`/soft-landing-quota`. One profile showed **Selected chats by default**
+and the other showed **All chats by default**. Both showed checks on
+for that chat. Session overrides left the default label intact.
+
+The status command made no model request. The client included earlier
+command output in the next request. We saw the activation notice in
+the UI without that notice being added to the model input. In the
+API-key test the quota stayed unavailable.
+
+## A command in a subfolder
+
+With the packaged skill and live Codex CLI 0.178.0 (GPT-6.3 Astra), we
+asked Codex to run a local simulation once from `packages/api` and save
+its place. The command created a receipt for a fictional review. Codex
+used the original project for `--cwd` and tracked `packages/api/receipt.json`.
+It linked the notes in its reply. There was one save at the project root
+and none in the subfolder. We edited the receipt and confirmed that
+`review --run` reported the change. No external review was requested.
+
 ## When a reply goes missing in 0.4.0-beta.5
 
 The last save visible in the chat said to submit a review request.
