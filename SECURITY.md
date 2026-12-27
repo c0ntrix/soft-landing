@@ -33,8 +33,9 @@ An unreadable cache can leave the original file beside a replacement.
 Two kinds of empty directories use a hash of the Codex chat ID.
 `active-` remembers an invitation in **Only when I ask** mode.
 `paused-` remembers a mid-turn pause request in either mode. The hook
-removes it when it lets the next prompt through in that chat. Both
-survive restarts and can remain indefinitely for an abandoned chat.
+removes it when it lets the next prompt through in that chat, except
+when the prompt just turns on checks. Both survive restarts and can
+remain indefinitely for an abandoned chat.
 Claude Code keeps its reminder in the running session only.
 
 The plugins do not copy transcripts, account identifiers, raw prompts

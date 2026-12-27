@@ -226,6 +226,29 @@ test('only the next admitted prompt in an interrupted chat gets a recovery hint'
   checkMarkers(env.PLUGIN_DATA, 0);
 });
 
+test('turning on checks by itself leaves the reminder for the next task', async t => {
+  const { run, home, env } = fixture(t);
+  const ask = (text, id, left) => run(prompt, left, '', '', JSON.stringify({
+    ...JSON.parse(payload(prompt, id)), prompt: text,
+  }));
+  await run(tool, 8, 'earlier');
+  writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
+  assert.equal((await ask('Use Soft Landing', 'held', 8)).decision, 'block');
+  const markers = () => readdirSync(env.PLUGIN_DATA).filter(name => name.startsWith('paused-'));
+  const paused = markers();
+  assert.equal(paused.length, 1);
+  for (const text of ['Use Soft Landing', '  USE soft landing. \n']) {
+    const reply = await ask(text, 'on', 85);
+    assert.match(reply.systemMessage, /checking quota/);
+    assert.equal(reply.hookSpecificOutput, undefined);
+    assert.deepEqual(markers(), paused);
+  }
+  const resume = await ask('Use Soft Landing. Continue.', 'task', 85);
+  assert.match(resume.hookSpecificOutput.additionalContext, /verify the last action/);
+  assert.deepEqual(markers(), []);
+  assert.deepEqual(await ask('Continue.', 'again', 85), {});
+});
+
 test('recovery keeps existing warnings and never guesses a save or a reset', async t => {
   const { run } = fixture(t);
   await run(tool, 8);

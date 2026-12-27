@@ -68,6 +68,7 @@ If work stopped mid-task, wait for quota to recover. In that chat, say
 lets through after asking Codex to pause or stopping a Claude Code tool
 batch. It asks the agent to verify the last action if you’re continuing
 the interrupted task. A different request also uses up the reminder.
+Sending just `Use Soft Landing` leaves it for the next request.
 
 Codex remembers the pause across restarts when plugin data is available.
 Claude Code keeps the reminder in the running session. Neither plugin

@@ -36,9 +36,9 @@ still stop a later batch in that turn.
 After a mid-turn pause request the next foreground prompt can carry a
 one-time reminder. It asks the agent to verify interrupted work if the
 user is continuing that task. A warning or a held prompt alone leaves
-no reminder. A held retry keeps an existing one. The reminder needs no
-project access and does not imply a reset, a successful save or permission
-to continue. See [retention](../SECURITY.md#in-your-current-chat).
+no reminder. A held retry or a standalone activation keeps an existing
+reminder. It needs no project access and does not imply a reset, a
+successful save or permission to continue. See [retention](../SECURITY.md#in-your-current-chat).
 
 ## Save and review
 

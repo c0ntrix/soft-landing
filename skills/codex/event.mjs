@@ -76,6 +76,8 @@ export async function readEvent(event, input) {
   const valid = id => typeof id === 'string' && id.length > 0 && id.length < 256;
   if (!valid(data.session_id)) return {};
   const foreground = data.agent_id == null;
+  const prompt = foreground && event === 'UserPromptSubmit' && typeof data.prompt === 'string' ? data.prompt.trim() : '';
+  const activationOnly = /^Use Soft Landing\.?$/i.test(prompt);
   // A child should never throttle the pause notice for the main chat,
   // even when a client reuses its parent's session and turn IDs.
   const key = [data.session_id, data.turn_id];
@@ -84,7 +86,7 @@ export async function readEvent(event, input) {
     session: hash('sha256', data.session_id),
     foreground,
     key: valid(data.turn_id) ? hash('sha256', JSON.stringify(key)) : undefined,
-    invite: event === 'UserPromptSubmit' && foreground && typeof data.prompt === 'string' &&
-      /^\s*Use Soft Landing(?:\.(?:\s|$)|\s*$)/i.test(data.prompt),
+    activationOnly,
+    invite: activationOnly || /^Use Soft Landing\.\s/i.test(prompt),
   };
 }

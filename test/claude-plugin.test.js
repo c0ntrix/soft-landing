@@ -112,6 +112,22 @@ test('a stopped batch prompts one recovery check after a hold, even when the rea
   assert.deepEqual(await f.event(prompt), {});
 });
 
+test('repeating the invitation alone leaves the pause reminder for the next task', async () => {
+  const f = await fixture({ on_mention_only: true });
+  f.usage(window(14));
+  await f.event(prompt, {}, { prompt: 'Use Soft Landing. Check the draft.' });
+  f.usage(window(97));
+  assert.equal((await f.event(batch)).preventContinuation, true);
+  assert.ok((await f.event(prompt, {}, { prompt: 'Use Soft Landing' })).block);
+  f.usage(window(14));
+  for (const text of ['Use Soft Landing', '  USE soft landing. \n']) {
+    assert.deepEqual(await f.event(prompt, {}, { prompt: text }), {});
+  }
+  const next = await f.event(prompt, {}, { prompt: 'Continue.' });
+  assert.match(next.additionalContext[0], /verify the last action/);
+  assert.deepEqual(await f.event(prompt), {});
+});
+
 test('session changes, opt-out and a held prompt alone leave no recovery request', async () => {
   const f = await fixture();
   f.usage(window(96));

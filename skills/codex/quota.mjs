@@ -48,7 +48,7 @@ function notice(event, level, window) {
 }
 
 function remind(event, dir, context, response) {
-  if (event !== 'UserPromptSubmit' || !context.foreground || response.decision === 'block' ||
+  if (event !== 'UserPromptSubmit' || !context.foreground || context.activationOnly || response.decision === 'block' ||
       !takePause(dir, context.session)) return response;
   const hint = 'Soft Landing requested a pause in this chat. Only if the user wants to continue that work, ' +
     'use the Soft Landing skill to verify the last action before retrying it. A matching save may be missing.';

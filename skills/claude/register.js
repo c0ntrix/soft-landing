@@ -62,8 +62,9 @@ async function check($, event, next, stateFor) {
   const state = stateFor(event.session_id);
   const prompt = event.hook_event_name === 'UserPromptSubmit';
   // Waiting for an invitation is distinct from an explicit opt-out.
-  const invited = state.mode === 'waiting' && prompt && typeof event.prompt === 'string' &&
-    /^\s*Use Soft Landing(?:\.(?:\s|$)|\s*$)/i.test(event.prompt);
+  const message = prompt && typeof event.prompt === 'string' ? event.prompt.trim() : '';
+  const activationOnly = /^Use Soft Landing\.?$/i.test(message);
+  const invited = state.mode === 'waiting' && (activationOnly || /^Use Soft Landing\.\s/i.test(message));
   if (invited) state.mode = 'on';
   if (state.mode !== 'on') return result;
   if (!valid(state.warning, state.pause)) {
@@ -91,7 +92,7 @@ async function check($, event, next, stateFor) {
   }
   // The old reading may have expired. Remind the next admitted prompt
   // to verify interrupted work without claiming that quota has reset.
-  if (prompt && state.paused) {
+  if (prompt && !activationOnly && state.paused) {
     state.paused = false;
     const hint = 'Soft Landing paused after a tool batch in this chat. Only if the user wants to continue that work, ' +
       'use soft-landing:soft-landing to verify the last action before retrying it. A matching save may be missing.';
