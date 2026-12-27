@@ -1,11 +1,11 @@
 # Install Soft Landing
 
-Ask your coding agent to handle setup or follow the steps below. To
-choose [individual chats](docs/AGENT-SETUP.md#choose-which-chats-to-protect),
-replace `for all my chats` with `only when I ask`.
+Paste this into Codex or Claude Code to [choose individual chats](docs/AGENT-SETUP.md#choose-which-chats-to-protect).
+For automatic checks in every chat, replace `selected chats only`
+with `all my chats`.
 
 ```text
-Install Soft Landing for all my chats using
+Install Soft Landing for selected chats only using
 https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
 ```
 

@@ -177,7 +177,10 @@ Check trust separately in `/hooks`. If usage is unavailable, save
 manually. Plain `limits` uses 20/10.
 
 Each check starts a short-lived local Codex app-server. It reads account
-usage without starting a model turn. This adds latency. The default profile
+usage without starting a model turn. This adds latency. If Codex reports a
+different home from `CODEX_HOME` or its default `~/.codex`, Soft Landing
+skips the quota request. Check which profile your launcher uses. Older
+servers may not report their home. The default profile
 can differ from a custom provider, gateway or another account. Missing
 readings trigger a warning and let work continue unless we already saw a
 critical reading or explicit denial during that check. A fresh low-quota

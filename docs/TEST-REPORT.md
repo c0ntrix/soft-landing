@@ -37,6 +37,18 @@ could not confirm a new instruction or supply a missing command. The
 local task stores turn IDs for these checks. It does not import the
 manual turn's text or command into the share.
 
+## Which Codex profile supplied the reading?
+
+We started Codex CLI 0.178.0 and the bundled 0.180.0-alpha.5.1 app-server
+with temporary homes, networking disabled and no account. Both reported
+the expected directory for a default home, a symlink and an explicit
+`CODEX_HOME`. This checked startup only.
+
+A scripted server supplied a different home after sending an early
+quota denial. The prompt hook and `limits --plugin` stopped at
+initialization. Neither requested quota nor used the other profile’s
+denial. A matching profile kept the denial.
+
 ## A slow test runner in 0.4.0-beta.7
 
 On the Intel Mac runner, the [beta 6 tag build](https://github.com/c0ntrix/soft-landing/actions/runs/52048948309)

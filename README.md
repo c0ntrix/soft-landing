@@ -5,8 +5,8 @@
 
 **Soft Landing watches your quota in Codex and Claude Code.** As you
 run low, the plugin asks your agent to save progress and pause.
-After the reset, send `Continue.` first in the same chat. Your agent
-can check what ran before taking the next step.
+After the reset, pick up in the same chat. The saved notes tell
+your agent what’s done, what to check and where to continue.
 
 Your agent requested a review, then hit a limit before you saw the
 reply. [Would you send it again?](docs/DEMO.md)
@@ -42,14 +42,21 @@ or **Settings → Hooks** (desktop, if available). Checks start once you
 trust them. In **Claude Code**, confirm [your chosen mode](docs/AGENT-SETUP.md#choose-which-chats-to-protect)
 in `/config`.
 
-For selected chats, start your first prompt like this.
+**Check setup** before giving your agent real work. In an idle chat,
+send `Use Soft Landing.` This turns checks on in that chat without
+requesting a save.
+
+- **Codex CLI** · Look for the **Hook** message.
+- **Claude Code** · Run `/soft-landing-quota` after the first reply.
+
+Check for your chosen mode and a remaining percentage. Without a
+reading, including on Codex desktop, [save manually](#pick-up-where-you-left-off).
+
+For **selected chats**, start your first prompt like this.
 
 > Use Soft Landing. Fix the login timeout and run the tests.
 
-**Check setup** in an idle chat. Send `Use Soft Landing`. Look for a
-**Hook** message in Codex CLI or run `/soft-landing-quota` after the
-first reply in Claude Code. Check that **Selected chats** or **All chats**
-matches your choice. If quota is unavailable, [save manually](#pick-up-where-you-left-off).
+For **all chats**, use your usual prompts.
 
 **Codex already working?** To start checks mid-task, send
 `Use Soft Landing. Check what already ran and continue.`
@@ -76,8 +83,13 @@ without a save.
 
 ## Pick up where you left off
 
-**Paused mid-task?** After the reset, send `Continue.` first in the
-same chat. The [plugin](docs/AGENT-SETUP.md#after-a-pause) can remind
+**Unsure whether an action went through?** Ask before repeating it.
+
+> Use Soft Landing. Check whether the review request went through.
+> Show me what you found before sending anything again.
+
+**Paused with a clear next step?** After the reset, send `Continue.`
+first in the same chat. The [plugin](docs/AGENT-SETUP.md#after-a-pause) can remind
 your agent to verify the last action. Codex keeps the reminder across
 restarts. Claude Code needs the same running session.
 
@@ -115,8 +127,12 @@ codex plugin marketplace add c0ntrix/soft-landing
 codex plugin add soft-landing@soft-landing
 ```
 
+To choose chats individually, set `"onMentionOnly": true` in
+`~/.codex/soft-landing.json` or the file in your `CODEX_HOME`.
+If it’s new, use `{"onMentionOnly":true}`. Keep any existing settings.
+
 Reopen the same chat and [review both hooks](docs/AGENT-SETUP.md#codex-plugin).
-Trust them to start checks. Send `Use Soft Landing` and look for the
+Trust them to start checks. Send `Use Soft Landing.` and look for the
 **Hook** message. A `limits --plugin` preview alone can’t confirm that
 hooks are running in this chat.
 
@@ -128,7 +144,9 @@ In your current chat, enter
 /plugin install soft-landing --marketplace c0ntrix/soft-landing
 ```
 
-Run `/soft-landing-quota` to see the last reading.
+To choose chats individually, enable **Only when I ask** in the
+plugin’s settings in `/config`. Run `/soft-landing-quota` after a
+reply to check the mode and last reading.
 [Claude Code setup](docs/AGENT-SETUP.md#claude-code-plugin)
 
 ### OpenCode, Gemini CLI and manual saves

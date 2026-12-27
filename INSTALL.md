@@ -13,12 +13,19 @@ settings, credentials, permissions and existing skills alone.
 
 If a previous install already supplies the skill, keep it in place.
 Follow the [migration guide](https://github.com/c0ntrix/soft-landing/blob/main/docs/AGENT-SETUP.md#switch-to-a-plugin)
-to avoid duplicate skills or two quota monitors.
+to avoid duplicate skills or two quota monitors. Check the installed
+version before offering the setup test below. For older plugins, explain
+how to [update and review the hooks](https://github.com/c0ntrix/soft-landing/blob/main/docs/AGENT-SETUP.md#update-or-remove).
+Early betas used different activation rules and may not display the
+selected mode. If an update isn't requested, keep the installed version
+and report which checks remain unverified.
 
 ## Codex
 
 Use a current local Codex CLI, Git and Node.js 22+. Confirm this is the
-profile the user works in. These commands apply to all its chats.
+profile the user works in. The plugin checks all its chats unless you
+enable **Only when I ask** below. Apply the requested mode before
+asking the user to trust the hooks.
 Check `codex plugin marketplace list --json` and
 `codex plugin list --json`. Run only the missing steps.
 
@@ -100,7 +107,7 @@ Give a short setup summary with the client, scope, version and mode
 reload step. Report quota readings as unverified unless you saw one.
 An enabled plugin or a successful `limits --plugin` preview alone
 cannot confirm that hooks are running in this chat. For either plugin,
-tell the user to send `Use Soft Landing` in an idle chat to check
+tell the user to send `Use Soft Landing.` in an idle chat to check
 whether a reading is available. This activates the chat in selected
 mode. To start checks while Codex is already working, suggest
 `Use Soft Landing. Check what already ran and continue.` Leave this step to the user.

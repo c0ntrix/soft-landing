@@ -41,21 +41,25 @@ The test now allows each command its full time to finish.
 
 ### Install in your chat
 
-Paste this into Codex or Claude Code. Replace `all my chats` with
-`selected chats only` to choose conversations individually.
+Paste this into Codex or Claude Code. Replace `selected chats only`
+with `all my chats` for automatic checks in every chat.
 
 ```text
-Install Soft Landing for all my chats using
+Install Soft Landing for selected chats only using
 https://raw.githubusercontent.com/c0ntrix/soft-landing/main/INSTALL.md
 ```
 
 - **Codex** · Reopen your chat. Review and trust both commands in
   `/hooks` or **Settings → Hooks** on desktop if available. Checks use
-  the default local ChatGPT profile.
+  the default local ChatGPT profile. Soft Landing now declines to
+  read a different profile if Codex reports one at startup.
 - **Claude Code** · Check `/soft-landing-quota` after a reply. The
   plugin uses the last limits Claude Code reported.
 - **OpenCode or Gemini CLI** · The standalone skill supports saving
   and reviewing on request.
+
+For selected chats, begin your first prompt with `Use Soft Landing.`
+In an idle chat you can send it on its own to check the setup.
 
 Both plugins ask for a save at **20%** left and hold new prompts at
 **10%**. [Change either threshold](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.7/README.md#when-should-it-pause).

@@ -2,6 +2,8 @@
 
 ## 0.4.0-beta.7
 
+- Check that Codex reports the expected profile before asking for
+  quota, even when `CODEX_HOME` is unset.
 - When you first mention Soft Landing during a command, Codex gets a
   reminder to check what already ran if the quota drops during setup.
 - A supervised task remembers newer work across quota holds. Review
