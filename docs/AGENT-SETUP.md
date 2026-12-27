@@ -238,10 +238,21 @@ codex plugin remove soft-landing@soft-landing
 codex plugin marketplace remove soft-landing
 ```
 
-**Claude Code plugin** · Open the [Installed tab](https://code.claude.com/docs/en/plugins/install)
-in `/plugin`. Select Soft Landing and choose **Update now**, **Disable**
-or **Uninstall**. Check the scope before changing a project installation.
-Use `/reload-plugins` to refresh the conversation.
+**Claude Code plugin** · In `/plugin`, choose **Marketplaces**,
+**soft-landing**, then **Update marketplace**. To update a default
+branch install from your terminal, refresh the listing first. A stale
+listing can make an older version look current.
+
+```sh
+claude plugin marketplace update soft-landing
+claude plugin update soft-landing@soft-landing
+```
+
+Check the installation scope if you have several copies. Restart Claude
+Code after a terminal update and verify the version with
+`claude plugin list --json`. To disable or remove the plugin, open the
+[Installed tab](https://code.claude.com/docs/en/plugins/install) in
+`/plugin` and select Soft Landing.
 
 **Standalone skill** · In the same project, run
 `npx skills update soft-landing -p` or `npx skills remove soft-landing`.

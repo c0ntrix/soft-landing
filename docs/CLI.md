@@ -47,7 +47,9 @@ any unconfirmed actions. The list includes private supervised tasks.
 The [desktop menu](../INSTALLATION.md#review-a-save-offline) also works
 without an agent.
 
-**Older version?** List the IDs, then replace `ID` with the one you want.
+**Earlier versions** · From 0.3.0-beta.2 through 0.4.0-beta.2, list
+the IDs, then replace `ID` with the one you want. For older desktop
+versions, choose menu **4**.
 
 ```sh
 node "/path/to/cli.js" status --list

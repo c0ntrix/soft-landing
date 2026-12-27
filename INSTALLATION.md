@@ -37,9 +37,10 @@ If you have a save, use the same project folder and choose one route.
   choose **4** and paste the project folder path. Select a task. If you
   see a resume prompt, press **Enter** to leave it paused.
 
-If an older copy rejects `--pick`, replace `status --pick` with
-`status --list`. Use the ID you recognize with `status --run ID --summary`
-for the notes and `status --run ID --files` for file changes.
+**Using an earlier release?** From 0.3.0-beta.2 through 0.4.0-beta.2,
+replace `status --pick` with `status --list`. Use the ID you recognize
+with `status --run ID --summary` for the notes and `status --run ID --files`
+for file changes. On older desktop releases, use menu **4**.
 
 Both routes work offline. Read the notes and check any uncertain
 actions against the current files or the service involved. A save

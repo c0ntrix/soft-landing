@@ -32,10 +32,11 @@ run. The scripts chose the tool calls.
   remaining. A tool returned 5 MiB of text. At 8% the agent received
   the pause request. A retry in the same thread made no model request.
   After recovery, the next prompt carried the verification reminder.
-- **Claude Code 2.1.358** · In the terminal, a selected chat showed the
-  activation notice. The plugin warned at 25.1% and stopped after a file
-  read at 10.2%. A held prompt stayed in the composer. After expiry we
-  submitted it again and saw one new request with the reminder.
+- **Claude Code 2.1.358** · We set custom thresholds of 25.1% and 10.2%.
+  A selected chat showed the activation notice. Claude warned at 25.1%
+  and stopped after a file read at 10.2%. A held prompt stayed in the
+  composer. After expiry we submitted it again and saw one new request
+  with the reminder.
 - **OpenCode 2.6.7 and Gemini CLI 0.74.1** · Each client saved a task.
   A fresh process found it behind ten newer saves and reported a changed
   file, a missing file, an unchanged file, a new receipt and a path still
