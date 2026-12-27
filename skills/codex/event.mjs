@@ -85,6 +85,6 @@ export async function readEvent(event, input) {
     foreground,
     key: valid(data.turn_id) ? hash('sha256', JSON.stringify(key)) : undefined,
     invite: event === 'UserPromptSubmit' && foreground && typeof data.prompt === 'string' &&
-      /^\s*Use Soft Landing\.(?:\s|$)/i.test(data.prompt),
+      /^\s*Use Soft Landing(?:\.(?:\s|$)|\s*$)/i.test(data.prompt),
   };
 }

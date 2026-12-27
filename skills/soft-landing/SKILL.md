@@ -11,6 +11,8 @@ project without starting another agent. If the project is ambiguous, ask
 which folder to use.
 
 When a task starts with "Use Soft Landing." work on the task here.
+If the entire message is "Use Soft Landing" with or without the period,
+acknowledge it briefly and wait for the task. Don't create a save for it.
 The installed Codex or Claude Code plugin handles quota checks. The
 standalone skill cannot watch quota. Don't claim monitoring is active
 without confirmation, save an empty record or start another task.

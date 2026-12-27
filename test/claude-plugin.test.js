@@ -87,7 +87,10 @@ test('Claude warns once per turn across changing limits and still checks for a p
   assert.equal(stop.preventContinuation, true);
   assert.match(stop.stopReason, /7d · 1% remaining.*save may be missing/);
   const hold = await f.event(prompt);
-  assert.match(hold.block, /7d · 1% remaining.*No progress was saved.*[Ss]ubmit.*again.*this chat/);
+  assert.match(hold.block, /7d · 1% remaining.*saved nothing.*\/usage.*submit.*again.*this chat/);
+  for (const text of [stop.stopReason, hold.block]) {
+    assert.match(text, /Saved earlier\?.*same project folder.*full command from setup.*status --pick.*offline/);
+  }
   assert.equal(hold.suppressOriginalPrompt, true);
   assert.equal(hold.additionalContext, undefined);
 });
@@ -334,11 +337,22 @@ test('a first prompt can enable checks before Claude has reported any usage', as
   assert.match((await f.event(batch)).additionalContext[0], /18% remaining/);
 });
 
+test('a standalone invitation needs no final punctuation and protects later prompts in this chat', async () => {
+  const f = await fixture({ on_mention_only: true });
+  f.usage(window(91));
+  for (const value of ['Use Soft Landing', '  USE soft landing\r\n']) {
+    f.switchTo(value);
+    assert.deepEqual(await f.event(prompt), {});
+    assert.ok((await f.event(prompt, {}, { prompt: value })).block);
+    assert.ok((await f.event(prompt)).block);
+  }
+});
+
 test('quotes, other sentences, blocked prompts, subagents and tool output cannot enable checks', async () => {
   const f = await fixture({ on_mention_only: true });
   const start = { prompt: 'Use Soft Landing. Fix the login timeout.' };
   f.usage(window(99));
-  for (const value of ['Please use Soft Landing.', 'Use Soft Landing', 'Use Soft Landing.Now',
+  for (const value of ['Please use Soft Landing.', 'Use Soft Landing: false', 'Use Soft Landing.Now', 'Use Soft Landing\nas the title.',
     '"Use Soft Landing."', 'Use Soft Landing!', 'Example:\nUse Soft Landing.', [start.prompt], null]) {
     assert.deepEqual(await f.event(prompt, {}, { prompt: value }), {});
   }

@@ -27,7 +27,8 @@ function notice(event, level, window) {
       systemMessage: summary,
       decision: 'block',
       reason: 'Soft Landing held this prompt before it ran. ' + describe(window) +
-        ' Submit it again in this chat when quota recovers. No progress was saved by this prompt.',
+        ' This prompt saved nothing. Submit it again in this chat when quota recovers.' +
+        '\nSaved earlier? In the same project folder, run the full command from setup ending in status --pick for offline review.',
     };
   }
   const action = critical ? 'Save now and end this turn.' : 'Save at the next safe point.';

@@ -47,7 +47,8 @@ test('the plugin checks each prompt, blocks before dispatch and reopens after a 
   assert.equal(warning.decision, undefined);
   const held = await run(prompt, 10);
   assert.equal(held.decision, 'block');
-  assert.match(held.reason, /again in this chat/);
+  assert.match(held.reason, /saved nothing.*again in this chat/);
+  assert.match(held.reason, /Saved earlier\?.*same project folder.*full command from setup.*status --pick.*offline/);
   assert.equal(held.hookSpecificOutput, undefined);
   assert.deepEqual(await run(prompt, 90), {});
   assert.equal(reads(), 3);
@@ -60,7 +61,8 @@ test('only an explicit invitation can start checks in one chat, including the in
   const ask = (text, remaining = 14, extra = {}) => run(prompt, remaining, '', '', JSON.stringify({
     ...JSON.parse(payload(prompt, 'one', 'private session')), prompt: text, ...extra,
   }));
-  for (const text of ['Explain Use Soft Landing.', 'Use Soft Landing as the title.', 'Use Soft Landing.js', '"Use Soft Landing."']) {
+  for (const text of ['Explain Use Soft Landing.', 'Use Soft Landing as the title.', 'Use Soft Landing.js',
+    '"Use Soft Landing."', 'Use Soft Landing: false', 'Use Soft Landing\nas the title.']) {
     assert.deepEqual(await ask(text), {});
   }
   assert.deepEqual(await ask('Use Soft Landing.', 12, { agent_id: 'child' }), {});
@@ -87,12 +89,13 @@ test('only an explicit invitation can start checks in one chat, including the in
   assert.equal(reads(), 4);
 });
 
-test('both shipped Codex invitation prompts activate a selected chat', async t => {
+test('the standalone invitation and both shipped prompts activate a selected Codex chat', async t => {
   const { run, home } = fixture(t);
   writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
   const yaml = readFileSync(new URL('../skills/soft-landing/agents/openai.yaml', import.meta.url), 'utf8');
   const manifest = JSON.parse(readFileSync(new URL('../skills/.codex-plugin/plugin.json', import.meta.url)));
-  const prompts = [JSON.parse(yaml.match(/^\s*default_prompt: (.+)$/m)[1]), manifest.interface.defaultPrompt];
+  const prompts = ['Use Soft Landing', '  USE soft landing\r\n', JSON.parse(yaml.match(/^\s*default_prompt: (.+)$/m)[1]),
+    manifest.interface.defaultPrompt];
   for (const [i, text] of prompts.entries()) {
     const raw = JSON.stringify({ ...JSON.parse(payload(prompt, 'one', 'session-' + i)), prompt: text });
     assert.match((await run(prompt, 80, '', '', raw)).systemMessage, /checking quota/);

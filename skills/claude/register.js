@@ -53,6 +53,8 @@ function notify($, text) {
   try { $.ui.toast(text); } catch { /* Optional on headless clients. */ }
 }
 
+const offline = '\nSaved earlier? In the same project folder, run the full command from setup ending in status --pick for offline review.';
+
 async function check($, event, next, stateFor) {
   let result = await next(event);
   // Other mods can hide the original prompt for privacy and still allow it to run.
@@ -61,7 +63,7 @@ async function check($, event, next, stateFor) {
   const prompt = event.hook_event_name === 'UserPromptSubmit';
   // Waiting for an invitation is distinct from an explicit opt-out.
   const invited = state.mode === 'waiting' && prompt && typeof event.prompt === 'string' &&
-    /^\s*Use Soft Landing\.(?:\s|$)/i.test(event.prompt);
+    /^\s*Use Soft Landing(?:\.(?:\s|$)|\s*$)/i.test(event.prompt);
   if (invited) state.mode = 'on';
   if (state.mode !== 'on') return result;
   if (!valid(state.warning, state.pause)) {
@@ -79,12 +81,12 @@ async function check($, event, next, stateFor) {
   if (usage && usage.used + state.pause >= 100) {
     if (prompt) {
       const block = 'Soft Landing held this prompt before it ran. ' + describe(usage) +
-        ' No progress was saved by this prompt. Check /usage and submit it again in this chat when quota recovers.';
+        ' This prompt saved nothing. Check /usage and submit it again in this chat when quota recovers.' + offline;
       return { ...result, block, suppressOriginalPrompt: true };
     }
     state.paused = true;
     const stopReason = 'Soft Landing paused after the tool batch. ' + describe(usage) +
-      ' A save may be missing. Check /usage and verify unconfirmed actions before continuing.';
+      ' A save may be missing. Check /usage and verify unconfirmed actions before continuing.' + offline;
     return { ...result, preventContinuation: true, stopReason };
   }
   // The old reading may have expired. Remind the next admitted prompt

@@ -32,8 +32,8 @@ Missing readings or a sudden drop can leave you without a save.
 
 ## After the reset
 
-If work paused mid-task, say `Continue.` in the same chat. A held
-prompt never ran, so submit it again. To save early, ask
+If work paused mid-task, make `Continue.` your first message in the
+same chat. A held prompt never ran, so submit it again. To save early, ask
 `Soft Landing, save my place.`
 
 In another chat, open the same project folder and include the
