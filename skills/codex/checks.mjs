@@ -74,11 +74,12 @@ function recent(file, now) {
   // Keep the last notice longer than the polling interval to avoid asking
   // for another save every minute during a long turn.
   return (readSmallJson(file) ?? []).filter(r => r && /^[a-f0-9]{64}$/.test(r.key) &&
-    ['ok', 'unknown', 'warning', 'pause'].includes(r.level) && typeof r.tool === 'boolean' &&
+    ['ok', 'unknown', 'warning', 'pause', 'held'].includes(r.level) && typeof r.tool === 'boolean' &&
     Number.isFinite(r.at) && r.at <= now && now - r.at < 6 * 3600000)
-    .map(({ key, at, level, tool, alert, activationOnly, recheck }) => ({
+    .map(({ key, at, level, tool, alert, activationOnly, recheck, revision }) => ({
       key, at, level, tool, alert: ['warning', 'pause'].includes(alert) ? alert : undefined,
       activationOnly: activationOnly === true, recheck: recheck === true || undefined,
+      revision: Number.isSafeInteger(revision) ? revision : 0,
     }));
 }
 
@@ -104,7 +105,13 @@ export function beginCheck(dir, key, tool, now) {
       file = join(dir, 'recent-checks.recovered.json');
       rows = recent(file, now());
     }
-    let previous = rows.find(row => row.key === key);
+    // Even after eviction, a held prompt must invalidate an in-flight
+    // check. Its marker alone says nothing about whether work began.
+    const task = row => row?.level === 'held' ? undefined : row;
+    const initial = rows.find(row => row.key === key);
+    let previous = task(initial);
+    let overlap = false;
+    const sent = level => previous?.level === level || previous?.alert === level;
     if (tool && previous && !previous.recheck) {
       // Retry an unavailable preflight once, then return to the usual cadence.
       const interval = !previous.tool && previous.level === 'unknown' ? 3000 : 60000;
@@ -114,7 +121,7 @@ export function beginCheck(dir, key, tool, now) {
     return {
       release,
       get activationOnly() { return previous?.activationOnly; },
-      notified: level => previous?.level === level || previous?.alert === level,
+      notified: level => sent(level) || (overlap && level === 'warning' && sent('pause')),
       remember(level, activationOnly) {
         // Other chats may have finished during the live read. Serialize only
         // this short merge, never the network operation or prompt admission.
@@ -123,29 +130,40 @@ export function beginCheck(dir, key, tool, now) {
         try {
           const at = now();
           const current = recent(file, at);
-          const active = current.find(r => r.key === key);
+          const latest = current.find(r => r.key === key);
+          const active = task(latest);
           const rows = current.filter(r => r.key !== key);
-          // A prompt can finish during a slower tool check. Keep its task
-          // identity and force one fresh reading at the next tool boundary.
-          if (tool && active && !isDeepStrictEqual(active, previous)) {
+          // A second held steer can write identical data in the same millisecond.
+          // Its request for a fresh check must outlast an in-flight reply.
+          const revision = (latest?.revision ?? 0) + 1;
+          const update = row => atomicJson(file, [{ ...row, revision }, ...rows.slice(0, 15)]);
+          // Either hook can finish first. Check for an alert it already
+          // delivered before deciding whether to ask for a save again.
+          if (latest && !isDeepStrictEqual(latest, initial)) {
             previous = active;
-            const alert = ['warning', 'pause'].includes(level) ? level : active.alert;
-            atomicJson(file, [{ ...active, alert, recheck: true }, ...rows]);
-            return;
+            overlap = true;
           }
           // Codex can submit several messages in one turn. A blocked steer
           // never delivered a pause to the model. A standalone check during
           // work didn't deliver a save request either. Keep the task and
           // its last actual notice, and let the next tool check immediately.
           if (!tool && (level === 'pause' || (activationOnly && active && !active.activationOnly))) {
-            if (active) atomicJson(file, [{ ...active, recheck: true }, ...rows]);
+            update(active ? { ...active, recheck: true } : { key, at, tool, level: 'held', recheck: true });
+            return;
+          }
+          // A delayed reply cannot establish recovery. Keep the stronger
+          // notice until the next tool checks again. A real prompt after
+          // setup starts work and still needs its own save request.
+          if (overlap && active && (tool || !active.activationOnly)) {
+            const alert = ['warning', 'pause'].includes(level) && !sent('pause') ? level : active.alert;
+            update({ ...active, alert, recheck: true });
             return;
           }
           // An outage is not a recovery. Carry the last alert across it.
           const alert = level === 'unknown' && (tool || !previous?.activationOnly)
             ? previous?.alert ?? (['warning', 'pause'].includes(previous?.level) ? previous.level : undefined)
             : undefined;
-          atomicJson(file, [{ key, at, level, tool, alert, activationOnly }, ...rows.slice(0, 15)]);
+          update({ key, at, level, tool, alert, activationOnly, recheck: overlap || undefined });
         } finally { unlock(); }
       },
     };

@@ -27,6 +27,7 @@ function fixture(t) {
     const input = Readable.from([Buffer.from(raw)]);
     return quotaHook(event, { env, input, now: () => clock, check: async config => {
       reads++;
+      if (typeof remaining === 'function') remaining = await remaining();
       if (remaining === null) throw new Error('private account diagnostic');
       const monitor = new LimitMonitor(config);
       const data = typeof remaining === 'number' ? {
@@ -38,7 +39,13 @@ function fixture(t) {
   const ask = (text, id, left, session) => run(prompt, left, '', '', JSON.stringify({
     ...JSON.parse(payload(prompt, id, session)), prompt: text,
   }));
-  return { run, ask, home, env, reads: () => reads, advance: ms => { clock += ms; } };
+  async function delayRead(event) {
+    const started = Promise.withResolvers(), reading = Promise.withResolvers();
+    const result = run(event, () => { started.resolve(); return reading.promise; });
+    await Promise.race([started.promise, result.then(() => assert.fail('Expected a live check'))]);
+    return remaining => { reading.resolve(remaining); return result; };
+  }
+  return { run, ask, delayRead, home, env, reads: () => reads, advance: ms => { clock += ms; } };
 }
 
 test('the plugin checks each prompt, blocks before dispatch and reopens after a reset', async t => {
@@ -683,24 +690,105 @@ test('only one of four concurrent tools asks to pause, without losing other chat
   checkMarkers(env.PLUGIN_DATA, 1);
 });
 
+test('a steer and a tool crossing the warning threshold together ask for one save in either order', async t => {
+  for (const slow of [prompt, tool]) {
+    const { run, delayRead, advance, reads } = fixture(t);
+    await run(prompt, 30);
+    advance(61000);
+    const finish = await delayRead(slow);
+    const first = await run(slow === prompt ? tool : prompt, 17);
+    const last = await finish(16);
+    assert.match(first.hookSpecificOutput.additionalContext, /Save at the next safe point/);
+    assert.equal(last.hookSpecificOutput, undefined);
+    if (slow === prompt) assert.match(last.systemMessage, /16% remaining/);
+    assert.match((await run(tool, 8)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
+    assert.equal(reads(), 4);
+  }
+});
+
+test('a slower healthy or unavailable prompt check cannot erase a warning or postpone a fresh tool check', async t => {
+  for (const remaining of [80, null]) {
+    const { run, delayRead, advance, reads } = fixture(t);
+    await run(prompt, 30);
+    advance(61000);
+    const finish = await delayRead(prompt);
+    assert.match((await run(tool, 17)).systemMessage, /Asking Codex to save/);
+    assert.equal((await finish(remaining)).decision, undefined);
+    assert.deepEqual(await run(tool, 16), {});
+    assert.equal(reads(), 4);
+    advance(60000);
+    assert.match((await run(tool, 8)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
+  }
+});
+
+test('a held steer still forces a fresh tool check when the old turn has been evicted', async t => {
+  for (const slow of [tool, prompt]) {
+    const { run, delayRead, reads } = fixture(t);
+    await run(prompt, 30);
+    for (let i = 0; i < 16; i++) await run(prompt, 80, 'other-' + i);
+    const finish = await delayRead(slow);
+    const held = await run(prompt, 7);
+    assert.match(held.reason, /If work began, check what ran/);
+    await finish(80);
+    const before = reads();
+    const next = await run(tool, 7);
+    assert.equal(reads(), before + 1);
+    assert.match(next.hookSpecificOutput.additionalContext, /Save now and end this turn/);
+  }
+});
+
+test('two blocked prompts alone cannot imply that the task started', async t => {
+  const { run } = fixture(t);
+  for (const remaining of [7, 6]) assert.match((await run(prompt, remaining)).reason, /If work began/);
+  assert.deepEqual(await run(prompt, 80), {});
+});
+
+test('another held steer requires a fresh check even if a recheck was already pending', async t => {
+  for (const slow of [tool, prompt]) {
+    const { run, delayRead, reads } = fixture(t);
+    await run(prompt, 30);
+    assert.equal((await run(prompt, 8)).decision, 'block');
+    const finish = await delayRead(slow);
+    assert.equal((await run(prompt, 7)).decision, 'block');
+    await finish(80);
+    const next = await run(tool, 7);
+    assert.equal(reads(), 5);
+    assert.match(next.hookSpecificOutput.additionalContext, /Save now and end this turn/);
+  }
+});
+
+test('a slower steer cannot replace a tool pause with a weaker save request', async t => {
+  const { run, delayRead, advance, reads } = fixture(t);
+  await run(prompt, 30);
+  advance(61000);
+  const finish = await delayRead(prompt);
+  assert.match((await run(tool, 8)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
+  const late = await finish(17);
+  assert.equal(late.decision, undefined);
+  assert.match(late.systemMessage, /17% remaining/);
+  assert.match(late.hookSpecificOutput.additionalContext, /verify the last action/);
+  assert.doesNotMatch(late.hookSpecificOutput.additionalContext, /Save at the next safe point/);
+  assert.deepEqual(await run(tool, 7), {});
+  assert.equal(reads(), 4);
+});
+
+test('a setup tool warning cannot consume a pending task’s first save request', async t => {
+  const { ask, run, delayRead, advance } = fixture(t);
+  await ask('Use Soft Landing.', 'one', 30);
+  advance(61000);
+  const finish = await delayRead(prompt);
+  assert.equal((await run(tool, 18)).hookSpecificOutput, undefined);
+  assert.match((await finish(17)).hookSpecificOutput.additionalContext, /Save at the next safe point/);
+  assert.match((await run(tool, 8)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
+});
+
 test('a slower tool cannot erase a held steer or turn admitted work back into a setup check', async t => {
   for (const wasSetup of [false, true]) {
-    const { env, ask, run, reads } = fixture(t);
+    const { ask, run, delayRead, reads } = fixture(t);
     await ask(wasSetup ? 'Use Soft Landing' : 'Review the draft', 'one', 18);
-    const pending = Promise.withResolvers(), resume = Promise.withResolvers();
-    const slow = quotaHook(tool, {
-      env, input: Readable.from([Buffer.from(payload(tool))]),
-      check: async config => {
-        pending.resolve();
-        await resume.promise;
-        const primary = { usedPercent: wasSetup ? 92 : 77 };
-        return new LimitMonitor(config).ingest({ rateLimits: { primary } }, Date.now(), true);
-      },
-    });
-    await Promise.race([pending.promise, slow.then(() => assert.fail('Expected a live tool check'))]);
+    const finish = await delayRead(tool);
     await run(prompt, wasSetup ? 17 : 8);
-    resume.resolve();
-    const delayed = await slow;
+    const delayed = await finish(wasSetup ? 8 : 23);
     if (wasSetup) {
       assert.match(delayed.hookSpecificOutput.additionalContext, /Save now and end this turn/);
       assert.deepEqual(await run(tool, 7), {});
@@ -708,7 +796,7 @@ test('a slower tool cannot erase a held steer or turn admitted work back into a 
       assert.deepEqual(delayed, {});
       assert.match((await run(tool, 7)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
     }
-    assert.equal(reads(), 3);
+    assert.equal(reads(), 4);
     assert.match((await run(prompt, 80, 'resume')).hookSpecificOutput.additionalContext, /verify the last action/);
   }
 });

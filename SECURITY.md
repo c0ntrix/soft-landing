@@ -34,7 +34,8 @@ before opening it. Keep your normal backups.
 
 The Codex plugin reads `soft-landing.json` in the Codex profile. Its
 `PLUGIN_DATA` folder holds a short list of turn hashes, check times,
-event flags and alert levels. Entries expire from the list on later writes.
+revision counters, event flags and alert levels. Entries expire from
+the list on later writes.
 An unreadable cache can leave the original file beside a replacement.
 Two kinds of empty directories use a hash of the Codex chat ID.
 `active-` remembers an invitation in **Only when I ask** mode.
