@@ -142,9 +142,13 @@ Percentages mean quota **left**. Choose 0 to 100, with the warning higher
 than the pause. The profile also accepts
 [`weekdayThresholds`](CLI.md#configuration). A launcher environment
 variable such as `SOFT_LANDING_THRESHOLDS=30/15` takes precedence.
-Healthy checks are quiet. To test whether the default profile reports
-quota, ask `Soft Landing, check my quota with limits --plugin.` Look
-for the thresholds and a remaining percentage. This previews the policy.
+Ordinary prompts stay quiet when quota is healthy. Send `Use Soft Landing`
+on its own for a reading and the thresholds for that window. In the CLI,
+look for the **Hook** message. It confirms the prompt check only.
+
+To preview the policy separately, ask your agent
+`Soft Landing, check my quota with limits --plugin.` Look
+for the thresholds and a remaining percentage.
 Check trust separately in `/hooks`. If usage is unavailable, save
 manually. Plain `limits` uses 20/10.
 

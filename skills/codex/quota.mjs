@@ -36,8 +36,8 @@ function notice(event, { level, window }, { activationOnly, confirmed }) {
       // the recovery instructions together in the reason, exactly once.
       decision: 'block',
       reason: summary +
-        '\nThis prompt didn’t run or save progress. Send it again in this chat when quota recovers.' +
-        '\nSaved earlier? In the same project folder, use the offline command from setup. It ends in status --pick.',
+        '\nThis prompt didn’t run or save.\nResend here when quota recovers.' +
+        '\nOpen saved notes in this project\n.soft-landing/runs/<ID>/notes.txt\nCompare files with the status --pick command from setup.',
     };
   }
   if (activationOnly) {

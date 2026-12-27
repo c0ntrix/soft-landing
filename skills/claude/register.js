@@ -53,7 +53,11 @@ function notify($, text) {
   try { $.ui.toast(text); } catch { /* Optional on headless clients. */ }
 }
 
-const offline = '\nSaved earlier? In the same project folder, use the offline command from setup. It ends in status --pick.';
+const offline = '\nOpen saved notes in this project\n.soft-landing/runs/<ID>/notes.txt\nCompare files with the status --pick command from setup.';
+
+function thresholds(state) {
+  return 'Warn at ' + state.warning + '% · Pause at ' + state.pause + '%.';
+}
 
 async function check($, event, next, stateFor, injected) {
   let result = await next(event);
@@ -107,11 +111,11 @@ async function check($, event, next, stateFor, injected) {
       'use soft-landing:soft-landing to verify the last action before retrying it. A matching save may be missing.';
     result = { ...result, additionalContext: [...(result.additionalContext || []), hint] };
   }
-  if (!usage) {
-    if (invited || activationOnly) notify($, 'Checks on for this chat. Waiting for Claude Code to report quota.');
-    return result;
+  if (invited || activationOnly) {
+    const reading = usage ? describe(usage) : 'Waiting for Claude Code to report quota.';
+    notify($, 'Checks on for this chat. ' + thresholds(state) + ' ' + reading);
   }
-  if (invited || activationOnly) notify($, 'Checks on for this chat. ' + describe(usage));
+  if (!usage) return result;
   if (turn && (turn.activationOnly || !turn.direct)) return result;
   if (state.warned || usage.used + state.warning < 100) return result;
   state.warned = true;
@@ -145,8 +149,7 @@ async function configure($, event, state) {
   if (state.mode === 'off') return { text: 'Soft Landing is off for this session. Use /soft-landing-quota on to resume checks.' };
   if (!valid(state.warning, state.pause)) return { text: 'Invalid thresholds. No automatic pause. ' + help };
   const usage = await read($);
-  const policy = 'Warn at ' + state.warning + '% · Pause at ' + state.pause + '%. ';
-  return { text: policy + (usage ? describe(usage) : 'Quota unavailable. No automatic pause.') };
+  return { text: thresholds(state) + ' ' + (usage ? describe(usage) : 'Quota unavailable. No automatic pause.') };
 }
 
 export function register(on, options = {}) {

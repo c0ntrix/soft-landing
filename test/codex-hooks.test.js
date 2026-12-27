@@ -50,8 +50,8 @@ test('the plugin checks each prompt, blocks before dispatch and reopens after a 
   assert.equal(warning.decision, undefined);
   const held = await run(prompt, 10);
   assert.equal(held.decision, 'block');
-  assert.match(held.reason, /didn’t run or save progress.*again in this chat/);
-  assert.match(held.reason, /Saved earlier\?.*same project folder.*offline command from setup.*ends in status --pick/);
+  assert.match(held.reason, /didn’t run or save\.\nResend here when quota recovers/);
+  assert.match(held.reason, /Open saved notes in this project\n\.soft-landing\/runs\/<ID>\/notes\.txt\n.*status --pick.*setup/);
   assert.equal(held.hookSpecificOutput, undefined);
   assert.deepEqual(await run(prompt, 90), {});
   assert.equal(reads(), 3);

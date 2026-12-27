@@ -18,7 +18,10 @@ With [selective activation](AGENT-SETUP.md#choose-which-chats-to-protect),
 start a prompt with `Use Soft Landing.` or send `Use Soft Landing` on
 its own. Only user prompts can turn on checks in this way. Codex
 remembers the chat in plugin data. Claude Code keeps the choice for
-the running session.
+the running session. An invitation on its own can show usage without
+asking for a save. Codex recognizes tools from that turn by a matching
+turn ID in its recent checks. If the ID or cache is missing, normal tool
+checks still apply.
 
 The Codex hook runs a local app-server over stdio. It omits reset-credit
 details. The first successful tool after a warning can trigger an immediate
@@ -31,7 +34,10 @@ Without that evidence, an unavailable check lets the chat continue.
 Claude Code exposes usage in the mod runtime. The plugin chooses the
 lowest remaining percentage among supported windows with a plausible
 future reset. It asks for at most one save per foreground turn. It can
-still stop a later batch in that turn.
+still stop a later batch in that turn. Identifiable background messages
+and other plugins’ submissions can’t activate a chat or consume a pending
+reminder. Older versions that omit both origin and source can make them
+indistinguishable from user input.
 
 After a mid-turn pause request the next foreground prompt can carry a
 one-time reminder. It asks the agent to verify interrupted work if the
@@ -45,7 +51,8 @@ successful save or permission to continue. See [retention](../SECURITY.md#in-you
 The skill passes one JSON object on stdin to `save --json`. The same
 offline code serves the local MCP tools. A save is written in a private
 staging folder, then renamed into the project’s `.soft-landing/runs/`
-directory. A review compares the listed paths with their original file
+directory. The human-readable `notes.txt` is a snapshot. A review reads
+`state.json` and compares the listed paths with their original file
 fingerprints. No model, account, running agent or Git repository is
 required for either command. [CLI examples](CLI.md#save-and-review)
 

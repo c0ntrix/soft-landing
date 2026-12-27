@@ -93,7 +93,7 @@ test('Claude warns once per turn across changing limits and still checks for a p
   const hold = await f.event(prompt);
   assert.match(hold.block, /7d · 1% remaining.*saved nothing.*\/usage.*submit.*again.*this chat/);
   for (const text of [stop.stopReason, hold.block]) {
-    assert.match(text, /Saved earlier\?.*same project folder.*offline command from setup.*ends in status --pick/);
+    assert.match(text, /Open saved notes in this project\n\.soft-landing\/runs\/<ID>\/notes\.txt\n.*status --pick.*setup/);
   }
   assert.equal(hold.suppressOriginalPrompt, true);
   assert.equal(hold.additionalContext, undefined);
@@ -324,18 +324,29 @@ test('only an invitation confirms activation and tells a missing reading from a 
   assert.deepEqual(await f.event(prompt), {});
   assert.deepEqual(notices, []);
   assert.deepEqual(await f.event(prompt, {}, invite), {});
-  assert.match(notices[0], /Checks on.*Waiting for Claude Code/);
+  assert.match(notices[0], /Checks on.*Warn at 20% · Pause at 10%.*Waiting for Claude Code/);
   f.usage(window(14));
   assert.deepEqual(await f.event(prompt, {}, invite), {});
   assert.equal(notices.length, 1);
   f.switchTo('another');
   assert.deepEqual(await f.event(prompt, {}, invite), {});
-  assert.match(notices[1], /Checks on.*86% remaining/);
+  assert.match(notices[1], /Checks on.*Warn at 20% · Pause at 10%.*86% remaining/);
   assert.doesNotMatch(notices.join(' '), /private message/);
   f.switchTo('critical');
   f.usage(window(99));
   assert.ok((await f.event(prompt, {}, invite)).block);
   assert.equal(notices.length, 2);
+});
+
+test('standalone activation reflects the current chat thresholds without a second check', async () => {
+  const notices = [];
+  const f = await fixture({}, { toast: message => notices.push(message) });
+  f.usage(window(14));
+  await f.command('25.1/10.2');
+  const before = f.reads();
+  assert.deepEqual(await f.event(prompt, {}, { prompt: 'Use Soft Landing' }), {});
+  assert.equal(f.reads(), before + 1);
+  assert.match(notices.at(-1), /Warn at 25.1% · Pause at 10.2%.*86% remaining/);
 });
 
 test('a missing notification surface cannot suppress a warning, a hold or a tool stop', async () => {
