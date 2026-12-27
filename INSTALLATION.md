@@ -37,6 +37,10 @@ If you have a save, use the same project folder and choose one route.
   choose **4** and paste the project folder path. Select a task. If you
   see a resume prompt, press **Enter** to leave it paused.
 
+If an older copy rejects `--pick`, replace `status --pick` with
+`status --list`. Use the ID you recognize with `status --run ID --summary`
+for the notes and `status --run ID --files` for file changes.
+
 Both routes work offline. Read the notes and check any uncertain
 actions against the current files or the service involved. A save
 can be older than the last thing your agent did.
@@ -50,11 +54,13 @@ npx skills add c0ntrix/soft-landing
 ```
 
 If Windows PowerShell blocks `npx.ps1`, use `npx.cmd` in place of `npx`.
-Choose your agent. This requires Git, npm and Node.js 22.20+ for
-the [skills installer](https://github.com/vercel-labs/skills).
-Review the destination and permissions before confirming. The installer
-can replace an existing copy. Project installs can add a
-`skills-lock.json` file. Add `-g` to install for your user account instead.
+The [skills installer](https://github.com/vercel-labs/skills) needs Git,
+npm and Node.js 22.20+. It may preselect several agents. Keep only the
+ones you want. You can skip the optional `find-skills` install.
+
+Review the destination before confirming. The installer can replace an
+existing copy. Project installs can add a `skills-lock.json` file.
+Add `-g` to install for your user account instead.
 
 **Return to the same conversation.** Ask
 `Soft Landing, save my place.` Look for an ID starting with `portable-`. Use

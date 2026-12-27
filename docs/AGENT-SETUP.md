@@ -181,7 +181,10 @@ The plugin reads the [windows Claude Code reports](https://github.com/anthropics
 from the last response. There is no live account preflight. It uses
 five-hour and seven-day windows and a gateway’s estimated spending
 limit when supplied. It ignores readings without a plausible future
-reset. API-key sessions and new chats may have no readings. When
+reset. In Claude Code 2.1.358 we saw readings rounded to one decimal
+place before they reached the plugin.
+
+API-key sessions and new chats may have no readings. When
 `/soft-landing-quota` says unavailable, save manually.
 
 At 20% left, the plugin asks Claude to save new progress at most once per

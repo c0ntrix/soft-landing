@@ -44,8 +44,19 @@ node "/path/to/cli.js" status --pick
 
 Choose the task by number. You’ll see its saved notes, file changes and
 any unconfirmed actions. The list includes private supervised tasks.
-Use `status --list` for IDs without notes. The [desktop menu](../INSTALLATION.md#review-a-save-offline)
-also works without an agent.
+The [desktop menu](../INSTALLATION.md#review-a-save-offline) also works
+without an agent.
+
+**Older version?** List the IDs, then replace `ID` with the one you want.
+
+```sh
+node "/path/to/cli.js" status --list
+node "/path/to/cli.js" status --run ID --summary
+node "/path/to/cli.js" status --run ID --files
+```
+
+Open the original project folder to continue work. File checks on a
+copy compare the notes with the files in that copy.
 
 ## Save and review
 

@@ -85,8 +85,9 @@ in the requested project, which can create `skills-lock.json`.
 npx skills add c0ntrix/soft-landing --skill soft-landing --agent AGENT
 ```
 
-Keep the installer’s scope and replacement prompts interactive. If that
-isn't possible, use the [manual file locations](https://github.com/c0ntrix/soft-landing/blob/main/INSTALLATION.md#manual-installation).
+Select only the requested agent and decline optional extras. Keep scope
+and replacement prompts interactive. If that isn't possible, use the
+[manual file locations](https://github.com/c0ntrix/soft-landing/blob/main/INSTALLATION.md#manual-installation).
 Keep the entire skill folder together. Verify the installed copy with
 `node "<installed skill>/app/src/cli.js" --version`.
 
@@ -104,6 +105,9 @@ For either plugin, find `soft-landing/app/src/cli.js` in the installed
 plugin directory. For a standalone skill, use `app/src/cli.js` beside
 `SKILL.md`. Check `--version` and that `--help` lists `status --pick`,
 then give the user `node "<absolute CLI path>" status --pick`.
+If an earlier version only offers `status --list`, give that command
+with the same path. Explain how to substitute a listed ID in
+`status --run ID --summary` and `status --run ID --files`.
 If the installed path or command is unavailable, link to
 [offline review](https://github.com/c0ntrix/soft-landing/blob/main/INSTALLATION.md#review-a-save-offline)
 instead of guessing.

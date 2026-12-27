@@ -8,6 +8,9 @@ run low, it asks your agent to save progress and pause. After the reset,
 say `Continue.` in the same chat so your agent can check what ran and
 pick up where it left off.
 
+**Already at your limit?** [Review a save offline](INSTALLATION.md#review-a-save-offline).
+If you haven’t saved yet, keep the original chat.
+
 ## Install
 
 Paste this into Codex or Claude Code. For selected chats, change
@@ -51,9 +54,6 @@ drop can leave you without a save. A held prompt never ran. Submit it
 again when quota recovers.
 
 ## Pick up where you left off
-
-**Still at your limit?** [Review a save offline](INSTALLATION.md#review-a-save-offline).
-You don’t need a working chat or an account.
 
 If Soft Landing asked your agent to pause mid-task, return to the
 same chat after the reset and say
@@ -108,8 +108,8 @@ Run `/soft-landing-quota` to see the last reading.
 ### OpenCode, Gemini CLI and manual saves
 
 The standalone skill can save and review work in all four agents.
-It runs on request and does not monitor quota. With Node.js 22.20+
-and npm, run this in the project and choose your agent.
+It runs on request and does not monitor quota. With Git, Node.js 22.20+
+and npm, run this in the project and select only the agents you use.
 
 ```sh
 npx skills add c0ntrix/soft-landing
