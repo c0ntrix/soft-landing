@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0-beta.7
+
+- Include the beta 6 changes in the desktop downloads. The Intel Mac
+  runner timed out before GitHub published packages for that tag.
+- Keep the 15-second deadline for each CLI call in the offline benchmark.
+  The test now allows all 28 calls to finish on a slow runner and reports
+  the scenario and action if a command fails.
+
 ## 0.4.0-beta.6
 
 - See **Selected chats** or **All chats** in Claude Code even after

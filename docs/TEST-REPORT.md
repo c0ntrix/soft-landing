@@ -1,5 +1,18 @@
 # What we tested
 
+## A slow test runner in 0.4.0-beta.7
+
+On the Intel Mac runner, the [beta 6 tag build](https://github.com/c0ntrix/soft-landing/actions/runs/52048948309)
+hit the offline benchmark's one-minute timeout. GitHub did not publish
+that set of packages. The benchmark runs seven scenarios with four CLI
+calls each. Each command already has its own 15-second deadline.
+
+In isolated copies we added 2.2 seconds to each CLI launch. The previous
+test stopped at 60 seconds. With the new outer guard it passed in 68.7
+seconds. Delaying one call by 17 seconds still failed that step at its
+individual deadline and identified the scenario. We kept the same checks
+for receipts, uncertain commands and missing history.
+
 ## A follow-up during a command in 0.4.0-beta.6
 
 We ran Codex CLI 0.178.0 and the bundled 0.180.0-alpha.5.1 CLI against
