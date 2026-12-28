@@ -177,7 +177,7 @@ def build(platform, out):
         for file in ('INSTALL.md', 'INSTALLATION.md', 'LICENSE', 'README.md', 'SECURITY.md', 'CHANGELOG.md', 'CONTRIBUTING.md',
                      'docs/banner.svg', 'docs/AGENT-SETUP.md', 'docs/BENCHMARK.md',
                      'docs/CLI.md', 'docs/DEMO.md', 'docs/INTEGRATION.md', 'docs/PACKAGE-CHECK.md',
-                     'docs/RELEASE-NOTES.md', 'docs/TEST-REPORT.md'):
+                     'docs/RELEASE-NOTES.md', 'docs/REVIEW-REQUESTS.md', 'docs/TEST-REPORT.md'):
             copy_source(file, stage / file)
         normalize_text(stage)
         # Machine-readable provenance for every shipped source and binary.
