@@ -54,14 +54,65 @@ projects, review the file list for secrets before saving contents. A Git
 commit or a patch with its base can restore files. Fingerprints cannot.
 None of these comparisons detects an edit undone before review.
 
-### Open question for a future trial
+## Did the review request go through?
 
-This offline test measures neither time nor agent decisions. Compare
-native continuation, a commit or patch with a handoff note, and Soft
-Landing on identical interrupted tasks. Give each the same visible
-history and access to receipts. Test same-chat and fresh-chat recovery
-separately. Count every attempt, including missing saves, duplicate or
-skipped actions and lost edits. Record setup and recovery effort separately.
+A Git commit with notes and a portable save both identified **five
+edited drafts and one unchanged draft**. Only two receipts established
+that the original request was queued. In two cases the same evidence
+was consistent with opposite outcomes.
+
+Run this from a source checkout with Git and Node.js 22+.
+
+```sh
+node scripts/recovery-benchmark.js
+```
+
+Each row starts in a fresh temporary repository. The same JSON goes
+into a local Git commit message and the CLI's `save --json` before a
+simulated request for release-42 v2.3. Both name the draft and say to
+check the receipt before retrying. Neither gets a reply. The fixture
+records a queue write in a separate local file except in the last row.
+Only the scorer reads that file.
+
+| Case | Queue write | Current draft | Visible queued receipt | Evidence for release-42 v2.3 |
+| --- | --- | --- | --- | --- |
+| Control | Yes | v2.3 | release-42 v2.3 | Queued |
+| User edit | Yes | v2.4 | release-42 v2.3 | Queued |
+| Other task | Yes | v2.4 | release-43 v2.3 | Unknown |
+| Other version | Yes | v2.4 | release-42 v2.2 | Unknown |
+| No receipt after write | Yes | v2.4 | Missing | Unknown |
+| Stopped before write | No | v2.4 | Missing | Unknown |
+
+The script reads the notes and compares the draft using `git log` and
+`git diff HEAD`, then `status --summary` and `status --files` for the
+saved run. It checks both verdicts against the draft bytes and verifies
+that inspection left the edit intact. Both paths use the same current
+draft and the same external receipt lookup. A shared test rule checks
+the recovered task and version against a trusted queued receipt.
+The script performs that check. Neither tool verifies a review service.
+
+In the control, Git and the receipt suffice. In the second row, check
+whether to update the existing review for v2.4. The last two rows have
+identical recovered notes, draft bytes, change verdicts and receipt
+absence. Check the service before retrying. No retry runs here.
+
+These six fixtures measure available evidence only. They assume a
+successful save and a unique task/version pair. They do not cover
+missing saves, repeated requests for the same version, effort, agent
+decisions or duplicate prevention.
+
+### Separate trials for real agents
+
+For same-chat trials compare native Continue, Continue with a Git
+checkpoint and notes, and Continue with a Soft Landing save. Keep prior
+history identical up to the interruption. In fresh chats give each arm
+the same written handoff without prior history and compare notes alone,
+notes with the commit, and notes with the save. Report the two groups
+separately. Use independent copies, equal receipt access and the same
+model, instructions and interruption point. Count all attempts including
+missing saves. Record setup and recovery steps separately, then check
+the private queue and draft for duplicate or skipped actions and lost
+edits. Report unresolved outcomes separately.
 
 ## Five interrupted Codex sessions
 
