@@ -101,6 +101,8 @@ successful save and a unique task/version pair. They do not cover
 missing saves, repeated requests for the same version, effort, agent
 decisions or duplicate prevention.
 
+For repeated requests for the same version, try the [request ID rehearsal](REVIEW-REQUESTS.md).
+
 ### Separate trials for real agents
 
 For same-chat trials compare native Continue, Continue with a Git
