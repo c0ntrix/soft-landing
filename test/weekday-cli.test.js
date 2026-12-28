@@ -506,3 +506,19 @@ test('limits --plugin distinguishes local settings from chat hooks and points to
   assert.match(review.stdout, /No tasks in this project/);
   assert.equal(requests(), before);
 });
+
+test('limits --plugin identifies a stale CODEX_BIN without exposing the path or blocking offline review', t => {
+  const { cwd, env, run } = fixture(t);
+  env.CODEX_HOME = cwd;
+  env.CODEX_BIN = join(cwd, 'private-old-version', 'codex.exe');
+  const check = run(monday, 'limits', '--plugin');
+  assert.equal(check.status, 1);
+  assert.match(check.stdout, /Chat hooks not verified/);
+  assert.match(check.stderr, /Set CODEX_BIN to the full path/);
+  assert.match(check.stderr, /Offline.*status --pick/);
+  assert.doesNotMatch(check.stdout + check.stderr, /private-old-version|connection|sign-in|If checks are active/);
+  const review = run(monday, 'status', '--pick');
+  assert.equal(review.status, 0, review.stderr);
+  assert.match(review.stdout, /No tasks in this project/);
+  assert.equal(existsSync(join(cwd, 'requests.log')), false);
+});

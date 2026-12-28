@@ -9,7 +9,7 @@ import { Controller, SignInRequired } from './controller.js';
 import { launchClaude } from './claude.js';
 import { serveMcp } from './mcp.js';
 import { canReviewPortable, checkpointTools, relatedSaveWarning, sharePreview } from './portable.js';
-import { version } from './environment.js';
+import { InvalidCodexBin, version } from './environment.js';
 import { jsonFieldError, bindProject, projectFolder, readInputFile } from './inputs.js';
 import { codexEnv, sameWorkspace } from './profile.js';
 import { AppServer } from './rpc.js';
@@ -338,7 +338,10 @@ async function checkPluginLimits({ config, onMentionOnly }) {
   const offline = 'Offline review: run status --pick with this CLI in your project folder.';
   let result;
   try { result = await checkProfile(config); }
-  catch { throw new Error('Could not check the default Codex profile. Check your connection and sign-in.\n' + offline); }
+  catch (error) {
+    const advice = error instanceof InvalidCodexBin ? error.message : 'Check your connection and sign-in.';
+    throw new Error('Could not check the default Codex profile. ' + advice + '\n' + offline);
+  }
   displayLimits(result, { plugin: true });
   // This is a policy preview. Hook trust and chat activation belong to Codex.
   const { level } = assess(result);

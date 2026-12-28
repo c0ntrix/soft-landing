@@ -63,11 +63,13 @@ export function findClaude(env = process.env) {
   throw new Error('Claude Code was not found. Install the CLI or set CLAUDE_BIN to its full path.');
 }
 
+export class InvalidCodexBin extends Error {}
+
 // Shared by the CLI, installer check and menu. Never execute a shell shim.
 export function findCodex(env = process.env, platform = process.platform) {
   if (env.CODEX_BIN) {
     if (!isExecutable(env.CODEX_BIN, platform) || (platform === 'win32' && !env.CODEX_BIN.toLowerCase().endsWith('.exe'))) {
-      throw new Error(platform === 'win32' ? 'Set CODEX_BIN to the full path of a native codex.exe.'
+      throw new InvalidCodexBin(platform === 'win32' ? 'Set CODEX_BIN to the full path of a native codex.exe.'
         : 'Set CODEX_BIN to the full path of an executable Codex CLI.');
     }
     return env.CODEX_BIN;
