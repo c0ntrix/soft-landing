@@ -22,10 +22,11 @@ createInterface({ input: process.stdin }).on('line', line => {
     reply(quota(process.env.TEST_BLOCK === gate ? 95 : 5));
   } else if (method === 'thread/start' || method === 'thread/resume') {
     turnId = method === 'thread/start' ? 'first' : randomUUID();
-    reply({ thread: { id: threadId, status: { type: 'idle' }, turns: [] } });
+    reply({ thread: { id: threadId, status: { type: 'idle' }, turns: JSON.parse(process.env.TEST_HISTORY || '[]') } });
   } else if (method === 'turn/start') {
     appendFileSync('turns.jsonl', JSON.stringify(params.input[0].text) + '\n');
     reply({ turn: { id: turnId } });
+    if (process.env.TEST_ITEM) notify('item/completed', { turnId, item: JSON.parse(process.env.TEST_ITEM) });
     if (turnId === 'first') notify('account/rateLimits/updated', quota(95));
     else finish();
   } else if (method === 'turn/steer') {

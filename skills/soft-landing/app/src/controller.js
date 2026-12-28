@@ -422,6 +422,7 @@ export class Controller extends EventEmitter {
         for (const id of ids ?? []) if (id) this.previousTurns.add(id);
       }
       for (const tool of Object.values(this.state.tools)) {
+        if (tool.turnId) this.previousTurns.add(tool.turnId);
         if (tool.unconfirmedTurnId) this.previousTurns.add(tool.unconfirmedTurnId);
         if (tool.recoveredFromTurn) this.previousTurns.add(tool.recoveredFromTurn);
       }
@@ -579,7 +580,7 @@ export class Controller extends EventEmitter {
       this.earlyEvents.push({ method, params: { ...p, turnId: candidate } });
       // The process may die before the reply. A provisional action must
       // survive even when no disconnect handler gets a chance to run.
-      const tool = observeTool(this.state, p.item);
+      const tool = observeTool(this.state, p.item, candidate);
       if (tool) {
         tool.unconfirmedTurnId = candidate ?? null;
         this.persist();

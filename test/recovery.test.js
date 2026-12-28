@@ -356,3 +356,42 @@ test('matching provisional evidence survives missing history without resolving u
     assert.deepEqual(retry.incompleteTurnIds, gaps?.includes(null) ? [null] : undefined);
   }
 });
+
+test('reused IDs keep distinct turns and legacy conflicts without duplicating a replay', () => {
+  const item = { id: 'job', type: 'mcpToolCall', server: 'local', tool: 'submit', status: 'failed' };
+  const receipt = { type: item.type, target: 'local / submit', status: 'completed' };
+  for (const previous of [
+    { ...receipt, turnId: 'first', status: 'failed' },
+    { ...receipt, target: 'local / read', status: 'failed' },
+    receipt,
+    { type: 'commandExecution', status: 'completed', command: 'read draft', exitCode: 0 },
+  ]) {
+    const state = { lastTurnId: 'second', tools: { job: previous, 'job#1': receipt } };
+    const turns = [{ id: 'second', items: [item, item] }];
+    recoverActions(state, turns);
+    assert.equal(Object.keys(state.tools).length, 3);
+    assert.deepEqual(state.tools.job, previous);
+    assert.deepEqual(state.tools['job#1'], receipt);
+    const action = Object.values(state.tools).find(tool => tool.recoveredFromTurn === 'second');
+    assert.equal(action.itemId, 'job');
+    assert.equal(action.status, 'outcome-unknown');
+    const saved = JSON.parse(JSON.stringify(state));
+    assert.deepEqual(recoverActions(saved, turns), []);
+    assert.equal(JSON.stringify(saved), JSON.stringify(state));
+  }
+});
+
+test('live events distinguish turns even for the same tool and opaque IDs resembling local keys', () => {
+  const state = { turnId: 'first', tools: {} };
+  const item = { id: '__proto__', type: 'mcpToolCall', server: 'local', tool: 'submit' };
+  observeTool(state, item);
+  state.turnId = 'second';
+  observeTool(state, item);
+  observeTool(state, item).status = 'completed';
+  observeTool(state, { ...item, id: '__proto__#1' });
+  assert.equal(Object.keys(state.tools).length, 3);
+  assert.equal(state.tools.__proto__.status, 'outcome-unknown');
+  assert.equal(state.tools.__proto__.turnId, 'first');
+  assert.equal(Object.values(state.tools).filter(tool => tool.status === 'completed').length, 1);
+  assert.deepEqual(recoverActions(state, [{ id: 'second', items: [item] }]), []);
+});

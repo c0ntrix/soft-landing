@@ -273,19 +273,46 @@ function multiStepEdit(item) {
     (item.changes.length > 1 || Boolean(item.changes[0]?.kind?.move_path));
 }
 
-export function observeTool(state, item) {
+// Keep ordinary keys compatible with old runs. An opaque ID can itself look
+// like a generated key, so check the original ID at every occupied slot.
+function toolKey(tools, item, turnId) {
+  let key = item.id;
+  for (let n = 1; Object.hasOwn(tools, key); n++) {
+    const known = tools[key];
+    const origin = known.turnId ?? known.recoveredFromTurn ?? known.unconfirmedTurnId;
+    // Older live receipts have no turn ID. Compare the evidence they do
+    // have, without treating absent fields in a partial history as changes.
+    const different = (known.itemId ?? key) !== item.id ||
+      (known.type && known.type !== item.type) ||
+      (origin && turnId && origin !== turnId) ||
+      (known.command && item.command && known.command !== item.command) ||
+      (item.tool && known.target && known.target !== actionTarget(item)) ||
+      (known.status === 'completed' && toolOutcome(item) === 'failed');
+    if (!different) break;
+    key = item.id + '#' + n;
+  }
+  return key;
+}
+
+export function observeTool(state, item, turnId = state.turnId) {
   if (!isTool(item)) return;
-  state.toolActivitySinceCheckpoint = true;
   if (typeof item.id !== 'string' || !item.id) throw new Error('Codex reported a tool without an ID. Verify its outcome before resuming.');
-  const previous = Object.hasOwn(state.tools, item.id) ? state.tools[item.id] : undefined;
+  return recordTool(state, item, toolKey(state.tools, item, turnId), state.turnId);
+}
+
+function recordTool(state, item, key, turnId) {
+  state.toolActivitySinceCheckpoint = true;
+  const previous = Object.hasOwn(state.tools, key) ? state.tools[key] : undefined;
   const tool = {
     type: item.type, status: 'outcome-unknown', command: item.command ?? previous?.command,
     target: actionTarget(item) ?? previous?.target, exitCode: item.exitCode, outputTruncated: item.outputTruncated,
     at: new Date().toISOString(),
   };
+  if (key !== item.id) tool.itemId = item.id;
+  if (turnId) tool.turnId = turnId;
   if (multiStepEdit(item) || previous?.multiStepEdit) tool.multiStepEdit = true;
   // Item IDs are opaque and can coincide with properties on Object.prototype.
-  Object.defineProperty(state.tools, item.id, { value: tool, enumerable: true, writable: true, configurable: true });
+  Object.defineProperty(state.tools, key, { value: tool, enumerable: true, writable: true, configurable: true });
   return tool;
 }
 
@@ -366,12 +393,12 @@ export function recoverActions(state, history) {
       // A missed view, search or wait has no lasting effect to verify.
       if (!isTool(item) || readOnlyTools.has(item.type)) continue;
       if (typeof item.id !== 'string' || !item.id) { missing.add(turn.id); continue; }
-      if (Object.hasOwn(state.tools, item.id)) {
+      const key = toolKey(state.tools, item, turn.id);
+      if (Object.hasOwn(state.tools, key)) {
         // A start may precede the final path, image location or process exit.
         // Fill missing details without turning history into a live receipt.
-        const known = state.tools[item.id];
-        const origin = known.recoveredFromTurn ?? known.unconfirmedTurnId;
-        if (known.type === item.type && known.status === 'outcome-unknown' && (!origin || origin === turn.id)) {
+        const known = state.tools[key];
+        if (known.type === item.type && known.status === 'outcome-unknown') {
           known.target ??= actionTarget(item);
           known.command ??= item.command;
           if (item.exitCode !== undefined) known.exitCode ??= item.exitCode;
@@ -381,10 +408,10 @@ export function recoverActions(state, history) {
         continue;
       }
       // Even a completed history entry is not proof of the external outcome.
-      const tool = observeTool(state, item);
+      const tool = recordTool(state, item, key);
       tool.historyStatus = item.status;
       tool.recoveredFromTurn = turn.id;
-      items.push(item.id);
+      items.push(key);
     }
     if (items.length) recovered.push({ turnId: turn.id, items });
   }

@@ -1,3 +1,5 @@
+import { RunStore } from '#app/store.js';
+import { checkpointTools, sharePreview } from '#app/portable.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -77,3 +79,57 @@ for (const [gate, option] of [
     assert.ok(status().priorGuidance.endsWith('Proofread the introduction.'));
   });
 }
+
+test('CLI resume preserves a historical submission despite an earlier shell receipt with the same ID', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-reused-id-'));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  writeFileSync(join(cwd, 'app-server'), 'import(' + JSON.stringify(fixture.href) + ');\n');
+  const env = { CODEX_BIN: process.execPath, SystemRoot: process.env.SystemRoot || '' };
+  function run(command, ...args) {
+    const result = spawnSync(process.execPath, [cli, command, '--cwd', cwd, ...args], {
+      cwd, env, encoding: 'utf8', windowsHide: true, timeout: 10000,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, env.TEST_BLOCK ? 1 : 0, result.stderr);
+    return result.stdout;
+  }
+  const shell = { id: 'shared', type: 'commandExecution', command: 'read draft', status: 'completed', exitCode: 0 };
+  env.TEST_ITEM = JSON.stringify(shell);
+  run('start', '--prompt', 'Revise both chapters.');
+  delete env.TEST_ITEM;
+  const [{ id }] = JSON.parse(run('status', '--json'));
+  const store = new RunStore(cwd, id);
+  const original = store.load().tools.shared;
+  assert.equal(original.status, 'completed');
+  run('resume', '--run', id);
+  const second = store.load().lastTurnId;
+  const before = sharePreview(cwd, id);
+  assert.equal(before.review.managed.unconfirmedActions, 0);
+  const submission = { id: shell.id, type: 'mcpToolCall', server: 'private', tool: 'submit', status: 'failed' };
+  env.TEST_HISTORY = JSON.stringify([
+    { id: 'first', status: 'completed', items: [shell] },
+    { id: second, status: 'completed', itemsView: 'full', items: [submission] },
+  ]);
+  // The first resume inspects history but cannot dispatch. Replaying the
+  // same history after quota recovers must not duplicate the warning.
+  env.TEST_BLOCK = 'scoped';
+  run('resume', '--run', id);
+  delete env.TEST_BLOCK;
+  const saved = store.load().tools;
+  assert.equal(Object.keys(saved).length, 2);
+  assert.deepEqual(saved.shared, original);
+  const action = Object.values(saved).find(item => item.type === 'mcpToolCall');
+  assert.equal(action.recoveredFromTurn, second);
+  assert.equal(action.status, 'outcome-unknown');
+  assert.equal(action.historyStatus, 'failed');
+  assert.match(run('status', '--run', id, '--summary'), /possible partial effects.*private \/ submit/);
+  run('resume', '--run', id);
+  assert.deepEqual(store.load().tools, saved);
+  const input = JSON.parse(readFileSync(join(cwd, 'turns.jsonl'), 'utf8').trim().split('\n').at(-1));
+  assert.deepEqual(Object.values(JSON.parse(input.split('\n')[1]).uncertainTools),
+    [{ ...action, possiblePartialEffects: true }]);
+  assert.throws(() => checkpointTools(cwd, before.args[1]), /shared save changed/);
+  const after = sharePreview(cwd, id);
+  assert.equal(after.review.managed.unconfirmedActions, 1);
+  assert.doesNotMatch(JSON.stringify(after), /private|submit/);
+});
