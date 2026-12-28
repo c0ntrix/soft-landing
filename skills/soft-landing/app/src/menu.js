@@ -9,8 +9,8 @@ import { canReviewPortable, relatedSaveWarning } from './portable.js';
 import { main, PreviewChanged, printSharePreview } from './cli.js';
 import { SignInRequired } from './controller.js';
 import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
-import { pickTask } from './task-picker.js';
-import { highlight, plain, quotaPreview, taskPreview } from './terminal.js';
+import { pickTask, showPickedTask } from './task-picker.js';
+import { highlight, plain, quotaPreview } from './terminal.js';
 import { reviewPrompt } from './text.js';
 import { findCodex, spawnAgent, version } from './environment.js';
 import { bindProject, checkedFolder } from './inputs.js';
@@ -87,9 +87,9 @@ async function taskSettings({ allowFile = true } = {}) {
   }
 }
 
-function showCheckpoint(cwd, run, files = inspectCheckpointFiles(cwd, run.checkpoint)) {
+async function showCheckpoint(cwd, run, files = inspectCheckpointFiles(cwd, run.checkpoint)) {
   if (run.status === 'unreadable') throw new Error(run.error);
-  console.log(taskPreview(run, files));
+  if (!await showPickedTask(run, files)) return;
   if (run.kind !== 'portable' && run.config && Object.keys(run.config).length) {
     try {
       const config = validateConfig(run.config);
@@ -137,7 +137,8 @@ async function savedTasks(folder) {
   } });
   if (!run) return;
   console.log();
-  const reviewedFiles = showCheckpoint(cwd, run);
+  const reviewedFiles = await showCheckpoint(cwd, run);
+  if (reviewedFiles === undefined) return;
   const moved = run.cwd && !sameWorkspace(run.cwd, cwd);
   if (moved || run.kind === 'portable') {
     console.log('Project: ' + cwd);
@@ -190,7 +191,8 @@ async function savedTasks(folder) {
         }
         if (!(error instanceof PreviewChanged)) throw error;
         console.log('\n' + error.message + '\n');
-        context.reviewedFiles = showCheckpoint(cwd, run, error.files);
+        context.reviewedFiles = await showCheckpoint(cwd, run, error.files);
+        if (context.reviewedFiles === undefined) return;
         continue;
       }
     }

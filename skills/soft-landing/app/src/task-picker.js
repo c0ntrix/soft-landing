@@ -4,7 +4,7 @@ import { checkedFolder } from './inputs.js';
 import { ask } from './menu-input.js';
 import { listRuns, taskHeading } from './runs.js';
 import { portablePrefix, RunStore, runsRoot } from './store.js';
-import { highlight, localTime, plain, shortGoal, statusLabel } from './terminal.js';
+import { highlight, localTime, plain, shortGoal, statusLabel, previewOverflows, taskOverview, taskPreview } from './terminal.js';
 
 export async function pickTask(folder, { exit = 'back', onEmpty } = {}) {
   const runs = listRuns(folder.cwd, { select: taskHeading });
@@ -69,4 +69,17 @@ async function chooseTask(runs, exit) {
     if (/^[1-9]\d*$/.test(answer) && index >= first && index < end) return runs[index];
     console.error('Choose a number shown on this page.');
   }
+}
+
+// Keep short reviews and redirected output uninterrupted. On a small
+// terminal, wait before the full notes scroll the selection out of sight.
+export async function showPickedTask(state, files) {
+  const details = taskPreview(state, files);
+  const columns = stdout.columns || 80;
+  if (stdout.isTTY && previewOverflows(details, columns, (stdout.rows || 24) - 4)) {
+    console.log('\n' + taskOverview(state, files, columns));
+    if (await ask('Enter for details, 0 to cancel: ') !== '') return false;
+  }
+  console.log(details);
+  return true;
 }

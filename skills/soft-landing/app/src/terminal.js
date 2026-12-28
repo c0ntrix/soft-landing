@@ -47,7 +47,10 @@ const wide = /[\p{Script=Han}\p{Script=Hangul}\u2e80-\u33ff\uff01-\uff60\uffe0-\
 
 export function shortGoal(run, width) {
   if (width < 1) return '';
-  const text = plain(run.goal || run.error || run.id).replace(/\s+/g, ' ').trim();
+  return shorten(plain(run.goal || run.error || run.id).replace(/\s+/g, ' ').trim(), width);
+}
+
+function shorten(text, width) {
   for (const { index, segment } of graphemes.segment(text)) {
     width -= wide.test(segment) ? 2 : 1;
     if (width < 0 || (width === 0 && index + segment.length < text.length)) {
@@ -80,6 +83,65 @@ function verifyFirst(state, unknown) {
   return Boolean(unknown > 0 || state.checkpoint?.uncertain?.length || state.unconfirmedResumePrompt ||
     state.pendingResumePrompt || state.needsAttention ||
     state.warnings?.some(warning => warning.status === 'delivery-outcome-unknown'));
+}
+
+// Count wrapped rows too. Stop measuring once a separate overview is useful.
+export function previewOverflows(text, columns, rows) {
+  for (const line of plain(text).split('\n')) {
+    if (--rows < 0) return true;
+    let room = columns;
+    for (const { segment } of graphemes.segment(line)) {
+      const cells = wide.test(segment) ? 2 : 1;
+      if (room < cells) {
+        if (--rows < 0) return true;
+        room = columns;
+      }
+      room -= cells;
+    }
+  }
+  return false;
+}
+
+export function taskOverview(state, files, columns) {
+  const { checkpoint, lastTurnCheckpointSaved, lastTurnId } = state;
+  const { actions, checkpointStatus } = reviewDetails(state);
+  const lines = [state.kind === 'portable' ? 'Selected save' : 'Selected task', plain(state.id)];
+  const row = (label, value, path = false) => {
+    const prefix = label.padEnd(12);
+    const text = path ? displayPath(value) : plain(value).replace(/\s+/g, ' ').trim();
+    lines.push(prefix + shorten(text, columns - prefix.length - 1));
+  };
+  row('Goal', checkpoint?.goal || state.goal || state.id);
+  if (state.status === 'waiting-for-budget') row('Prompt', 'Held before dispatch');
+  if (state.kind === 'portable') row('Save', 'Portable notes on disk');
+  else if (lastTurnCheckpointSaved && checkpoint?.source === 'agent') row('Save', 'Last turn saved locally');
+  else {
+    const requested = lastTurnId && state.warnings?.some(w => w.turnId === lastTurnId && w.status === 'accepted');
+    row('Save', requested ? 'Requested, unconfirmed' : 'No confirmed new save');
+  }
+  if (checkpointStatus || state.needsAttention) row('Check', 'See warnings in details');
+  for (const [label, values] of [['Done', checkpoint?.completed], ['Tests', checkpoint?.tests],
+    ['Uncertain', checkpoint?.uncertain]]) {
+    if (Array.isArray(values) && values.length) row(label, values[0] + (values.length > 1 ? ' …' : ''));
+  }
+  if (actions?.length) {
+    const tool = state.tools[actions[0].id];
+    row('Unconfirmed', tool.command || tool.target || tool.type || 'Action');
+  }
+  const changes = files?.filter(f => f.status !== 'unchanged') || [];
+  for (const { status, file } of changes.slice(0, 3)) {
+    row(status[0].toUpperCase() + status.slice(1), file, true);
+  }
+  if (changes.length > 3) row('Files', (changes.length - 3) + ' more to check');
+  if (!changes.length) row('Files', files?.length ? 'Listed files unchanged' : 'No files checked');
+  row('Next', verifyFirst(state, actions?.length) ? 'Verify before retrying.' :
+    changes.length ? 'Check listed files first.' : state.kind === 'portable' ? 'Verify the last action.' : 'Review details first.');
+  return lines.join('\n');
+}
+
+function displayPath(file) {
+  const quoted = escapeJsonControls(JSON.stringify(file));
+  return /\s/.test(file) || quoted !== '"' + file + '"' ? quoted : file;
 }
 
 export function taskPreview(state, files) {
@@ -119,8 +181,7 @@ export function taskPreview(state, files) {
   if (files?.length) lines.push('', highlight('Files now'));
   else row('Files', files ? 'No files listed.' : 'File list not recorded.');
   for (const { file, status, reason } of files ?? []) {
-    const quoted = escapeJsonControls(JSON.stringify(file));
-    const path = /\s/.test(file) || quoted !== '"' + file + '"' ? quoted : file;
+    const path = displayPath(file);
     row(status[0].toUpperCase() + status.slice(1), reason ? `${path} (${reason})` : path,
       status === 'unchanged' ? 'bold' : 'yellow');
   }

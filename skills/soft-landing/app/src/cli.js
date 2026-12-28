@@ -18,7 +18,7 @@ import { RunStore, acquireLock, inspectCheckpointFiles, unlock, validRunId } fro
 import { doctor, readQuotaOnce } from './doctor.js';
 import { assess, checkProfile, windowLabels } from './plugin-quota.js';
 import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns, taskHeading } from './runs.js';
-import { agentText, escapeJsonControls, liveQuota, plain, quotaNotice, statusLabel, statusRow, taskPreview, taskResult } from './terminal.js';
+import { agentText, escapeJsonControls, liveQuota, plain, quotaNotice, statusLabel, statusRow, taskResult } from './terminal.js';
 import { reviewPrompt } from './text.js';
 
 const help = `Soft Landing ${version}
@@ -262,7 +262,7 @@ function listEntry(cwd, run, at) {
 }
 
 async function pickStatus(path) {
-  const { pickTask } = await import('./task-picker.js');
+  const { pickTask, showPickedTask } = await import('./task-picker.js');
   const folder = bindProject(path);
   const state = await pickTask(folder, { exit: 'exit', onEmpty() {
     console.log('Open the folder where you saved or use --cwd DIRECTORY.');
@@ -270,7 +270,7 @@ async function pickStatus(path) {
   if (!state) return;
   const warning = statusWarning(folder.cwd, state, true);
   if (warning) console.log(warning);
-  console.log(taskPreview(state, inspectCheckpointFiles(folder.cwd, state.checkpoint)));
+  if (!await showPickedTask(state, inspectCheckpointFiles(folder.cwd, state.checkpoint))) return;
   console.log('\nSave ID: ' + plain(state.id));
   if (canReviewPortable(folder.cwd, state)) console.log(reviewPrompt(state.id));
 }

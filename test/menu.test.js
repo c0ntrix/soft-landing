@@ -1251,3 +1251,73 @@ test('a checkpoint ID can be corrected before confirming a Claude session', { sk
   assert.equal(stdout.split('Warn/pause').length, 2);
   assert.deepEqual(readdirSync(root).sort(), ['.soft-landing', 'guard.cjs']);
 });
+
+test('long reviews keep the selected save and verification step on the first screen', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft-landing-first-screen-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = realpathSync.native(root);
+  const { call } = checkpointTools(cwd);
+  writeFileSync(join(cwd, 'draft.md'), 'before');
+  let selected;
+  for (let i = 1; i <= 30; i++) {
+    const { id } = JSON.parse(call('save_checkpoint', {
+      goal: 'Review the release', files: ['draft.md', 'receipt.json'],
+      completed: [i === 9 ? 'Draft ready' : 'Other private note', 'Long details '.repeat(110)],
+      tests: ['Checks passed'], uncertain: ['Review request'], nextStep: 'Send again.',
+    }));
+    const store = new RunStore(cwd, id);
+    const state = store.load();
+    state.checkpoint.at = new Date(Date.UTC(2026, 0, 31 - i)).toISOString();
+    writeFileSync(join(store.dir, 'state.json'), i === 30 ? '{' : JSON.stringify(state));
+    if (i === 9) selected = id;
+  }
+  writeFileSync(join(cwd, 'draft.md'), 'after');
+  writeFileSync(join(cwd, 'receipt.json'), 'private receipt');
+  for (const columns of [40, 80]) {
+    const cli = columns === 40;
+    const options = { columns, rows: 24, ...(cli && { entry: join(menu, '..', 'cli.js'), args: ['status', '--pick'] }) };
+    const start = cli ? [] : [['Choose: ', '4'], ['Project folder', cwd]];
+    const task = 'Task number';
+    const { stdout } = await offlineMenu(root, cwd, [
+      ...start, [task, 'n'], [task, '9'], ['Enter for details', ''],
+      ...(cli ? [] : [['Press Enter to return', '']]),
+    ], options);
+    assert.match(stdout, /unreadable save may be newer/i);
+    const screen = stdout.slice(stdout.indexOf('Selected save'), stdout.indexOf('Enter for details'));
+    assert.ok(screen.includes(selected), screen);
+    assert.match(screen, /Done +Draft ready/);
+    assert.match(screen, /Tests +Checks passed/);
+    assert.match(screen, /Uncertain +Review request/);
+    assert.match(screen, /Changed +draft.md/);
+    assert.match(screen, /Created +receipt.json/);
+    assert.match(screen, /Next +Verify before retrying/);
+    assert.doesNotMatch(screen, /Long details|Send again/);
+    assert.ok(screen.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / columns)), 0) < 24);
+    assert.match(stdout, /Long details/);
+    assert.doesNotMatch(stdout, /Other private note|private receipt/);
+  }
+});
+
+test('the picker separates a quota hold, a save request and an unconfirmed submission', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft-landing-held-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = realpathSync.native(root);
+  const store = new RunStore(cwd, 'review');
+  for (const saved of [false, true]) {
+    store.save({
+      cwd, status: 'waiting-for-budget', goal: 'Review', lastTurnId: 'first', lastTurnCheckpointSaved: saved,
+      warnings: [{ status: 'accepted', turnId: 'first' }],
+      tools: { review: { type: 'mcpToolCall', status: 'failed', target: 'review / submit' } },
+      checkpoint: { source: 'agent', completed: ['Draft ready'], tests: ['Tests '.repeat(250)], nextStep: 'Send again.' },
+    });
+    const { stdout } = await offlineMenu(root, cwd, [
+      ['Choose: ', '4'], ['Project folder', cwd], ['Task number', '1'], ['Enter for details', '0'],
+    ], { columns: 40, rows: 16 });
+    const screen = stdout.slice(stdout.indexOf('Selected task'), stdout.indexOf('Enter for details'));
+    assert.match(screen, /Prompt +Held before dispatch/);
+    assert.match(screen, saved ? /Save +Last turn saved locally/ : /Save +Requested, unconfirmed/);
+    assert.match(screen, /Unconfirmed +review \/ submit/);
+    assert.match(screen, /Next +Verify before retrying/);
+    assert.doesNotMatch(stdout, /Send again|Resume this task/);
+  }
+});
