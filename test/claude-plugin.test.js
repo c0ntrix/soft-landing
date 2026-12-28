@@ -588,3 +588,26 @@ test('explicit off overrides the opening sentence until the user turns checks on
   assert.ok((await f.event(prompt, {}, start)).block);
   assert.match(await f.command(), /20%.*10%/);
 });
+
+test('background submissions with their own IDs cannot reopen a foreground save request', async () => {
+  for (const source of ['system', 'loop_wakeup', 'schedule_wakeup', 'poll_event', 'unknown', 'plugin']) {
+    const f = await fixture();
+    const work = { prompt_id: 'work' };
+    const background = { prompt_id: 'background' };
+    f.usage(window(85));
+    const warning = await f.event(prompt, {}, { ...work, source: 'user' });
+    assert.match(warning.additionalContext[0], /save progress/);
+    const result = source === 'plugin'
+      ? await f.submit('plugin', () => f.event(prompt, {}, background))
+      : await f.event(prompt, {}, { ...background, source });
+    assert.deepEqual(result, {});
+    assert.deepEqual(await f.event(batch, {}, work), {}, source);
+    f.usage(window(95));
+    assert.equal((await f.event(batch, {}, work)).preventContinuation, true);
+    f.usage(window(85));
+    const next = await f.event(prompt, {}, { source: 'user', prompt_id: 'next' });
+    assert.match(next.additionalContext[0], /verify the last action/);
+    assert.deepEqual(next.additionalContext.slice(1), warning.additionalContext);
+    assert.deepEqual(await f.event(batch, {}, { prompt_id: 'next' }), {});
+  }
+});

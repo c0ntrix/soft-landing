@@ -111,7 +111,8 @@ async function check($, event, next, stateFor, injected) {
     if (event.source === 'poll_event' || (!direct && event.prompt_id && turn)) return result;
     turn = { id: event.prompt_id, activationOnly, direct };
     state.turn = turn;
-    state.warned = false;
+    // A background prompt can have its own ID while foreground work continues.
+    if (direct) state.warned = false;
   }
   // The old reading may have expired. Remind the next admitted prompt
   // to verify interrupted work without claiming that quota has reset.
