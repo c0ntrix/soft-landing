@@ -80,8 +80,8 @@ for (const [gate, option] of [
   });
 }
 
-test('CLI resume preserves a historical submission despite an earlier shell receipt with the same ID', t => {
-  const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-reused-id-'));
+function continuationCli(t) {
+  const cwd = mkdtempSync(join(tmpdir(), 'soft-landing-history-'));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
   writeFileSync(join(cwd, 'app-server'), 'import(' + JSON.stringify(fixture.href) + ');\n');
   const env = { CODEX_BIN: process.execPath, SystemRoot: process.env.SystemRoot || '' };
@@ -93,6 +93,11 @@ test('CLI resume preserves a historical submission despite an earlier shell rece
     assert.equal(result.status, env.TEST_BLOCK ? 1 : 0, result.stderr);
     return result.stdout;
   }
+  return { cwd, env, run };
+}
+
+test('CLI resume preserves a historical submission despite an earlier shell receipt with the same ID', t => {
+  const { cwd, env, run } = continuationCli(t);
   const shell = { id: 'shared', type: 'commandExecution', command: 'read draft', status: 'completed', exitCode: 0 };
   env.TEST_ITEM = JSON.stringify(shell);
   run('start', '--prompt', 'Revise both chapters.');
@@ -133,3 +138,40 @@ test('CLI resume preserves a historical submission despite an earlier shell rece
   assert.equal(after.review.managed.unconfirmedActions, 1);
   assert.doesNotMatch(JSON.stringify(after), /private|submit/);
 });
+
+for (const [label, itemsView, missing] of [
+  ['empty', 'full', true], ['tools only', 'full', true], ['matching', 'full', false],
+  ['unloaded', 'notLoaded', false], ['partial', 'summary', false], ['legacy', undefined, false],
+]) {
+  test('CLI resume checks the saved checkpoint against history: ' + label, t => {
+    const { cwd, env, run } = continuationCli(t);
+    run('start', '--prompt', 'Revise both chapters.');
+    const [{ id }] = JSON.parse(run('status', '--json'));
+    const store = new RunStore(cwd, id);
+    const { checkpoint, lastTurnId, lastTurnCheckpointSaved } = store.load();
+    assert.equal(lastTurnCheckpointSaved, true);
+    const before = sharePreview(cwd, id);
+    const { goal, completed, files, tests, open, uncertain, nextStep } = checkpoint;
+    const notes = JSON.stringify({ goal, completed, files, tests, open, uncertain, nextStep });
+    const items = [];
+    if (label === 'tools only') items.push({ type: 'webSearch', id: 'search' });
+    if (label === 'matching') items.push({ type: 'agentMessage', id: 'pause',
+      text: '<soft-landing-checkpoint>' + notes + '</soft-landing-checkpoint>' });
+    env.TEST_HISTORY = JSON.stringify([{ id: lastTurnId, status: 'completed', itemsView, items }]);
+    // Stop after history inspection so a new turn cannot replace the save.
+    env.TEST_BLOCK = 'scoped';
+    run('resume', '--run', id);
+    delete env.TEST_BLOCK;
+    const state = store.load();
+    assert.deepEqual(state.checkpoint, checkpoint);
+    const warning = /save in Codex history differs/;
+    assert.equal(warning.test(state.needsAttention), missing);
+    assert.equal(warning.test(run('status', '--run', id, '--summary')), missing);
+    if (missing) {
+      assert.throws(() => checkpointTools(cwd, before.args[1]), /shared save changed/);
+      run('resume', '--run', id);
+      const input = JSON.parse(readFileSync(join(cwd, 'turns.jsonl'), 'utf8').trim().split('\n').at(-1));
+      assert.match(JSON.parse(input.split('\n')[1]).needsAttention, warning);
+    } else checkpointTools(cwd, before.args[1]);
+  });
+}

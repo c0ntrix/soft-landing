@@ -262,7 +262,8 @@ function checkHistoricalCheckpoint(state, turn) {
   }
   const changed = checkpoint && Object.keys(checkpoint)
     .some(key => !isDeepStrictEqual(checkpoint[key], state.checkpoint?.[key]));
-  const missing = state.lastTurnCheckpointSaved && hasMessages && !checkpoint;
+  // Older servers can omit itemsView. Without messages, require explicit completeness.
+  const missing = state.lastTurnCheckpointSaved && !checkpoint && (hasMessages || turn.itemsView === 'full');
   if (missing || changed || (invalid && !state.invalidCheckpoint)) {
     state.needsAttention ||= 'The last save in Codex history differs from the local save. Check the thread and current files before relying on the saved step.';
   }
