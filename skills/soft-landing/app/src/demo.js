@@ -49,7 +49,9 @@ export function offlineExample() {
       result: [
         `Simulated receipt #${queued.number} · Review ${queued.status}.`,
         `It covers ${queued.version}. The draft is now ${version}.`,
-        `Check #${queued.number} before requesting again.`,
+        "Don't resend. That risks a duplicate.",
+        `Check whether to update #${queued.number} for ${version}.`,
+        'Find out why outline.md is missing.',
       ].join('\n'),
     };
   } finally {

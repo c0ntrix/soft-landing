@@ -35,6 +35,7 @@ test('demo compares real temporary files without using the current project, acco
   assert.match(result.stdout, /Simulated warning · 20% quota left · Agent saved progress\nSimulated pause · 10% quota left/);
   assert.match(result.stdout, /Changed +draft\.md\nMissing +outline\.md\nCreated +receipt\.json/);
   assert.match(result.stdout, /Uncertain +Review request[\s\S]*Next +Verify before retrying[\s\S]*#42 · Review queued[\s\S]*v2\.3.*v2\.4/);
+  assert.match(result.stdout, /Don't resend\. That risks a duplicate\.\nCheck whether to update #42 for v2\.4\.\nFind out why outline\.md is missing\./);
   assert.doesNotMatch(result.stdout, /private|portable-|\.soft-landing|\x1b/i);
   assert.equal(run('--cwd', cwd).status, 1);
   assert.deepEqual(readdirSync(root).sort(), ['guard.cjs', 'private']);
