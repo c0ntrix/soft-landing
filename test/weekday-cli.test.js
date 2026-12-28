@@ -478,3 +478,31 @@ test('unavailable thread quota never retries against the default provider', t =>
   assert.equal(readFileSync(join(cwd, 'scopes.log'), 'utf8'), 'default\nsynthetic\n');
   assert.doesNotMatch(requests(), /turn\/start/);
 });
+
+test('limits --plugin distinguishes local settings from chat hooks and points to offline review', t => {
+  const { cwd, env, run, setQuota, requests } = fixture(t);
+  env.CODEX_HOME = cwd;
+  env.SOFT_LANDING_CODEX = 'off';
+  const healthy = run(monday, 'limits', '--plugin');
+  assert.equal(healthy.status, 0, healthy.stderr);
+  assert.match(healthy.stdout, /Limit data: fresh/);
+  assert.match(healthy.stdout, /Configured mode: All chats/);
+  assert.match(healthy.stdout, /SOFT_LANDING_CODEX=off in this environment/);
+  assert.match(healthy.stdout, /Chat hooks not verified/);
+  delete env.SOFT_LANDING_CODEX;
+  writeFileSync(join(cwd, 'soft-landing.json'), '{"onMentionOnly":true}');
+  setQuota({});
+  const missing = run(monday, 'limits', '--plugin');
+  assert.equal(missing.status, 1, missing.stderr);
+  assert.match(missing.stdout, /Configured mode: Selected chats/);
+  assert.match(missing.stdout, /Chat hooks not verified.*\/hooks/);
+  assert.match(missing.stdout, /Use Soft Landing\./);
+  assert.doesNotMatch(missing.stdout, /SOFT_LANDING_CODEX/);
+  assert.match(missing.stdout, /Offline.*status --pick/);
+  const before = requests();
+  assert.doesNotMatch(before, /thread\/|turn\//);
+  const review = run(monday, 'status', '--pick');
+  assert.equal(review.status, 0, review.stderr);
+  assert.match(review.stdout, /No tasks in this project/);
+  assert.equal(requests(), before);
+});

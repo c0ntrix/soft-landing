@@ -329,10 +329,16 @@ function savedSettings(cwd, state, configFile) {
 
 async function checkPluginLimits({ config, onMentionOnly }) {
   console.log(`Codex plugin thresholds | warn at ${config.warningRemaining}% | pause at ${config.handoffRemaining}%`);
-  if (onMentionOnly) console.log('Only on request. Start a prompt with "Use Soft Landing." to enable checks in that chat.');
+  console.log('Configured mode: ' + (onMentionOnly ? 'Selected chats' : 'All chats'));
+  if (process.env.SOFT_LANDING_CODEX === 'off') {
+    console.log('SOFT_LANDING_CODEX=off in this environment disables automatic checks here.');
+  }
+  console.log('Chat hooks not verified. Review both commands in /hooks or Settings → Hooks.');
+  if (onMentionOnly) console.log('Start a prompt with "Use Soft Landing." to request checks in that chat.');
+  const offline = 'Offline review: run status --pick with this CLI in your project folder.';
   let result;
   try { result = await checkProfile(config); }
-  catch { throw new Error('Could not check the default Codex profile. Check your connection and sign-in.'); }
+  catch { throw new Error('Could not check the default Codex profile. Check your connection and sign-in.\n' + offline); }
   displayLimits(result, { plugin: true });
   // This is a policy preview. Hook trust and chat activation belong to Codex.
   const { level } = assess(result);
@@ -344,7 +350,10 @@ async function checkPluginLimits({ config, onMentionOnly }) {
   };
   console.log('If checks are active | ' + decisions[level]);
   if (level === 'pause') process.exitCode = 2;
-  if (level === 'unknown') process.exitCode = 1;
+  if (level === 'unknown') {
+    console.log(offline);
+    process.exitCode = 1;
+  }
   return result;
 }
 
