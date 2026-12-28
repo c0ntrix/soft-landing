@@ -1087,3 +1087,22 @@ test('the native quota read omits reset details and preserves an overlapping cri
   assert.equal(result.windows[0].remaining, 10);
   assert.equal(rpc.listenerCount('notification'), 0);
 });
+
+test('a missing quota module reports an incomplete plugin without blocking or leaking paths', t => {
+  const { home, env } = fixture(t);
+  const root = join(home, 'private-plugin');
+  cpSync(new URL('../skills/', import.meta.url), root, { recursive: true });
+  rmSync(join(root, 'codex/quota.mjs'));
+  for (const event of [prompt, tool]) {
+    const result = spawnSync(process.execPath, [join(root, 'codex/run.cjs'), event], {
+      env: { ...env, PLUGIN_ROOT: root, CODEX_BIN: 'absent', SystemRoot: process.env.SystemRoot || '' },
+      input: payload(event), encoding: 'utf8', windowsHide: true, timeout: 5000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    const output = JSON.parse(result.stdout);
+    assert.deepEqual(Object.keys(output), ['systemMessage']);
+    assert.match(output.systemMessage, /plugin files.*reinstall.*No automatic pause/i);
+    assert.doesNotMatch(result.stdout, /private|ERR_MODULE_NOT_FOUND/);
+  }
+});
