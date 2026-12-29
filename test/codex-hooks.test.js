@@ -1119,19 +1119,32 @@ test('default checks warn at 20 and hold at 5 percent in either Codex window', a
   }
 });
 
-test('a near-warning prompt can cross warning and pause on consecutive tools', async t => {
-  const { run, reads, advance, env } = fixture(t);
-  assert.deepEqual(await run(prompt, 24), {});
-  advance(1000);
-  assert.match((await run(tool, 18)).systemMessage, /Asking Codex to save progress/);
-  advance(1000);
-  const pause = await run(tool, 4);
-  assert.match(pause.hookSpecificOutput.additionalContext, /Save now and end this turn/);
-  assert.equal(pause.decision, undefined);
-  assert.deepEqual(await run(tool, 4), {});
-  assert.equal(reads(), 3);
-  const rows = JSON.parse(readFileSync(join(env.PLUGIN_DATA, 'recent-checks.json')));
-  assert.equal(rows[0].level, 'pause');
+test('early tool checks request a pause but a new prompt still checks admission', async t => {
+  for (const [policy, start, warning, pause] of [
+    [null, 24, 18, 4],
+    ['15/5', 20, 15, 5],
+    ['30/15', 35, 30, 15],
+  ]) {
+    const { run, reads, advance, env } = fixture(t);
+    if (policy) env.SOFT_LANDING_THRESHOLDS = policy;
+    assert.deepEqual(await run(prompt, start), {});
+    advance(1000);
+    assert.match((await run(tool, warning)).systemMessage, /Asking Codex to save progress/);
+    advance(1000);
+    const request = await run(tool, pause);
+    assert.match(request.hookSpecificOutput.additionalContext, /Save now and end this turn/);
+    assert.equal(request.decision, undefined);
+    assert.deepEqual(await run(tool, pause), {});
+    assert.equal(reads(), 3);
+    const rows = JSON.parse(readFileSync(join(env.PLUGIN_DATA, 'recent-checks.json')));
+    assert.equal(rows[0].level, 'pause');
+
+    // The same turn can receive another prompt while tool checks are throttled.
+    const held = await run(prompt, pause);
+    assert.equal(reads(), 4);
+    assert.equal(held.decision, 'block');
+    assert.equal(held.hookSpecificOutput, undefined);
+  }
 });
 
 test('the early poll is bounded and uses each window’s effective warning', async t => {
