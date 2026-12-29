@@ -26,8 +26,8 @@ before opening it. Keep your normal backups.
   can include them.
 - **Claude Code plugin** · A [mod](https://code.claude.com/docs/en/plugins/mods/overview)
   checks the last usage reported by Claude Code. It recognizes the same
-  invitation and keeps overrides in memory. The mod uses no shell, file
-  or network calls. Claude Code can include the output of
+  invitation and keeps overrides in memory. The mod uses no shell, direct file
+  access or network calls. Claude Code can include the output of
   `/soft-landing-quota` in later model requests, including thresholds
   and reported reset times. Saving progress still uses the skill and
   the agent's normal permissions.
@@ -44,7 +44,12 @@ recognized work in either mode. The hook
 removes it when it lets the next prompt through in that chat, except
 when the prompt just turns on checks. Both survive restarts and can
 remain indefinitely for an abandoned chat.
-Claude Code keeps its reminder in the running session only.
+Claude Code can keep up to 32 pause reminders in the plugin's private
+host store. Each holds a SHA-256 hash of the session ID and project root
+together, plus the pause time. Reminders expire after eight days.
+Later writes discard expired entries. The next admitted request in the
+same chat and project consumes the reminder, except for activation alone.
+Turning checks off also clears it when storage is available.
 
 The plugins do not copy transcripts, account identifiers, raw prompts
 or tool output into these records. Codex and Claude Code manage their

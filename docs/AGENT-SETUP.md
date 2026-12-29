@@ -97,8 +97,10 @@ the interrupted task. A different request also uses up the reminder.
 Sending just `Use Soft Landing` leaves it for the next request.
 
 Codex remembers the pause across restarts when plugin data is available.
-Claude Code keeps the reminder in the running session. Neither plugin
-can confirm that the model followed it. If the task never started,
+Claude Code can remember it for up to eight days in the same chat and
+project when its plugin store is available. In selected chats, enable
+checks again after restarting. If storage is unavailable, ask to verify
+the last action explicitly. Neither plugin can confirm that the model followed it. If the task never started,
 resend the first prompt. A held follow-up doesn’t tell you whether
 earlier work finished. Nothing is queued for automatic delivery.
 

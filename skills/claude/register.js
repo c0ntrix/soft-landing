@@ -1,5 +1,5 @@
 // Claude Code runs mods in its own JavaScript runtime. Use its last reported
-// windows directly. No status-line replacement, shell, files or API calls.
+// windows directly. No status-line replacement, shell, direct file access or network calls.
 const labels = { five_hour: '5h', seven_day: '7d', spend_limit: 'spend estimate' };
 const day = 86400000;
 
@@ -66,6 +66,55 @@ function notify($, text) {
 
 const offline = '\nOpen saved notes in this project\n.soft-landing/runs/<ID>/notes.txt\nCompare files with the status --pick command from setup.';
 
+// The host owns the private store and locks conditional writes across sessions.
+// Keep only a bounded set of recent pauses, never chat text or raw paths.
+const pauseKey = 'recentPauses';
+const maxPauses = 32;
+const lifetime = 8 * day; // Keep a weekly hold through the following day.
+
+async function pauseReminder($, state, remember, cwd) {
+  let root = cwd;
+  let now;
+  try {
+    if ($.session.root) root = await $.session.root();
+    now = await $.clock.now();
+  } catch { return false; }
+  const recent = at => Number.isSafeInteger(at) && at <= now && now - at < lifetime;
+  const prior = state.paused;
+  const local = prior && prior.root === root && recent(prior.at);
+  const marker = { root, at: now };
+  if (remember) state.paused = marker;
+  else if (local) delete state.paused;
+
+  let found = false;
+  try {
+    if (!$.store || !$.session.root || typeof root !== 'string' || !root ||
+        typeof state.sessionId !== 'string' || !state.sessionId || !Number.isSafeInteger(now) ||
+        await $.session.id() !== state.sessionId) return local;
+    const bytes = new TextEncoder().encode(JSON.stringify([state.sessionId, root]));
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const id = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { value = [], version } = await $.store.get(pauseKey, { isVersioned: true });
+      if (!Number.isSafeInteger(version) || version < 0 || !Array.isArray(value) || value.length > maxPauses ||
+          !value.every(row => Array.isArray(row) && row.length === 2 && typeof row[0] === 'string' &&
+            /^[a-f0-9]{64}$/.test(row[0]) && Number.isSafeInteger(row[1]))) return local;
+      found = value.some(([key, at]) => key === id && recent(at));
+      if (!remember && !found) return local && !prior.stored;
+      const next = value.filter(([key, at]) => key !== id && recent(at));
+      if (remember) next.push([id, now]);
+      const result = await $.store.set(pauseKey, next.slice(-maxPauses), { ifVersion: version });
+      if (result.isSet) {
+        marker.stored = true;
+        return found;
+      }
+      // Never consume a newer pause that arrived during this check.
+      if (!remember) return found;
+    }
+  } catch { /* Denied or unavailable host storage: keep the in-session fallback. */ }
+  return found || local;
+}
+
 function thresholds(state) {
   return state.scope + 'Checks on for this chat. Warn at ' + state.warning + '% · Pause at ' + state.pause + '%.';
 }
@@ -112,7 +161,7 @@ async function check($, event, next, stateFor, injected, saving) {
       return { ...result, block, suppressOriginalPrompt: true };
     }
     // Stopping the invitation itself leaves any earlier reminder intact.
-    if (!turn?.activationOnly) state.paused = true;
+    if (!turn?.activationOnly) await pauseReminder($, state, true, event.cwd);
     const stopReason = 'Soft Landing paused after the tool batch. ' + describe(usage) +
       ' A save may be missing. Check /usage and verify unconfirmed actions before continuing.' + override + offline;
     return { ...result, preventContinuation: true, stopReason };
@@ -127,8 +176,7 @@ async function check($, event, next, stateFor, injected, saving) {
   }
   // The old reading may have expired. Remind the next admitted prompt
   // to verify interrupted work without claiming that quota has reset.
-  if (direct && !activationOnly && state.paused) {
-    state.paused = false;
+  if (direct && !activationOnly && await pauseReminder($, state, false, event.cwd)) {
     const hint = 'Soft Landing paused after a tool batch in this chat. Only if the user wants to continue that work, ' +
       'use soft-landing:soft-landing to verify the last action before retrying it. A matching save may be missing.';
     result = { ...result, additionalContext: [...(result.additionalContext || []), hint] };
@@ -156,7 +204,8 @@ async function configure($, event, state) {
   if (args === 'off') {
     state.mode = 'off';
     state.warned = false;
-    state.paused = false;
+    await pauseReminder($, state, false);
+    delete state.paused;
   } else if (args === 'on') state.mode = 'on';
   else if (args) {
     const pair = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(args);
