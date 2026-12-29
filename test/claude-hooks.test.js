@@ -15,7 +15,8 @@ const script = fileURLToPath(import.meta.resolve('#app/claude-hooks.js'));
 const epoch = 1800000000;
 const meter = (used_percentage, resets_at = epoch + 3600) => ({ used_percentage, resets_at });
 
-function fixture(t, thresholds = {}) {
+// Keep the existing correction and expiry scenarios on their explicit 20/10 policy.
+function fixture(t, thresholds = { warningRemaining: 20, handoffRemaining: 10 }) {
   const root = mkdtempSync(join(tmpdir(), 'soft-landing-claude-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
   const dir = join(root, "session's files"), cwd = join(root, 'test project');
@@ -497,4 +498,15 @@ test('concurrent callbacks pause only verified events up to 4 MiB after a critic
   assert.deepEqual(await run('hook', batch), normal);
   for (const name of readdirSync(dir)) assert.ok(!readFileSync(join(dir, name), 'utf8').includes(secret));
   assert.deepEqual(readdirSync(session.cwd), []);
+});
+
+test('the Claude launcher defaults to 20/5 in both windows without a saved override', t => {
+  for (const kind of ['five_hour', 'seven_day']) {
+    const { status, hook } = fixture(t, {});
+    assert.match(status({ [kind]: meter(80) }), /warning/);
+    assert.match(status({ [kind]: meter(90) }), /warning/);
+    assert.notEqual(hook('UserPromptSubmit').decision, 'block');
+    assert.match(status({ [kind]: meter(95) }), /pause threshold/);
+    assert.equal(hook('UserPromptSubmit').decision, 'block');
+  }
 });

@@ -168,7 +168,7 @@ Enter a menu number and press **Enter** after each answer.
    ```
 
 3. Type a single `.` on its own line to finish, or `/cancel` to go back.
-   Press Enter to warn at **20%** left and request a pause at **10%**.
+   Press Enter to warn at **20%** left and request a pause at **5%**.
    Type `30/15` to use **30%** and **15%** instead. You can also paste
    the path to a [settings file](docs/CLI.md#configuration).
 4. Check the project, settings and task. The prompt above asks Codex to

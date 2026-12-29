@@ -45,7 +45,7 @@ function checkFile(state, name, value) {
   return { sha256, mtimeNs: stat.mtimeNs.toString() };
 }
 
-const evidence = { date: new Date().toISOString(), cwd, simulated: ['10% remaining threshold injected into monitor'], real: [], limitations: ['No real quota exhaustion or reset performed'] };
+const evidence = { date: new Date().toISOString(), cwd, simulated: ['5% remaining threshold injected into monitor'], real: [], limitations: ['No real quota exhaustion or reset performed'] };
 const lock = acquireLock(cwd);
 let c, timeout;
 try {
@@ -65,12 +65,12 @@ try {
         !params.item.command?.includes('phase1.txt') || !/sleep/i.test(params.item.command)) return;
     try {
       const { windowDurationMins, resetsAt } = c.state.limits.windows.find(w => w.key === 'codex/primary');
-      const target = { key: 'codex/primary', severity: 'handoff', remaining: 10, resetsAt: resetsAt ?? null };
+      const target = { key: 'codex/primary', severity: 'handoff', remaining: 5, resetsAt: resetsAt ?? null };
       injection = evidence.injection = {
         turnId: params.turnId, commandId: params.item.id, target,
         previousCheckpoint: c.state.checkpointFile, priorWarnings: c.state.warnings.length,
       };
-      const result = c.acceptLimits({ rateLimits: { limitId: 'codex', primary: { usedPercent: 90, windowDurationMins, resetsAt } } });
+      const result = c.acceptLimits({ rateLimits: { limitId: 'codex', primary: { usedPercent: 95, windowDurationMins, resetsAt } } });
       assert.deepEqual(result.actions, [target], 'Injection must trigger a new critical threshold');
     } catch (error) { c.fail(error); }
   });

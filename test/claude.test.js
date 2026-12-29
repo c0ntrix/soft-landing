@@ -86,7 +86,7 @@ test('Claude resumes the requested session and cleans up on failure without sugg
   const { dir, args, policy } = read();
   assert.deepEqual(args.slice(0, 2), ['--resume', id]);
   assert.equal(policy.sessionId, id);
-  assert.deepEqual([policy.warningRemaining, policy.handoffRemaining], [20, 10]);
+  assert.deepEqual([policy.warningRemaining, policy.handoffRemaining], [20, 5]);
   assert.doesNotMatch(result.stdout, /--resume/);
   assert.equal(existsSync(dir), false);
 });

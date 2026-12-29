@@ -136,7 +136,7 @@ test('the chat-facing plugin preview hides raw pool identifiers, issues and serv
   env.CODEX_HOME = cwd;
   const data = { rateLimitsByLimitId: {
     codex: { primary: { usedPercent: 7, windowDurationMins: 300 } },
-    'private customer/other': { primary: { usedPercent: 92, windowDurationMins: 300 } },
+    'private customer/other': { primary: { usedPercent: 97, windowDurationMins: 300 } },
     'sensitive missing account': {},
   } };
   setQuota(data);
@@ -144,7 +144,7 @@ test('the chat-facing plugin preview hides raw pool identifiers, issues and serv
   assert.equal(held.status, 2);
   assert.doesNotMatch(held.stdout + held.stderr, /sensitive|private|customer/);
   assert.match(held.stdout, /Main pool.*93% remaining/);
-  assert.match(held.stdout, /Other pool.*8% remaining/);
+  assert.match(held.stdout, /Other pool.*3% remaining/);
   assert.match(held.stdout, /incomplete/i);
   assert.match(held.stdout, /Hold the prompt/);
   assert.match(run(monday, 'limits').stdout, /private customer\/other\/primary/);
@@ -343,7 +343,7 @@ test('CLI limits displays the effective weekday policy, including fallback and u
   assert.match(profiled.stdout, /5h thresholds \(mon, Europe\/Berlin, weekday profile\) \| warn at 35% \| handoff at 25%\n$/);
   const fallback = run(monday + 1000, 'limits', '--config', config);
   assert.equal(fallback.status, 0, fallback.stderr);
-  assert.match(fallback.stdout, /5h thresholds \(tue, Europe\/Berlin, top-level fallback\) \| warn at 20% \| handoff at 10%\n$/);
+  assert.match(fallback.stdout, /5h thresholds \(tue, Europe\/Berlin, top-level fallback\) \| warn at 20% \| handoff at 5%\n$/);
 
   setQuota({});
   const missing = run(monday, 'limits', '--config', config);

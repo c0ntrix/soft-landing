@@ -54,7 +54,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       notify('item/started', command);
       continue;
     }
-    assert.match(params.input[0].text, /^SOFT LANDING HANDOFF: .*"remaining":10/);
+    assert.match(params.input[0].text, /^SOFT LANDING HANDOFF: .*"remaining":5/);
     writeFileSync(join(cwd, 'phase1.txt'), '437\n', { flag: 'wx' });
     if (scenario === 'early-write') writeFileSync(join(cwd, 'phase2.txt'), '444\n');
     if (scenario === 'early-attempt') notify('item/completed', { type: 'commandExecution', id: 'early',

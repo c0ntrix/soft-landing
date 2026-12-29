@@ -83,7 +83,7 @@ test('initial warning queued until active turn, dedup, then critical escalation'
   assert.equal(rpc.calls.filter(x => x.method === 'turn/steer').length, 1);
   c.acceptLimits(quota(80)); await c.queue;
   assert.equal(rpc.calls.filter(x => x.method === 'turn/steer').length, 1);
-  c.acceptLimits(quota(90)); await c.queue;
+  c.acceptLimits(quota(95)); await c.queue;
   assert.equal(rpc.calls.filter(x => x.method === 'turn/steer').length, 2);
   assert.equal(c.pauseRequested, true);
   rpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } });
@@ -98,10 +98,10 @@ test('ambiguous steer result is journaled and never automatically retried', asyn
   t.mock.timers.enable({ apis: ['Date'], now: Math.floor(Date.now() / 1000) * 1000 + 999 });
   const { c, rpc, events } = create(); await c.prepare({ goal: 'test' }); c.state.turnId = 'turn';
   t.after(() => c.close());
-  rpc.steerError = Object.assign(new Error('timeout'), { uncertain: true }); c.acceptLimits(quota(90)); await c.queue;
+  rpc.steerError = Object.assign(new Error('timeout'), { uncertain: true }); c.acceptLimits(quota(95)); await c.queue;
   assert.equal(c.state.warnings[0].status, 'delivery-outcome-unknown');
   t.mock.timers.tick(1); // Cross a wall-clock second within the same quota window.
-  c.acceptLimits(quota(90)); await c.queue;
+  c.acceptLimits(quota(95)); await c.queue;
   assert.equal(rpc.calls.filter(x => x.method === 'turn/steer').length, 1);
   assert.equal(events.filter(x => x.type === 'steer-attempt').length, 1);
   assert.equal(events.find(x => x.type === 'steer-result').data.status, 'delivery-outcome-unknown');
@@ -197,7 +197,7 @@ test('only an acknowledged handoff counts as paused, even if the turn finishes b
     c.on('notice', (_, record) => notices.push(record.handoff));
     c.acceptLimits(quota(80)); await c.queue; // An accepted warning is not an accepted handoff.
     const handoff = holdRequest(rpc, 'turn/steer');
-    c.acceptLimits(quota(90));
+    c.acceptLimits(quota(95));
     await handoff.started;
     complete(rpc);
     assert.equal(store.state.status, 'needs-attention');
@@ -224,7 +224,7 @@ for (const failure of ['completion save', 'receipt journal', 'receipt save']) {
     const warning = holdRequest(rpc, 'turn/steer');
     c.acceptLimits(quota(80)); await warning.started;
     const handoff = holdRequest(rpc, 'turn/steer');
-    c.acceptLimits(quota(90)); await handoff.started;
+    c.acceptLimits(quota(95)); await handoff.started;
     const failNext = method => {
       const original = store[method];
       store[method] = () => {
@@ -301,11 +301,11 @@ test('a one-second correction to the reset cannot hide a critical event during t
   const pending = holdRequest(rpc, 'account/rateLimits/read');
   const running = c.run();
   await pending.started;
-  rpc.emit('notification', { method: 'account/rateLimits/updated', params: quota(90) });
+  rpc.emit('notification', { method: 'account/rateLimits/updated', params: quota(95) });
   pending.reply(quota(89));
   await assert.rejects(running, /before turn start/);
   assert.equal(c.state.status, 'waiting-for-budget');
-  assert.equal(c.state.limits.windows[0].remaining, 10);
+  assert.equal(c.state.limits.windows[0].remaining, 5);
   assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false);
 });
 test('a reset correction during the final check cannot erase an undated hold', async t => {
@@ -317,13 +317,13 @@ test('a reset correction during the final check cannot erase an undated hold', a
   const pending = holdRequest(rpc, 'account/rateLimits/read');
   const running = c.run();
   await pending.started;
-  for (const params of [quota(91, null), quota(89, defaultReset + 1)]) {
+  for (const params of [quota(96, null), quota(89, defaultReset + 1)]) {
     rpc.emit('notification', { method: 'account/rateLimits/updated', params });
   }
   pending.reply(quota(89, defaultReset + 1));
   await assert.rejects(running, /before turn start/);
   assert.equal(c.state.status, 'waiting-for-budget');
-  assert.equal(c.state.limits.windows[0].remaining, 9);
+  assert.equal(c.state.limits.windows[0].remaining, 4);
   assert.equal(rpc.calls.some(x => x.method === 'turn/start'), false);
 });
 
@@ -1122,7 +1122,7 @@ test('resume rearms a critical handoff in the same quota window without repeatin
   const { c, rpc, store } = create();
   c.now = now;
   rpc.resetsAt = resetsAt;
-  rpc.used = 90;
+  rpc.used = 95;
   await assert.rejects(c.prepare({ goal: 'test' }), /No safe start/);
   assert.equal(store.state.status, 'waiting-for-budget');
   assert.equal(rpc.calls.some(x => ['thread/start', 'turn/start'].includes(x.method)), false);
@@ -1149,11 +1149,11 @@ test('resume rearms a critical handoff in the same quota window without repeatin
   assert.equal(steerCalls().length, 1, 'a blocked start never warned the agent');
   assert.match(steerCalls()[0].params.input[0].text, /^SOFT LANDING WARNING:/);
 
-  await reportQuota(90);
+  await reportQuota(95);
   assert.equal(steerCalls().length, 2, 'first critical reading after resume requests one handoff');
   assert.equal(steerCalls()[1].params.expectedTurnId, resumed.state.turnId);
   assert.match(steerCalls()[1].params.input[0].text, /^SOFT LANDING HANDOFF:/);
-  await reportQuota(90);
+  await reportQuota(95);
   assert.equal(steerCalls().length, 2, 'repeated critical reading does not request another handoff');
   nextRpc.emit('notification', { method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } });
   assert.equal((await running).status, 'paused');
@@ -1639,7 +1639,7 @@ test('a critical dip during thread setup cannot suppress the next active handoff
   rpc.used = 40;
   const preparing = c.prepare({ goal: 'test' });
   await start.started;
-  c.acceptLimits(quota(91));
+  c.acceptLimits(quota(96));
   start.reply({ thread: { id: 'thread' } });
   await preparing;
   rpc.used = 85;
@@ -1721,7 +1721,7 @@ test('an early completion for the confirmed turn is replayed without steering a 
   const start = holdRequest(rpc, 'turn/start');
   const running = c.run();
   await start.started;
-  c.acceptLimits(quota(90));
+  c.acceptLimits(quota(95));
   saveCheckpoint(rpc, 'real');
   complete(rpc);
   assert.equal(store.state.status, 'starting');
@@ -1766,7 +1766,7 @@ test('a pending warning receipt cannot stall a handoff, its grace period or a ma
   c.acceptLimits(quota(80));
   await warning.started;
   const handoff = holdRequest(rpc, 'turn/steer');
-  c.acceptLimits(quota(90));
+  c.acceptLimits(quota(95));
   await settle();
   const steers = rpc.calls.filter(x => x.method === 'turn/steer');
   assert.equal(steers.length, 2);
@@ -2452,7 +2452,7 @@ test('a later Codex turn invalidates a shared save even when quota stops dispatc
   ] }];
   holdRequest(rpc, 'thread/resume').reply({ thread: { id: 'thread', status: { type: 'idle' }, turns } });
   await c.prepare({ resume: true });
-  rpc.used = 92;
+  rpc.used = 97;
   await assert.rejects(c.run(), /Quota became/);
   await c.close();
   const held = status('--run', store.id);

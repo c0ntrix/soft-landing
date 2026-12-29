@@ -115,7 +115,7 @@ test('Desktop menu previews a paused example offline without opening a project o
 
   assert.equal(stderr, '');
   assert.match(stdout, /6  View a paused example \(offline\)/);
-  assert.match(stdout, /Simulated pause · 10% quota left/);
+  assert.match(stdout, /Simulated pause · 5% quota left/);
   const [first, example] = stdout.split('Choose: ');
   assert.match(first, /With the skill in your current chat\n    Use Soft Landing\.\n    Save my place at each milestone\./);
   assert.doesNotMatch(first, /INSTALL\./);
@@ -542,11 +542,11 @@ test('Desktop live check uses the saved profile once and returns without resumin
   assert.equal(stderr, '');
   const [preview, live] = stdout.split(resumePrompt);
   assert.match(preview, /Saved quota check \(offline\)/);
-  assert.match(preview, /Saved thresholds: warn at 20%, pause at 10%/);
+  assert.match(preview, /Saved thresholds: warn at 20%, pause at 5%/);
   assert.match(preview, /weekday rule.*warn at 100%, pause at 99%/);
   assert.doesNotMatch(preview, /Live quota using/);
   assert.match(live, /Live quota using saved task settings/);
-  assert.match(live, /Thresholds: warn at 20%, pause at 10%/);
+  assert.match(live, /Thresholds: warn at 20%, pause at 5%/);
   assert.match(live, /weekday profile.*handoff at 99%/);
   assert.match(live, /Quota blocks resume/);
 });
@@ -686,10 +686,10 @@ async function startTask(t, { configChoice = () => '', projectChoice = path => p
 
 test('Desktop start with a blank config uses defaults even when a project config exists', async t => {
   const { runs, stdout, stderr, launched } = await startTask(t);
-  assert.match(stdout, /Defaults: warn at 20% remaining and request a pause at 10%/);
-  assert.match(stdout.split(startPrompt)[0], /Quota remaining: warn at 20%, pause at 10%/);
+  assert.match(stdout, /Defaults: warn at 20% remaining and request a pause at 5%/);
+  assert.match(stdout.split(startPrompt)[0], /Quota remaining: warn at 20%, pause at 5%/);
   assert.equal(runs[0].config.warningRemaining, 20);
-  assert.equal(runs[0].config.handoffRemaining, 10);
+  assert.equal(runs[0].config.handoffRemaining, 5);
   assert.equal(launched, true);
   assert.equal(stderr, '');
   assert.equal(runs.length, 1);
@@ -767,7 +767,7 @@ test('Desktop start uses the reviewed weekday settings even if the file changes 
   });
   const preview = stdout.split(startPrompt)[0];
   assert.ok(preview.includes('Configuration: ' + file));
-  assert.match(preview, /Quota remaining: warn at 20%, pause at 10%/);
+  assert.match(preview, /Quota remaining: warn at 20%, pause at 5%/);
   assert.match(preview, /5-hour window \(\w+, Etc\/UTC, weekday rule\): warn at 100%, pause at 99%/);
   assert.deepEqual(runs[0].config.weekdayThresholds, profile);
   assert.equal(runs[0].warnings[0].warnings[0].severity, 'warning');
@@ -854,7 +854,7 @@ test('Desktop start previews and sends all pasted lines, including constraints a
   assert.equal(runs[0].goal, task);
   const [beforeConfirmation] = stdout.split(startPrompt);
   assert.match(beforeConfirmation, /Finish with \. on its own line/);
-  assert.match(beforeConfirmation, /Quota remaining: warn at 20%, pause at 10%\nTask:\n  --review the draft\n  \n    Compare versions\tA and B\n  Do not change any files\.\n\nThis task uses your Codex quota and can edit project files\./);
+  assert.match(beforeConfirmation, /Quota remaining: warn at 20%, pause at 5%\nTask:\n  --review the draft\n  \n    Compare versions\tA and B\n  Do not change any files\.\n\nThis task uses your Codex quota and can edit project files\./);
 });
 
 for (const [label, steps, notice] of [

@@ -127,7 +127,7 @@ current instructions. Never pass a portable ID to `resume` or `limits`.
 ## Codex only
 
 On request, use `limits --plugin` to check the default Codex profile with
-its plugin thresholds. Plain `limits` always uses 20/10. For an explicit
+its plugin thresholds. Plain `limits` always uses 20/5. For an explicit
 pair, use `limits --thresholds 30/15` with the user's values. The standalone
 skill doesn't monitor quota. Never redeem resets or buy credits.
 

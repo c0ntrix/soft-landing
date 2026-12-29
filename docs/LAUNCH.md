@@ -34,7 +34,7 @@ reveal that review #42 is queued for v2.3. The draft is already at v2.4.
 
 For a complete pause and resume, run `node scripts/offline-demo.js` from
 a source checkout. It simulates a supervised Codex task, including the
-20% warning, the 10% pause and a quota reset. It checks that the draft
+20% warning, the 5% pause and a quota reset. It checks that the draft
 edit survives and the review happens once.
 
 Keep private paths, real account limits, thread IDs and project text out of

@@ -197,7 +197,7 @@ node src/cli.js limits --thresholds 30/15
 ```
 
 Each command reads the default Codex profile without starting a model
-turn. Plain `limits` uses 20/10. The first example uses the plugin's
+turn. Plain `limits` uses 20/5. The first example uses the plugin's
 [profile settings](AGENT-SETUP.md#codex-plugin) and shows what trusted,
 active hooks would do. It cannot verify trust or activation in another
 chat. For `--plugin`, exit 2 means hold the prompt. Missing data without
@@ -336,7 +336,7 @@ your goal before treating the work as done.
 The Codex plugin profile accepts `warningRemaining`, `handoffRemaining`,
 `weekdayThresholds` and `onMentionOnly`. Other settings below apply only
 to supervised tasks. Both start with **20% left** to save progress and
-**10% left** to pause.
+**5% left** to pause.
 
 In desktop option **3**, press Enter to keep the defaults, type `30/15` to
 warn at 30% and pause at 15%, or paste a JSON file path. Check the thresholds
@@ -360,7 +360,7 @@ Unknown keys are rejected.
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `warningRemaining` | `20` | Ask Codex to save progress at or below this percentage. |
-| `handoffRemaining` | `10` | Request a pause and hold new turns. |
+| `handoffRemaining` | `5` | Request a pause and hold new turns. |
 | `mode` | `"finish"` | Allow a short finish after warning. Use `"pause"` to pause and hold new turns at the warning threshold. |
 | `weekdayThresholds` | `null` | Override the two thresholds for five-hour windows. |
 | `pollSeconds` | `60` | Supplement quota events with reads every 10 seconds or more. |

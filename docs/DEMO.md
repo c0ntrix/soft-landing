@@ -3,7 +3,7 @@
 *Simulated example · No installation needed*
 
 At 20% quota left, your coding agent saved its plan in Soft Landing.
-It asked for a review of the release notes and paused at 10%.
+It asked for a review of the release notes and paused at 5%.
 You never saw a reply.
 
 After the reset, you ask in the same chat

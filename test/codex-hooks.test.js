@@ -55,7 +55,7 @@ test('the plugin checks each prompt, blocks before dispatch and reopens after a 
   assert.equal(warning.hookSpecificOutput.hookEventName, prompt);
   assert.match(warning.hookSpecificOutput.additionalContext, /this turn only/);
   assert.equal(warning.decision, undefined);
-  const held = await run(prompt, 10, 'next-turn');
+  const held = await run(prompt, 5, 'next-turn');
   assert.equal(held.decision, 'block');
   assert.match(held.reason, /didn’t run or save\.\nIf work began, check what ran\.\nIf not, resend when quota recovers/);
   assert.match(held.reason, /recovers\.\n\.soft-landing\/runs\/<ID>\/notes\.txt\nCheck files with status --pick\.$/);
@@ -85,9 +85,9 @@ test('only an explicit invitation can start checks in one chat, including the in
   const invited = await ask('Use Soft Landing. Fix the login timeout.');
   assert.equal(invited.decision, 'block');
   assert.match(invited.reason, /Selected chats[\s\S]*Ask to save at 30% · Hold prompts at 15%[\s\S]*14% remaining/);
-  assert.deepEqual(await run(prompt, 8, 'two', 'elsewhere'), {});
+  assert.deepEqual(await run(prompt, 3, 'two', 'elsewhere'), {});
   assert.match((await run(prompt, 24, 'two', 'private session')).systemMessage, /24%/);
-  assert.match((await run(tool, 8, 'two', 'private session')).systemMessage, /pause/);
+  assert.match((await run(tool, 3, 'two', 'private session')).systemMessage, /pause/);
   assert.match((await ask('  use soft landing.\nNext task', 88)).systemMessage, /Selected chats[\s\S]*88% remaining[\s\S]*Ask to save at 30% · Hold prompts at 15%/);
   assert.equal(reads(), 4);
   const markers = readdirSync(env.PLUGIN_DATA).filter(name => name.startsWith('active-'));
@@ -104,7 +104,7 @@ test('an explicit check shows the measured window and its effective limits witho
   const { home, ask, run, reads } = fixture(t);
   const all = await ask('Use Soft Landing', 'all', 68);
   assert.deepEqual(all, { systemMessage:
-    'Soft Landing · All chats\nDefault Codex profile · 5h · 68% remaining.\nAsk to save at 20% · Hold prompts at 10%.' });
+    'Soft Landing · All chats\nDefault Codex profile · 5h · 68% remaining.\nAsk to save at 20% · Hold prompts at 5%.' });
   assert.deepEqual(await run(prompt, 68, 'ordinary'), {});
   assert.equal(reads(), 2);
 
@@ -118,7 +118,7 @@ test('an explicit check shows the measured window and its effective limits witho
     secondary: { windowDurationMins: 10080, usedPercent: 77 },
   } });
   const healthy = await ask('Use Soft Landing', 'week', twoWindows(80));
-  assert.match(healthy.systemMessage, /Selected chats[\s\S]*7d · 23% remaining.\nAsk to save at 20% · Hold prompts at 10%/);
+  assert.match(healthy.systemMessage, /Selected chats[\s\S]*7d · 23% remaining.\nAsk to save at 20% · Hold prompts at 5%/);
   const low = await ask('Use Soft Landing', 'short', twoWindows(30));
   assert.match(low.systemMessage, /5h · 30% remaining.\nAsk to save at 35.2% · Hold prompts at 25.1%/);
   assert.equal(low.hookSpecificOutput, undefined);
@@ -171,12 +171,12 @@ test('a setup check identifies the chat mode when a reading fails or holds the p
 
 test('a rounded display cannot imply an admitted invitation should have been held', async t => {
   const { ask } = fixture(t);
-  const admitted = await ask('Use Soft Landing', 'admit', 10.0000000001);
-  assert.match(admitted.systemMessage, />10% remaining/);
+  const admitted = await ask('Use Soft Landing', 'admit', 5.0000000001);
+  assert.match(admitted.systemMessage, />5% remaining/);
   assert.equal(admitted.decision, undefined);
-  const held = await ask('Use Soft Landing', 'hold', 9.9999999999);
+  const held = await ask('Use Soft Landing', 'hold', 4.9999999999);
   assert.equal(held.decision, 'block');
-  assert.match(held.reason, /<10% remaining/);
+  assert.match(held.reason, /<5% remaining/);
 });
 
 test('the standalone invitation and both shipped prompts activate a selected Codex chat', async t => {
@@ -231,12 +231,12 @@ test('a large tool reply can pause the selected chat and still remind it after t
   assert.match((await run(prompt, 20, '', '', invited)).systemMessage, /20% remaining/);
   const output = 'a\\b"c\\'.repeat(650000) + '","session_id":"other","agent_id":"x';
   const raw = extra => JSON.stringify({ tool_response: { data: output, private: 'never cache' }, ...base, ...extra });
-  assert.deepEqual(await run(tool, 8, '', '', raw({ session_id: 'other' })), {});
+  assert.deepEqual(await run(tool, 3, '', '', raw({ session_id: 'other' })), {});
   assert.equal(reads(), 1);
-  const result = await run(tool, 8, '', '', raw({}));
+  const result = await run(tool, 3, '', '', raw({}));
   assert.match(result.hookSpecificOutput?.additionalContext ?? '', /Save now and end this turn/);
   assert.doesNotMatch(JSON.stringify(result), /private|other|never cache/);
-  assert.equal((await run(prompt, 8, 'retry', session)).decision, 'block');
+  assert.equal((await run(prompt, 3, 'retry', session)).decision, 'block');
   assert.match((await run(prompt, 80, 'next', session)).hookSpecificOutput.additionalContext, /verify the last action/);
   assert.deepEqual(await run(prompt, 80, 'later', session), {});
   assert.doesNotMatch(readFileSync(join(env.PLUGIN_DATA, 'recent-checks.json'), 'utf8'), /never cache|private|other|agent_id/);
@@ -264,7 +264,7 @@ test('elision cannot make a malformed oversized result identify a selected chat'
   const tail = Buffer.from('",' + payload(tool).slice(1));
   for (const invalid of ['\\a', '\\uf00?', '\n', Buffer.of(0xff)]) {
     const raw = Buffer.concat([prefix, Buffer.from(invalid), tail]);
-    assert.match((await run(tool, 8, '', '', raw)).systemMessage, /activation.*4 MiB/);
+    assert.match((await run(tool, 3, '', '', raw)).systemMessage, /activation.*4 MiB/);
   }
   assert.equal(reads(), 1);
   assert.deepEqual(await run(prompt, 80, 'next'), {});
@@ -276,7 +276,7 @@ test('identity after a large split tool string keeps a child separate from its p
     tool_response: ['🪂'.repeat(1100000) + '\\\\"', { session_id: 'unrelated' }],
     ...JSON.parse(payload(tool)), agent_id: 'background child',
   }));
-  const check = async config => new LimitMonitor(config).ingest({ rateLimits: { primary: { usedPercent: 92 } } }, Date.now(), true);
+  const check = async config => new LimitMonitor(config).ingest({ rateLimits: { primary: { usedPercent: 97 } } }, Date.now(), true);
   // Split inside a multi-byte character and across a run of JSON backslashes.
   const first = raw.indexOf('🪂') + 1;
   const second = raw.indexOf('\\\\') + 1;
@@ -284,7 +284,7 @@ test('identity after a large split tool string keeps a child separate from its p
   assert.match((await quotaHook(tool, { env, input, check })).systemMessage, /pause/);
   assert.deepEqual(await run(prompt, 80, 'other'), {});
   assert.deepEqual(await run(prompt, 80, 'other', 'unrelated'), {});
-  assert.match((await run(tool, 8)).systemMessage, /pause/);
+  assert.match((await run(tool, 3)).systemMessage, /pause/);
   assert.match((await run(prompt, 80, 'next')).hookSpecificOutput.additionalContext, /verify the last action/);
 });
 
@@ -298,8 +298,8 @@ test('a pause before the first turn ID can still leave a reminder for this chat'
 
 test('only the next admitted prompt in an interrupted chat gets a recovery hint', async t => {
   const { run, env, advance } = fixture(t);
-  await run(tool, 8, 'tool-turn');
-  assert.equal((await run(prompt, 8, 'blocked')).decision, 'block');
+  await run(tool, 3, 'tool-turn');
+  assert.equal((await run(prompt, 3, 'blocked')).decision, 'block');
   advance(7 * 86400000);
   assert.deepEqual(await run(prompt, 99, 'new', 'other'), {});
   const child = JSON.stringify({ ...JSON.parse(payload(prompt)), agent_id: 'child' });
@@ -318,9 +318,9 @@ test('only the next admitted prompt in an interrupted chat gets a recovery hint'
 
 test('turning on checks by itself leaves the reminder for the next task', async t => {
   const { run, ask, home, env } = fixture(t);
-  await run(tool, 8, 'earlier');
+  await run(tool, 3, 'earlier');
   writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
-  assert.equal((await ask('Use Soft Landing', 'held', 8)).decision, 'block');
+  assert.equal((await ask('Use Soft Landing', 'held', 3)).decision, 'block');
   const markers = () => readdirSync(env.PLUGIN_DATA).filter(name => name.startsWith('paused-'));
   const paused = markers();
   assert.equal(paused.length, 1);
@@ -344,7 +344,7 @@ test('a healthy prefixed resume gets both the acknowledgement and the one-time r
   const { run, ask, home } = fixture(t);
   writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
   await ask('Use Soft Landing. Fix the bug.', 'work', 18);
-  assert.match((await run(tool, 7, 'work')).systemMessage, /pause/);
+  assert.match((await run(tool, 2, 'work')).systemMessage, /pause/);
   const next = await ask('Use Soft Landing. Continue.', 'resume', 85);
   assert.match(next.systemMessage, /Selected chats[\s\S]*% remaining/);
   assert.match(next.hookSpecificOutput?.additionalContext ?? '', /verify the last action/);
@@ -365,8 +365,8 @@ test('steering the same task checks quota again without asking for the same save
   assert.doesNotMatch(check.systemMessage, /Asking Codex/);
   assert.equal(check.hookSpecificOutput, undefined);
   assert.deepEqual(await run(tool, 16, 'one'), {});
-  assert.equal((await ask('And the appendix.', 'one', 9)).decision, 'block');
-  assert.match((await run(tool, 8, 'one')).hookSpecificOutput.additionalContext, /Save now and end this turn/);
+  assert.equal((await ask('And the appendix.', 'one', 4)).decision, 'block');
+  assert.match((await run(tool, 3, 'one')).hookSpecificOutput.additionalContext, /Save now and end this turn/);
   assert.match((await ask('Continue.', 'fresh', 17)).hookSpecificOutput.additionalContext,
     /verify the last action[\s\S]*Save at the next safe point/);
   assert.equal(reads(), 8);
@@ -377,10 +377,10 @@ test('a held steer cannot silence the next tool or claim that a save was request
     const { run, reads, advance } = fixture(t);
     await run(prompt, 25);
     await run(prompt, admitted);
-    const held = await run(prompt, 8);
+    const held = await run(prompt, 3);
     assert.equal(held.decision, 'block');
     assert.equal(held.hookSpecificOutput, undefined);
-    const pause = await run(tool, 7);
+    const pause = await run(tool, 2);
     assert.match(pause.hookSpecificOutput.additionalContext, /Save now and end this turn/);
     assert.equal(reads(), 4);
     assert.deepEqual(await run(tool, 5), {});
@@ -394,7 +394,7 @@ test('a held steer cannot silence the next tool or claim that a save was request
 test('a held steer can end active work without a subsequent tool or a save', async t => {
   const { run, ask, advance } = fixture(t);
   await run(prompt, 80);
-  const held = await run(prompt, 8);
+  const held = await run(prompt, 3);
   assert.match(held.reason, /This prompt didn’t run or save\.\nCheck earlier work before retrying\./);
   advance(7 * 86400000);
   assert.deepEqual(await run(prompt, 80, 'resume', 'different'), {});
@@ -420,10 +420,10 @@ test('a held follow-up after eviction or expiry warns about earlier work without
         for (let i = 0; i < 16; i++) await ask('Use Soft Landing.', String(i), 80, 'other');
       }
       const before = readdirSync(env.PLUGIN_DATA);
-      const held = await ask('Include the appendix.', 'one', readings(9, 7));
+      const held = await ask('Include the appendix.', 'one', readings(4, 2));
       assert.equal(held.decision, 'block');
       assert.equal(held.hookSpecificOutput, undefined);
-      assert.match(held.reason, /7d · 7% remaining\. Resets 2100-01-07[\s\S]*5h · 9% remaining\. Resets 2100-01-01/);
+      assert.match(held.reason, /7d · 2% remaining\. Resets 2100-01-07[\s\S]*5h · 4% remaining\. Resets 2100-01-01/);
       // Leave space for both readings and the Codex UI on a 40 × 16 terminal.
       const recovery = held.reason.split('\n').slice(-4);
       assert.deepEqual(recovery, [
@@ -440,14 +440,14 @@ test('a held follow-up after eviction or expiry warns about earlier work without
 });
 
 test('a standalone check while work is running cannot change the active task into a setup check', async t => {
-  for (const left of [14, 8]) {
+  for (const left of [14, 3]) {
     const { run, ask, reads } = fixture(t);
     await run(prompt, 25);
     const setup = await ask('Use Soft Landing', 'one', left);
     assert.equal(setup.hookSpecificOutput, undefined);
-    if (left === 8) assert.equal(setup.decision, 'block');
+    if (left === 3) assert.equal(setup.decision, 'block');
     else assert.match(setup.systemMessage, /14% remaining/);
-    const pause = await run(tool, 7);
+    const pause = await run(tool, 2);
     assert.match(pause.hookSpecificOutput.additionalContext, /Save now and end this turn/);
     assert.equal(reads(), 3);
     assert.match((await run(prompt, 80, 'resume')).hookSpecificOutput.additionalContext, /verify the last action/);
@@ -461,7 +461,7 @@ test('starting selected checks during earlier work gives a safe fallback without
     assert.deepEqual(await ask('Request this review once.', 'one', 25), {});
     assert.equal(reads(), 0);
     assert.deepEqual(readdirSync(home), ['soft-landing.json']);
-    const held = await ask(text, 'one', 8);
+    const held = await ask(text, 'one', 3);
     assert.equal(held.decision, 'block');
     assert.match(held.reason, /Check earlier work before retrying/);
     assert.equal(held.hookSpecificOutput, undefined);
@@ -472,7 +472,7 @@ test('starting selected checks during earlier work gives a safe fallback without
   writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
   await ask('Request this review once.', 'one', 25);
   await ask('Use Soft Landing', 'one', 14);
-  const pause = await run(tool, 7, 'one');
+  const pause = await run(tool, 2, 'one');
   assert.match(pause.systemMessage, /check what ran/i);
   assert.match(pause.hookSpecificOutput.additionalContext, /If work was already underway.*verify the last action/);
   assert.doesNotMatch(JSON.stringify(pause), /save|review once/i);
@@ -482,7 +482,7 @@ test('tool checks on a standalone invitation can warn and pause without asking f
   const { run, ask, advance, home, env } = fixture(t);
   writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
   const checkPause = result => {
-    assert.match(result.systemMessage, /8% remaining.*pause/);
+    assert.match(result.systemMessage, /3% remaining.*pause/);
     assert.match(result.hookSpecificOutput.additionalContext, /end this turn/);
     assert.doesNotMatch(JSON.stringify(result), /save/i);
   };
@@ -493,13 +493,13 @@ test('tool checks on a standalone invitation can warn and pause without asking f
   assert.doesNotMatch(low.systemMessage, /save/i);
   assert.equal(low.hookSpecificOutput, undefined);
   advance(60000);
-  checkPause(await run(tool, 8, 'first'));
+  checkPause(await run(tool, 3, 'first'));
   assert.deepEqual(readdirSync(env.PLUGIN_DATA).filter(name => name.startsWith('paused-')), []);
 
   assert.match((await run(prompt, 15, 'work')).hookSpecificOutput.additionalContext, /save progress/);
-  assert.match((await run(tool, 8, 'work')).systemMessage, /save and pause/);
+  assert.match((await run(tool, 3, 'work')).systemMessage, /save and pause/);
   await ask('Use Soft Landing', 'again', 15);
-  checkPause(await run(tool, 8, 'again'));
+  checkPause(await run(tool, 3, 'again'));
   assert.match((await run(prompt, 85, 'resume')).hookSpecificOutput.additionalContext, /verify the last action/);
 });
 
@@ -509,16 +509,16 @@ test('an invitation cannot silence real work with missing, different or reused t
   assert.match((await run(tool, 15, 'other')).systemMessage, /save progress/);
   await ask('Use Soft Landing.', 'same', 15);
   const unkeyed = JSON.stringify({ hook_event_name: tool, session_id: 'chat' });
-  assert.match((await run(tool, 8, '', '', unkeyed)).systemMessage, /save and pause/);
+  assert.match((await run(tool, 3, '', '', unkeyed)).systemMessage, /save and pause/);
   const child = JSON.stringify({ ...JSON.parse(payload(tool, 'same')), agent_id: 'child' });
   assert.match((await run(tool, 15, '', '', child)).systemMessage, /save progress/);
   assert.match((await run(prompt, 15, 'same')).systemMessage, /save progress/);
-  assert.match((await run(tool, 8, 'same')).systemMessage, /save and pause/);
+  assert.match((await run(tool, 3, 'same')).systemMessage, /save and pause/);
 });
 
 test('recovery keeps existing warnings and never guesses a save or a reset', async t => {
   const { run } = fixture(t);
-  await run(tool, 8);
+  await run(tool, 3);
   const warning = await run(prompt, 19, 'low');
   assert.match(warning.hookSpecificOutput.additionalContext, /verify the last action[\s\S]*19% remaining.*save progress/);
   await run(tool, 5, 'low');
@@ -527,16 +527,16 @@ test('recovery keeps existing warnings and never guesses a save or a reset', asy
   assert.match(unknown.hookSpecificOutput.additionalContext, /save may be missing/);
   assert.equal((await run(prompt, null, 'another')).hookSpecificOutput, undefined);
   const child = JSON.stringify({ ...JSON.parse(payload(tool, 'child')), agent_id: 'child' });
-  await run(tool, 8, '', '', child);
+  await run(tool, 3, '', '', child);
   assert.deepEqual(await run(prompt, 99, 'ok'), {});
 });
 
 test('child events sharing a turn ID cannot consume the foreground pause or its reminder', async t => {
   const { run, reads } = fixture(t);
   const child = JSON.stringify({ ...JSON.parse(payload(tool)), agent_id: 'private child' });
-  assert.match((await run(tool, 6, '', '', child)).systemMessage, /pause/);
-  assert.deepEqual(await run(tool, 6, '', '', child), {});
-  assert.match((await run(tool, 6)).systemMessage, /pause/);
+  assert.match((await run(tool, 1, '', '', child)).systemMessage, /pause/);
+  assert.deepEqual(await run(tool, 1, '', '', child), {});
+  assert.match((await run(tool, 1)).systemMessage, /pause/);
   assert.equal(reads(), 2);
   assert.match((await run(prompt, 88, 'two')).hookSpecificOutput.additionalContext, /verify the last action/);
   assert.deepEqual(await run(prompt, 88, 'three'), {});
@@ -544,7 +544,7 @@ test('child events sharing a turn ID cannot consume the foreground pause or its 
 
 test('an invalid threshold pair on the next admitted prompt preserves the recovery reminder', async t => {
   const { run, env, reads } = fixture(t);
-  await run(tool, 6);
+  await run(tool, 1);
   env.SOFT_LANDING_THRESHOLDS = '10/20';
   const result = await run(prompt, 88, 'two');
   assert.match(result.systemMessage, /No pause applied/);
@@ -577,7 +577,7 @@ test('a damaged recovery marker never gets deleted or changes a quota decision',
   writeFileSync(privateFile, 'private');
   assert.match((await run(tool, 5, 'again')).systemMessage, /After the reset.*Check what already ran/);
   assert.deepEqual(await run(prompt, 98, 'two'), {});
-  assert.equal((await run(prompt, 8, 'three')).decision, 'block');
+  assert.equal((await run(prompt, 3, 'three')).decision, 'block');
   assert.equal(readFileSync(privateFile, 'utf8'), 'private');
 });
 
@@ -607,10 +607,10 @@ test('one tool boundary after a warning can escalate without a repeat warning lo
 test('a healthy prompt throttles after-tool reads only for this turn', async t => {
   const { run, reads, advance } = fixture(t);
   assert.deepEqual(await run(prompt, 80), {});
-  assert.deepEqual(await run(tool, 10), {});
+  assert.deepEqual(await run(tool, 5), {});
   assert.equal(reads(), 1);
   advance(60001);
-  assert.match((await run(tool, 10)).systemMessage, /pause/);
+  assert.match((await run(tool, 5)).systemMessage, /pause/);
   assert.equal(reads(), 2);
   advance(-120000);
   assert.deepEqual(await run(tool, 70), {});
@@ -641,8 +641,8 @@ test('a continuing outage backs off after one retry and cannot suppress a new pr
   }
   assert.equal(reads(), 2);
   advance(24000);
-  assert.match((await run(tool, 9)).systemMessage, /pause/);
-  assert.equal((await run(prompt, 9)).decision, 'block');
+  assert.match((await run(tool, 4)).systemMessage, /pause/);
+  assert.equal((await run(prompt, 4)).decision, 'block');
   assert.equal(reads(), 4);
 });
 
@@ -674,7 +674,7 @@ test('damaged cache data stays intact while the next checks regain their normal 
   assert.equal(reads(), 1);
   advance(20000);
   assert.match((await run(tool, 5)).systemMessage, /pause/);
-  assert.equal((await run(prompt, 7)).decision, 'block');
+  assert.equal((await run(prompt, 2)).decision, 'block');
   assert.equal(reads(), 3);
   assert.equal(readFileSync(broken, 'utf8'), 'not JSON');
 });
@@ -701,7 +701,7 @@ test('a steer and a tool crossing the warning threshold together ask for one sav
     assert.match(first.hookSpecificOutput.additionalContext, /Save at the next safe point/);
     assert.equal(last.hookSpecificOutput, undefined);
     if (slow === prompt) assert.match(last.systemMessage, /16% remaining/);
-    assert.match((await run(tool, 8)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
+    assert.match((await run(tool, 3)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
     assert.equal(reads(), 4);
   }
 });
@@ -717,7 +717,7 @@ test('a slower healthy or unavailable prompt check cannot erase a warning or pos
     assert.deepEqual(await run(tool, 16), {});
     assert.equal(reads(), 4);
     advance(60000);
-    assert.match((await run(tool, 8)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
+    assert.match((await run(tool, 3)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
   }
 });
 
@@ -727,11 +727,11 @@ test('a held steer still forces a fresh tool check when the old turn has been ev
     await run(prompt, 30);
     for (let i = 0; i < 16; i++) await run(prompt, 80, 'other-' + i);
     const finish = await delayRead(slow);
-    const held = await run(prompt, 7);
+    const held = await run(prompt, 2);
     assert.match(held.reason, /If work began, check what ran/);
     await finish(80);
     const before = reads();
-    const next = await run(tool, 7);
+    const next = await run(tool, 2);
     assert.equal(reads(), before + 1);
     assert.match(next.hookSpecificOutput.additionalContext, /Save now and end this turn/);
   }
@@ -739,7 +739,7 @@ test('a held steer still forces a fresh tool check when the old turn has been ev
 
 test('two blocked prompts alone cannot imply that the task started', async t => {
   const { run } = fixture(t);
-  for (const remaining of [7, 6]) assert.match((await run(prompt, remaining)).reason, /If work began/);
+  for (const remaining of [2, 1]) assert.match((await run(prompt, remaining)).reason, /If work began/);
   assert.deepEqual(await run(prompt, 80), {});
 });
 
@@ -747,11 +747,11 @@ test('another held steer requires a fresh check even if a recheck was already pe
   for (const slow of [tool, prompt]) {
     const { run, delayRead, reads } = fixture(t);
     await run(prompt, 30);
-    assert.equal((await run(prompt, 8)).decision, 'block');
+    assert.equal((await run(prompt, 3)).decision, 'block');
     const finish = await delayRead(slow);
-    assert.equal((await run(prompt, 7)).decision, 'block');
+    assert.equal((await run(prompt, 2)).decision, 'block');
     await finish(80);
-    const next = await run(tool, 7);
+    const next = await run(tool, 2);
     assert.equal(reads(), 5);
     assert.match(next.hookSpecificOutput.additionalContext, /Save now and end this turn/);
   }
@@ -762,13 +762,13 @@ test('a slower steer cannot replace a tool pause with a weaker save request', as
   await run(prompt, 30);
   advance(61000);
   const finish = await delayRead(prompt);
-  assert.match((await run(tool, 8)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
+  assert.match((await run(tool, 3)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
   const late = await finish(17);
   assert.equal(late.decision, undefined);
   assert.match(late.systemMessage, /17% remaining/);
   assert.match(late.hookSpecificOutput.additionalContext, /verify the last action/);
   assert.doesNotMatch(late.hookSpecificOutput.additionalContext, /Save at the next safe point/);
-  assert.deepEqual(await run(tool, 7), {});
+  assert.deepEqual(await run(tool, 2), {});
   assert.equal(reads(), 4);
 });
 
@@ -779,7 +779,7 @@ test('a setup tool warning cannot consume a pending task’s first save request'
   const finish = await delayRead(prompt);
   assert.equal((await run(tool, 18)).hookSpecificOutput, undefined);
   assert.match((await finish(17)).hookSpecificOutput.additionalContext, /Save at the next safe point/);
-  assert.match((await run(tool, 8)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
+  assert.match((await run(tool, 3)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
 });
 
 test('a slower tool cannot erase a held steer or turn admitted work back into a setup check', async t => {
@@ -787,14 +787,14 @@ test('a slower tool cannot erase a held steer or turn admitted work back into a 
     const { ask, run, delayRead, reads } = fixture(t);
     await ask(wasSetup ? 'Use Soft Landing' : 'Review the draft', 'one', 18);
     const finish = await delayRead(tool);
-    await run(prompt, wasSetup ? 17 : 8);
-    const delayed = await finish(wasSetup ? 8 : 23);
+    await run(prompt, wasSetup ? 17 : 3);
+    const delayed = await finish(wasSetup ? 3 : 23);
     if (wasSetup) {
       assert.match(delayed.hookSpecificOutput.additionalContext, /Save now and end this turn/);
-      assert.deepEqual(await run(tool, 7), {});
+      assert.deepEqual(await run(tool, 2), {});
     } else {
       assert.deepEqual(delayed, {});
-      assert.match((await run(tool, 7)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
+      assert.match((await run(tool, 2)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
     }
     assert.equal(reads(), 4);
     assert.match((await run(prompt, 80, 'resume')).hookSpecificOutput.additionalContext, /verify the last action/);
@@ -843,9 +843,9 @@ test('separate pools have anonymous labels and missing data does not hide a meas
   const other = 'private account/other bucket';
   const data = { rateLimitsByLimitId: {
     codex: { primary: { windowDurationMins: 300, usedPercent: 7 } },
-    [other]: { primary: { windowDurationMins: 300, usedPercent: 92 } },
+    [other]: { primary: { windowDurationMins: 300, usedPercent: 97 } },
   } };
-  assert.match((await run(prompt, data)).reason, /Other pool · 5h · 8% remaining/);
+  assert.match((await run(prompt, data)).reason, /Other pool · 5h · 3% remaining/);
   data.rateLimitsByLimitId[other].primary.usedPercent = 85;
   data.rateLimitsByLimitId['private unreadable'] = {};
   const warning = await ask('Use Soft Landing', 'second', data);
@@ -890,7 +890,7 @@ test('extra fields cannot break anonymous labels or turn a hold into a hook fail
 test('many simultaneous holds keep the latest reported reset and never imply all reset times are known', async t => {
   const { run } = fixture(t);
   const pools = Array.from({ length: 60 }, (_, i) => [
-    'private/' + i, { primary: { windowDurationMins: 300, usedPercent: i ? 93 : 99,
+    'private/' + i, { primary: { windowDurationMins: 300, usedPercent: i ? 97 : 99,
       resetsAt: i === 1 ? undefined : 4102444800 + i * 86400 } },
   ]);
   const result = await run(prompt, { rateLimitsByLimitId: Object.fromEntries(pools) });
@@ -926,7 +926,7 @@ test('a denial or critical reading before a failed RPC still blocks a prompt and
     [{ ordinaryUsageAllowed: false }, true],
     [{ rateLimits: { spendControlReached: true } }, true],
     [{ rateLimits: { primary: { usedPercent: 100 } } }, true],
-    [{ rateLimits: { secondary: { usedPercent: 90 } } }, true],
+    [{ rateLimits: { secondary: { usedPercent: 95 } } }, true],
     [{ rateLimits: { primary: { usedPercent: 25 } } }, false],
     [{}, false],
   ]) {
@@ -984,9 +984,9 @@ test('a missing cache identity, broken cache or large result cannot grant a prom
   mkdirSync(env.PLUGIN_DATA);
   const path = join(env.PLUGIN_DATA, 'recent-checks.json');
   writeFileSync(path, 'private broken content');
-  assert.equal((await run(prompt, 7)).decision, 'block');
-  assert.equal((await run(prompt, 7, '', '')).decision, 'block');
-  assert.match((await run(tool, 8, '', '', 'x'.repeat(4 * 1024 * 1024 + 1))).systemMessage, /pause/);
+  assert.equal((await run(prompt, 2)).decision, 'block');
+  assert.equal((await run(prompt, 2, '', '')).decision, 'block');
+  assert.match((await run(tool, 3, '', '', 'x'.repeat(4 * 1024 * 1024 + 1))).systemMessage, /pause/);
   assert.equal(readFileSync(path, 'utf8'), 'private broken content');
 });
 
@@ -1078,13 +1078,13 @@ test('the native quota read omits reset details and preserves an overlapping cri
       assert.equal(method, 'account/rateLimits/read');
       assert.deepEqual(params, { excludeResetCreditDetails: true });
       const snapshot = usedPercent => ({ rateLimits: { limitId: 'codex', primary: { usedPercent } } });
-      this.emit('notification', { method: 'account/rateLimits/updated', params: snapshot(90) });
+      this.emit('notification', { method: 'account/rateLimits/updated', params: snapshot(95) });
       return snapshot(89);
     },
   });
   const result = await readQuotaOnce(rpc, new LimitMonitor(defaults), { excludeResetCreditDetails: true });
   assert.equal(result.canStart, false);
-  assert.equal(result.windows[0].remaining, 10);
+  assert.equal(result.windows[0].remaining, 5);
   assert.equal(rpc.listenerCount('notification'), 0);
 });
 
@@ -1104,5 +1104,17 @@ test('a missing quota module reports an incomplete plugin without blocking or le
     assert.deepEqual(Object.keys(output), ['systemMessage']);
     assert.match(output.systemMessage, /plugin files.*reinstall.*No automatic pause/i);
     assert.doesNotMatch(result.stdout, /private|ERR_MODULE_NOT_FOUND/);
+  }
+});
+
+test('default checks warn at 20 and hold at 5 percent in either Codex window', async t => {
+  const { run } = fixture(t);
+  for (const [slot, windowDurationMins] of [['primary', 300], ['secondary', 10080]]) {
+    for (const usedPercent of [79.99, 80, 90, 94.99, 95, 100]) {
+      const result = await run(prompt, { rateLimits: { [slot]: { usedPercent, windowDurationMins } } }, slot + usedPercent);
+      if (usedPercent < 80) assert.deepEqual(result, {});
+      else if (usedPercent < 95) assert.match(result.hookSpecificOutput.additionalContext, /save/i);
+      else assert.equal(result.decision, 'block');
+    }
   }
 });

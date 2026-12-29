@@ -56,7 +56,7 @@ test('inclusive warning/handoff, duplicates deduplicated, escalation delivered',
   assert.equal(m.ingest(payload(79), now, true).actions.length, 0);
   assert.equal(m.ingest(payload(80), now).actions[0].severity, 'warning');
   assert.equal(m.ingest(payload(80), now).actions.length, 0);
-  assert.equal(m.ingest(payload(90), now).actions[0].severity, 'handoff');
+  assert.equal(m.ingest(payload(95), now).actions[0].severity, 'handoff');
   assert.equal(m.ingest(payload(95), now).actions.length, 0);
 });
 test('fractional thresholds remain inclusive for reported use and individual allowances', () => {
@@ -73,12 +73,12 @@ test('fractional thresholds remain inclusive for reported use and individual all
 });
 test('multiple windows and buckets: restrictive relevant window wins; legacy is ignored', () => {
   const m = make({ limitIds: ['codex', 'special'] });
-  const r = m.ingest({ ...payload(100), rateLimitsByLimitId: { codex: { primary: window(5), secondary: window(91, reset, 10080) }, special: { primary: window(82) } } }, now, true);
+  const r = m.ingest({ ...payload(100), rateLimitsByLimitId: { codex: { primary: window(5), secondary: window(96, reset, 10080) }, special: { primary: window(82) } } }, now, true);
   assert.equal(r.windows.length, 3); assert.equal(r.canStart, false);
   assert.deepEqual(r.actions.map(a => a.key), ['codex/secondary', 'special/primary']);
 });
 test('read reset expiry never implies renewed quota; confirmed reset rearms warnings', () => {
-  const m = make(); m.ingest(payload(90), now, true);
+  const m = make(); m.ingest(payload(95), now, true);
   assert.equal(m.evaluate(reset * 1000).canStart, false);
   const r = m.ingest(payload(80, 0, reset + 20000), reset * 1000, true);
   assert.equal(r.actions[0].severity, 'warning'); assert.equal(r.health, 'fresh');
@@ -208,8 +208,8 @@ test('duplicate missing data warnings suppressed until recovery and another outa
   m.ingest(payload(), now, true); assert.equal(m.evaluate(now + 181000).actions.length, 1);
 });
 test('reordered events cannot decrease use within an epoch or revert a reset', () => {
-  const m = make(); m.ingest(payload(90), now, true);
-  assert.equal(m.ingest(payload(10), now + 10).windows[0].remaining, 10);
+  const m = make(); m.ingest(payload(95), now, true);
+  assert.equal(m.ingest(payload(10), now + 10).windows[0].remaining, 5);
   m.ingest(payload(5, 0, reset + 20000), now + 20);
   assert.equal(m.ingest(payload(99), now + 30).windows[0].remaining, 95);
 });
@@ -280,7 +280,7 @@ test('a malformed update cannot erase high usage from the same pending read', ()
 });
 test('default monitors all buckets including member spend window', () => {
   const m = make();
-  const r = m.ingest({ rateLimitsByLimitId: { codex: { primary: window(5) }, special: { primary: window(10), individualLimit: { remainingPercent: 8, resetsAt: reset, limit: '100', used: '92' } } } }, now, true);
+  const r = m.ingest({ rateLimitsByLimitId: { codex: { primary: window(5) }, special: { primary: window(10), individualLimit: { remainingPercent: 5, resetsAt: reset, limit: '100', used: '95' } } } }, now, true);
   assert.equal(r.canStart, false); assert.equal(r.actions[0].key, 'special/individual');
   assert.equal(r.actions[0].severity, 'handoff');
 });
@@ -379,7 +379,7 @@ test('a corrected reset keeps critical events separate from preflight and preser
   for (const slot of ['primary', 'secondary', 'individualLimit']) {
     const data = (usedPercent, resetsAt) => ({ rateLimits: { [slot]: slot === 'individualLimit'
       ? { remainingPercent: 100 - usedPercent, resetsAt } : { usedPercent, resetsAt } } });
-    const critical = data(90, reset), sparse = data(89);
+    const critical = data(95, reset), sparse = data(89);
     for (const events of [[critical], [sparse, critical], [critical, sparse], [critical, data(88, reset)]]) {
       for (const reply of [data(89, reset), sparse, {}, data(89, reset - 1), data(89, reset + 1)]) {
         const m = make(), updates = new Map();
@@ -392,7 +392,7 @@ test('a corrected reset keeps critical events separate from preflight and preser
           assert.equal(result.canStart, false);
           if (!reply.rateLimits || date < reset) assert.equal(result.health, 'unknown');
           else {
-            assert.equal(result.windows[0].remaining, 10);
+            assert.equal(result.windows[0].remaining, 5);
             assert.equal(result.windows[0].at, now + 1);
             assert.equal(m.evaluate(now + 180002).health, 'unknown');
           }
@@ -404,11 +404,11 @@ test('a corrected reset keeps critical events separate from preflight and preser
 });
 
 test('a delayed reading cannot override a newer reset confirmed during the same poll', () => {
-  for (const uses of [[90, 2], [2, 90]]) {
+  for (const uses of [[95, 2], [2, 95]]) {
     const m = make(), updates = new Map();
     m.ingest(payload(89, 0, reset + 1), now, true);
-    for (const used of uses) m.ingest(payload(used, 0, used === 90 ? reset : reset + 2), now + 1, false, updates);
-    const result = m.ingest(payload(90), now + 2, true, updates);
+    for (const used of uses) m.ingest(payload(used, 0, used === 95 ? reset : reset + 2), now + 1, false, updates);
+    const result = m.ingest(payload(95), now + 2, true, updates);
     assert.equal(result.canStart, true);
     assert.equal(result.windows[0].remaining, 98);
   }
@@ -444,7 +444,7 @@ test('a later reset drops the preflight peak without dropping undated events dur
         assert.equal(result.windows[0].resetsAt, reset + 1);
         assert.equal(result.windows[0].at, now + (datedUpdate ? 3 : 2));
         if (slot !== 'individual') assert.equal(result.windows[0].windowDurationMins, 600);
-        assert.equal(result.canStart, expected < 90);
+        assert.equal(result.canStart, expected < 95);
       }
     }
   }
@@ -473,7 +473,7 @@ test('an expired reset cannot date a later usage-only event during a pending rea
       assert.equal(result.windows[0].usedPercent, expected);
       assert.equal(result.windows[0].at, now + 1000);
       assert.equal(result.windows[0].resetsAt, reset);
-      assert.equal(result.canStart, expected < 90);
+      assert.equal(result.canStart, expected < 95);
     }
   }
 });
@@ -532,7 +532,7 @@ test('an undated reply after expiry waits for a new period without losing usage'
     assert.equal(waiting.canStart, false);
     const current = monitor.ingest(reading(2, reset), now + 1002);
     assert.equal(current.windows[0].usedPercent, recent);
-    assert.equal(current.canStart, recent < 90);
+    assert.equal(current.canStart, recent < 95);
   }
 });
 
@@ -550,7 +550,7 @@ test('a delayed reset cannot consume undated usage observed at or after its expi
       const result = m.ingest(current, at + 1002, true, updates);
       assert.equal(result.windows[0].usedPercent, expected);
       assert.equal(result.windows[0].at, offset > 0 ? at + 1002 : at);
-      assert.equal(result.canStart, expected < 90);
+      assert.equal(result.canStart, expected < 95);
       assert.equal(m.ingest(current, at + 1003, true).canStart, true);
     }
   }
@@ -568,7 +568,7 @@ test('a corrected expiry cannot consume undated usage already observed at the bo
       assert.equal(m.ingest(data(5, end), now + 3, true, updates).health, 'unknown');
       const fresh = m.ingest(data(5, reset), now + 4);
       assert.equal(fresh.windows[0].usedPercent, recent);
-      assert.equal(fresh.canStart, recent < 90);
+      assert.equal(fresh.canStart, recent < 95);
     }
   }
 });
@@ -662,7 +662,7 @@ test('only an explicit 300-minute duration gets the override, in either slot', (
       assert.equal(make().ingest({ rateLimits }, monday, true).canStart, true);
     }
   }
-  const rateLimits = { primary: window(70, resetsAt), secondary: window(90, resetsAt, 10080) };
+  const rateLimits = { primary: window(70, resetsAt), secondary: window(95, resetsAt, 10080) };
   const result = make(berlin({ mon: { warningRemaining: 8, handoffRemaining: 5 } })).ingest({ rateLimits }, monday, true);
   assert.equal(result.canStart, false);
   assert.equal(result.actions[0].key, 'codex/secondary');

@@ -237,9 +237,9 @@ git worktree remove ../soft-landing-beta2
 
 The [benchmark](https://github.com/c0ntrix/soft-landing/blob/main/scripts/benchmark.js) runs the production CLI in a new
 temporary project for each row. A [scripted app-server](https://github.com/c0ntrix/soft-landing/blob/main/test/fixtures/benchmark-server.js)
-simulates quota falling to 20% and then 10%. Between those thresholds, a
+simulates quota falling to 20% and then 5%. Between those thresholds, a
 Node process appends a receipt outside the project. Exit 130 is deliberate.
-At 10% the server either reports an interrupted turn or exits without a
+At 5% the server either reports an interrupted turn or exits without a
 reply. The harness checks the receipt log independently. No review is sent.
 The benchmark needs no account, model, network connection or npm install.
 

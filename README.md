@@ -85,7 +85,7 @@ The Codex and Claude Code plugins already include this skill.
 | Usage remaining | Default behavior |
 | --- | --- |
 | **20%** | Ask your agent to save progress. |
-| **10%** | Hold new prompts. Ask Codex to wrap up or stop Claude Code after the current tool batch. |
+| **5%** | Hold new prompts. Ask Codex to wrap up or stop Claude Code after the current tool batch. |
 
 You can adjust both thresholds in [Codex](docs/AGENT-SETUP.md#codex-plugin)
 or [Claude Code](docs/AGENT-SETUP.md#claude-code-plugin).

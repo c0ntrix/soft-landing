@@ -25,7 +25,7 @@
       "type": "number",
       "title": "Pause at % remaining",
       "description": "Hold prompts and stop after tool batches when reported usage reaches this level.",
-      "min": 0, "max": 100, "default": 10
+      "min": 0, "max": 100, "default": 5
     }
   }
 }

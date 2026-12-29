@@ -174,7 +174,7 @@ incoming prompt exceeds that limit, the hook can’t identify the chat.
 starting with `Use Soft Landing.` to confirm checks. In all chats mode,
 the quota check still runs but a pause reminder may be unavailable.
 
-To change the default 20/10 pair, create `~/.codex/soft-landing.json`
+To change the default 20/5 pair, create `~/.codex/soft-landing.json`
 or put the file in your custom `CODEX_HOME`. Keep your existing settings
 if the file is already there. Changes apply at the next check.
 
@@ -196,7 +196,7 @@ To preview the policy separately, ask your agent
 `Soft Landing, check my quota with limits --plugin.` Look
 for the thresholds and a remaining percentage.
 Check trust separately in `/hooks`. If usage is unavailable, save
-manually. Plain `limits` uses 20/10.
+manually. Plain `limits` uses 20/5.
 
 Each check starts a short-lived local Codex app-server. It reads account
 usage without starting a model turn. This adds latency. If Codex reports a
@@ -244,7 +244,7 @@ claude plugin install soft-landing --marketplace c0ntrix/soft-landing --config o
 Check `configApplied`. A value of `false` means the plugin can be
 installed and checking **all chats**. If the setting didn’t stick,
 [confirm selected chats](#confirm-selected-chats) before reloading.
-The two percentage fields are optional and default to 20% and 10%.
+The two percentage fields are optional and default to 20% and 5%.
 
 **Project installs** · `--scope project` and `--scope local` limit
 where Claude Code enables the plugin. In 2.1.358 the marketplace and
@@ -279,12 +279,22 @@ API-key sessions and new chats may have no readings. When
 `/soft-landing-quota` says unavailable, save manually.
 
 At 20% left, the plugin asks Claude to save new progress at most once per
-turn. At 10% it holds a new prompt or stops after the current tool
-batch. A jump straight to 10% can skip the save entirely. Check the
+turn. At 5% it holds a new prompt or stops after the current tool
+batch. A jump straight to 5% can skip the save entirely. Check the
 original chat before retrying anything. After the reset, submit your
 next prompt yourself. Claude Code can put a held prompt back in the
 composer. Check the draft before typing a new command. Use one quota
 integration at a time.
+
+To request a save during a hold, clear the draft and type exactly
+`Soft Landing, save my place.` by itself in the idle Claude Code chat.
+The plugin must recognize a direct submission without attachments.
+Claude still needs quota and permission to write. The tool-batch stop
+still applies. Check for a confirmed save ID before relying on it.
+If the prompt stays held, `/soft-landing-quota off` disables all checks
+for this session. Use `/soft-landing-quota on` to restore them. Neither
+command restores quota. [Review existing notes offline](../INSTALLATION.md#review-a-save-offline)
+if Claude cannot respond.
 
 ### Confirm selected chats
 

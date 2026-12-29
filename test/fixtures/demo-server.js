@@ -72,7 +72,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     if (!warned) {
       assert.match(params.input[0].text, /^SOFT LANDING WARNING:/);
       warned = true;
-      notify('account/rateLimits/updated', quota(90));
+      notify('account/rateLimits/updated', quota(95));
     } else {
       assert.match(params.input[0].text, /^SOFT LANDING HANDOFF:/);
       finish({

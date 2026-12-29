@@ -70,7 +70,10 @@ function thresholds(state) {
   return state.scope + 'Checks on for this chat. Warn at ' + state.warning + '% · Pause at ' + state.pause + '%.';
 }
 
-async function check($, event, next, stateFor, injected) {
+const saveRequest = 'Soft Landing, save my place.';
+const override = ' Clear any restored draft first. /soft-landing-quota off disables checks for this session. Use /soft-landing-quota on to restore them.';
+
+async function check($, event, next, stateFor, injected, saving) {
   let result = await next(event);
   // Other mods can hide the original prompt for privacy and still allow it to run.
   if (result.block || result.preventContinuation || event.agent_id != null) return result;
@@ -96,14 +99,22 @@ async function check($, event, next, stateFor, injected) {
   let turn = state.turn?.id === event.prompt_id ? state.turn : undefined;
   if (usage && usage.held[usage.kind] != null) {
     if (prompt) {
+      // Never relax the batch stop or assume a model turn can still run.
+      if (saving && direct && event.source !== 'sdk' && message === saveRequest &&
+          !event.attachments?.length && !result.suppressOriginalPrompt && !result.additionalContext?.length) {
+        const hint = 'Save only. Use soft-landing:soft-landing in the original project if local writes are allowed. ' +
+          'Do not continue work or retry actions. Omit secrets. Report a confirmed save ID or say the save is unconfirmed.';
+        return { ...result, additionalContext: [hint] };
+      }
       const block = 'Soft Landing held this prompt before it ran. ' + describe(usage) +
-        ' This prompt saved nothing. Check /usage and submit it again in this chat when quota recovers.' + offline;
+        ' This prompt saved nothing. Check /usage and submit it again in this chat when quota recovers.' +
+        ' To request a save, type "' + saveRequest + '" alone. Claude must still be available.' + override + offline;
       return { ...result, block, suppressOriginalPrompt: true };
     }
     // Stopping the invitation itself leaves any earlier reminder intact.
     if (!turn?.activationOnly) state.paused = true;
     const stopReason = 'Soft Landing paused after the tool batch. ' + describe(usage) +
-      ' A save may be missing. Check /usage and verify unconfirmed actions before continuing.' + offline;
+      ' A save may be missing. Check /usage and verify unconfirmed actions before continuing.' + override + offline;
     return { ...result, preventContinuation: true, stopReason };
   }
   if (prompt) {
@@ -171,7 +182,7 @@ export function register(on, options = {}) {
     if (!state || id !== state.sessionId) {
       const selected = options.on_mention_only === true;
       state = {
-        sessionId: id, warning: options.warning_remaining ?? 20, pause: options.pause_remaining ?? 10,
+        sessionId: id, warning: options.warning_remaining ?? 20, pause: options.pause_remaining ?? 5,
         scope: selected ? 'Selected chats by default. ' : 'All chats by default. ',
         mode: selected ? 'waiting' : 'on',
       };
@@ -188,15 +199,24 @@ export function register(on, options = {}) {
   on('command.run', { command: 'soft-landing-quota' }, async ($, event) => configure($, event, stateFor(await $.session.id())));
   // Claude can omit classic source even for another plugin's asUser prompt.
   // Its enclosing submission keeps the origin. Retain no prompt text.
-  let injected = 0;
+  let injected = 0, submissions = 0, saving = false;
   try {
     on('prompt.submit', async ($, event, next) => {
-      if (!event.origin || ['composer', 'bridge', 'sdk'].includes(event.origin.kind)) return next(event);
-      injected++;
+      // Only an idle composer submission with no other payload qualifies.
+      // Older hosts without this event keep the hold and the explicit off command.
+      const external = event.origin && !['composer', 'bridge', 'sdk'].includes(event.origin.kind);
+      if (external) injected++;
+      submissions++;
+      saving = submissions === 1 && event.origin?.kind === 'composer' && event.text?.trim() === saveRequest &&
+        !event.command && !event.attachments?.length && !event.context?.length && !event.isMeta && !event.turnId;
       try { return await next(event); }
-      finally { injected--; }
+      finally {
+        saving = false;
+        submissions--;
+        if (external) injected--;
+      }
     });
   } catch { /* Older hosts can still report the classic source. */ }
-  on('classic.UserPromptSubmit', ($, event, next) => check($, event, next, stateFor, injected > 0));
+  on('classic.UserPromptSubmit', ($, event, next) => check($, event, next, stateFor, injected > 0, saving));
   on('classic.PostToolBatch', ($, event, next) => check($, event, next, stateFor));
 }

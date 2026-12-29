@@ -39,8 +39,8 @@ async function fixture(options, ui, classicOnly = false) {
     async command(args = '', kind = 'composer') {
       return (await handlers['command.run'](host, { args, origin: { kind } })).text;
     },
-    submit(kind, next) {
-      return handlers['prompt.submit'](host, { origin: { kind } }, next);
+    submit(kind, next, extra = {}) {
+      return handlers['prompt.submit'](host, { origin: { kind }, ...extra }, next);
     },
     async event(name, previous = {}, extra = {}) {
       const input = { hook_event_name: name, session_id: session, prompt: 'private message', ...extra };
@@ -63,6 +63,8 @@ test('the two marketplaces install one skill with separate native hooks', () => 
   const claude = json('skills/.claude-plugin/plugin.json');
   const codex = json('skills/.codex-plugin/plugin.json');
   assert.equal(claude.version, version);
+  assert.equal(claude.userConfig.warning_remaining.default, 20);
+  assert.equal(claude.userConfig.pause_remaining.default, 5);
   const optIn = claude.userConfig.on_mention_only;
   assert.equal(optIn.type, 'boolean');
   assert.equal(optIn.title, 'Only when I ask');
@@ -86,7 +88,7 @@ test('Claude warns once per turn across changing limits and still checks for a p
     f.usage(reading);
     assert.deepEqual(await f.event(batch), {});
   }
-  f.usage(window(90), window(99, 'seven_day'));
+  f.usage(window(95), window(99, 'seven_day'));
   const stop = await f.event(batch);
   assert.equal(stop.preventContinuation, true);
   assert.match(stop.stopReason, /7d · 1% remaining.*save may be missing/);
@@ -107,7 +109,7 @@ test('a prompt, batch and quota command show the weekly hold beyond the five-hou
   f.usage(window(98, 'five_hour', iso(hour)), window(95, 'seven_day', iso(140 * hour)));
   const reading = 'Last reported 5h · 2% remaining. Resets 2026-12-26 15:00 UTC. ' +
     'Also waiting on 7d (resets 2027-01-01 10:00 UTC).';
-  assert.equal(await f.command(), allChats + 'Warn at 20% · Pause at 10%. ' + reading);
+  assert.equal(await f.command(), allChats + 'Warn at 20% · Pause at 5%. ' + reading);
   assert.ok((await f.event(prompt)).block.includes(reading));
   assert.ok((await f.event(batch)).stopReason.includes(reading));
   assert.equal(f.reads(), 3);
@@ -121,7 +123,7 @@ test('additional holds use the session threshold and the latest valid held reset
     { ...window(89.8, 'seven_day', iso(3 * day)), label: 'sensitive diagnostics' }, weekly,
     window(89.799, 'seven_day', iso(5 * day)), window(100, 'seven_day', iso(9 * day)));
   const primary = 'Last reported spend estimate · 0% remaining. Resets 2027-01-25 14:00 UTC. ';
-  assert.equal(await f.command(), allChats + 'Warn at 20% · Pause at 10%. ' + primary +
+  assert.equal(await f.command(), allChats + 'Warn at 20% · Pause at 5%. ' + primary +
     'Also waiting on 5h (resets 2026-12-26 15:00 UTC).');
   const reading = primary + 'Also waiting on 7d (resets 2026-12-29 14:00 UTC) ' +
     'and 5h (resets 2026-12-26 15:00 UTC).';
@@ -160,7 +162,7 @@ test('one distinct hold keeps its original copy despite duplicate, warning or in
 
 test('a stopped batch prompts one recovery check after a hold, even when the reading expired', async () => {
   const f = await fixture();
-  f.usage(window(94));
+  f.usage(window(96));
   assert.equal((await f.event(batch)).preventContinuation, true);
   assert.ok((await f.event(prompt)).block);
   f.usage(window(94, 'five_hour', iso(-1)));
@@ -267,12 +269,12 @@ test('Claude only acts on supported numbers with a plausible future reset', asyn
   }
   f.usage(window(110, 'spend_limit'));
   assert.match((await f.event(prompt)).block, /spend estimate · 0%/);
-  f.usage(window(94, 'unknown'), window(90));
-  assert.match((await f.event(prompt)).block, /5h · 10%/);
+  f.usage(window(94, 'unknown'), window(95));
+  assert.match((await f.event(prompt)).block, /5h · 5%/);
 });
 
 test('Claude reports the same side of each threshold as its decision', async () => {
-  const f = await fixture();
+  const f = await fixture({ pause_remaining: 10 });
   for (const [used, left, expected] of [
     [79.96, '20.04', 'allow'], [80.04, '19.96', 'warn'],
     [89.96, '10.04', 'warn'], [90.04, '9.96', 'hold'],
@@ -347,11 +349,11 @@ test('suppressing the original prompt preserves privacy without bypassing quota 
   assert.equal(warning.suppressOriginalPrompt, true);
   assert.equal(warning.additionalContext[0], 'earlier hook');
   assert.match(warning.additionalContext[1], /save progress/);
-  f.usage(window(90));
+  f.usage(window(95));
   const held = await f.event(prompt, previous);
   assert.equal(held.suppressOriginalPrompt, true);
   assert.deepEqual(held.additionalContext, ['earlier hook']);
-  assert.match(held.block, /10% remaining/);
+  assert.match(held.block, /5% remaining/);
 });
 
 test('optional checks start on the opening sentence, cover this prompt and stay in this chat', async () => {
@@ -383,13 +385,13 @@ test('only an invitation confirms activation and tells a missing reading from a 
   assert.deepEqual(await f.event(prompt), {});
   assert.deepEqual(notices, []);
   assert.deepEqual(await f.event(prompt, {}, invite), {});
-  assert.match(notices[0], /Checks on.*Warn at 20% · Pause at 10%.*Waiting for Claude Code/);
+  assert.match(notices[0], /Checks on.*Warn at 20% · Pause at 5%.*Waiting for Claude Code/);
   f.usage(window(14));
   assert.deepEqual(await f.event(prompt, {}, invite), {});
   assert.equal(notices.length, 1);
   f.switchTo('another');
   assert.deepEqual(await f.event(prompt, {}, invite), {});
-  assert.match(notices[1], /Checks on.*Warn at 20% · Pause at 10%.*86% remaining/);
+  assert.match(notices[1], /Checks on.*Warn at 20% · Pause at 5%.*86% remaining/);
   assert.doesNotMatch(notices.join(' '), /private message/);
   f.switchTo('critical');
   f.usage(window(99));
@@ -434,7 +436,7 @@ test('a missing notification surface cannot suppress a warning, a hold or a tool
   f.usage(window(82));
   const warning = await f.event(prompt, {}, { prompt: 'Use Soft Landing. Fix the timeout.' });
   assert.match(warning.additionalContext[0], /18% remaining/);
-  f.usage(window(90));
+  f.usage(window(95));
   assert.equal((await f.event(batch)).preventContinuation, true);
   assert.ok((await f.event(prompt)).block);
 });
@@ -544,7 +546,7 @@ test('a first prompt can enable checks before Claude has reported any usage', as
 
 test('a standalone invitation needs no final punctuation and protects later prompts in this chat', async () => {
   const f = await fixture({ on_mention_only: true });
-  f.usage(window(91));
+  f.usage(window(96));
   for (const value of ['Use Soft Landing', '  USE soft landing\r\n']) {
     f.switchTo(value);
     assert.deepEqual(await f.event(prompt), {});
@@ -573,8 +575,8 @@ test('quotes, other sentences, blocked prompts, subagents and tool output cannot
 
 test('explicit off overrides the opening sentence until the user turns checks on or sets thresholds', async () => {
   const f = await fixture({ on_mention_only: true });
-  f.usage(window(90));
-  assert.match(await f.command('on'), /20%.*10%/);
+  f.usage(window(95));
+  assert.match(await f.command('on'), /20%.*5%/);
   assert.ok((await f.event(prompt)).block);
   await f.command('off');
   const start = { prompt: 'Use Soft Landing. Fix the login timeout.' };
@@ -586,7 +588,7 @@ test('explicit off overrides the opening sentence until the user turns checks on
   f.switchTo('fresh');
   assert.deepEqual(await f.event(prompt), {});
   assert.ok((await f.event(prompt, {}, start)).block);
-  assert.match(await f.command(), /20%.*10%/);
+  assert.match(await f.command(), /20%.*5%/);
 });
 
 test('background submissions with their own IDs cannot reopen a foreground save request', async () => {
@@ -610,4 +612,62 @@ test('background submissions with their own IDs cannot reopen a foreground save 
     assert.deepEqual(next.additionalContext.slice(1), warning.additionalContext);
     assert.deepEqual(await f.event(batch, {}, { prompt_id: 'next' }), {});
   }
+});
+
+test('only a direct standalone save request can pass a critical Claude hold', async () => {
+  const text = 'Soft Landing, save my place.';
+  for (const kind of ['five_hour', 'seven_day']) {
+    const f = await fixture({ on_mention_only: true });
+    const send = (value = text, extra = {}, origin = 'composer', prior = {}) =>
+      f.submit(origin, () => f.event(prompt, prior, { prompt: value, source: 'user' }), { text: value, ...extra });
+    f.usage(window(95, kind));
+    assert.deepEqual(await send(), {});
+    await f.command('on');
+    assert.match((await send('Work')).block, /\/soft-landing-quota off/);
+    const save = await send();
+    assert.equal(save.block, undefined);
+    assert.match(save.additionalContext[0], /save only/i);
+    assert.equal((await f.event(batch)).preventContinuation, true);
+    for (const value of [text + ' Publish it.', '"' + text + '"', text + '\nRun a command', 'save']) {
+      assert.ok((await send(value)).block);
+    }
+    for (const extra of [{ attachments: [{}] }, { isMeta: true }, { turnId: 'other' }, { command: {} }, { context: ['extra'] }]) {
+      assert.ok((await send(text, extra)).block);
+    }
+    assert.ok((await send(text, {}, 'plugin')).block);
+    assert.ok((await send(text, {}, 'composer', { suppressOriginalPrompt: true })).block);
+    assert.ok((await f.event(prompt, {}, { prompt: text, source: 'system' })).block);
+    await f.command('off');
+    assert.deepEqual(await send('Work'), {});
+    await f.command('on');
+    assert.ok((await send('Work')).block);
+    f.usage(window(94.99, kind));
+    assert.ok((await send('Work')).additionalContext);
+    f.usage(window(80, kind));
+    assert.ok((await send('Work')).additionalContext);
+    f.usage(window(79.99, kind));
+    assert.deepEqual(await send('Work'), {});
+    f.usage();
+    assert.deepEqual(await send(), {});
+  }
+});
+
+test('the original pause setting still holds a save without trusted submission metadata', async () => {
+  const f = await fixture({ pause_remaining: 10 });
+  f.usage(window(90));
+  assert.match((await f.event(prompt, {}, { prompt: 'Soft Landing, save my place.' })).block, /\/soft-landing-quota off/);
+});
+
+test('a composer save cannot authorize another submission or carry an attachment', async () => {
+  const f = await fixture();
+  f.usage(window(95));
+  const text = 'Soft Landing, save my place.';
+  const submit = next => f.submit('composer', next, { text });
+  const event = extra => f.event(prompt, {}, { prompt: text, ...extra });
+  assert.ok((await submit(() => event({ attachments: [{ type: 'document' }] }))).block);
+  assert.ok((await submit(() => event({ source: 'sdk' }))).block);
+  assert.ok((await submit(() => submit(() => event()))).block);
+  assert.ok((await event()).block);
+  assert.ok((await submit(() => event())).additionalContext);
+  assert.ok((await event()).block);
 });

@@ -37,7 +37,7 @@ function requestReview() {
   }
   const turn = { id: turnId, status: 'interrupted', items: [message, item] };
   writeFileSync('../history.json', JSON.stringify(scenario === 'gap' ? [] : [turn]));
-  notify('account/rateLimits/updated', quota(90));
+  notify('account/rateLimits/updated', quota(95));
 }
 
 createInterface({ input: process.stdin }).on('line', line => {

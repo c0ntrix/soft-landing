@@ -18,7 +18,7 @@ export const claudeEventLimitMiB = 4;
 /** @type {Readonly<Config>} */
 export const defaults = Object.freeze({
   warningRemaining: 20,
-  handoffRemaining: 10,
+  handoffRemaining: 5,
   mode: 'finish',
   pollSeconds: 60,
   staleSeconds: 180,

@@ -12,7 +12,7 @@ const usage = (usedPercent, resetsAt = reset) => ({ rateLimits: { primary: { use
 const critical = usage(96), healthy = usage(12);
 const invalid = [usage(null), usage(4, 'broken'), { rateLimitsByLimitId: { codex: null } }];
 const denied = { rateLimits: { spendControlReached: true } };
-const policy = (warningRemaining, handoffRemaining) => ({ weekdayThresholds: { timeZone: 'UTC',
+const policy = (warningRemaining, handoffRemaining) => ({ handoffRemaining: 10, weekdayThresholds: { timeZone: 'UTC',
   days: Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(k => [k, { warningRemaining, handoffRemaining }])) } });
 
 function fakeServer({ before = [], during = [], reply = {} }) {
@@ -259,14 +259,14 @@ test('a fresh read can correct initialization, while overlapping evidence needs 
 
 test('initialization cannot change what an event actually measured during the read', async () => {
   const before = [usage(89, reset + 1)];
-  const during = [usage(90)];
+  const during = [usage(95)];
   for (const reply of [{}, ...invalid, new Error('private failure')]) {
-    assert.match((await run({ before, during, reply })).reason, /10% remaining/);
+    assert.match((await run({ before, during, reply })).reason, /5% remaining/);
   }
-  assert.match((await run({ before, during, reply: usage(89) })).reason, /10% remaining/);
+  assert.match((await run({ before, during, reply: usage(89) })).reason, /5% remaining/);
   assert.equal((await run({ before, during, reply: usage(89, reset + 1) })).decision, undefined);
   // The peak before the read must not be copied into an overlapping update.
-  const lower = { before: [usage(90)], during: [usage(89)], reply: usage(89) };
+  const lower = { before: [usage(95)], during: [usage(89)], reply: usage(89) };
   assert.match((await run(lower)).systemMessage, /11% remaining/);
   for (const reply of [{}, ...invalid, new Error('private failure')]) {
     assert.equal((await run({ ...lower, reply })).decision, 'block');
@@ -352,11 +352,11 @@ test('an undated peak cannot carry a weekday policy into a different period', as
 
 test('fresh undated usage survives a late expired period in either order', async () => {
   const expired = usage(98, 1);
-  const recent = usage(93, null);
+  const recent = usage(97, null);
   for (const [during, reply] of [
     [[expired], recent], [[recent], expired], [[expired, recent], {}], [[recent, expired], new Error('private failure')],
   ]) {
-    assert.match((await run({ during, reply })).reason, /7% remaining/);
+    assert.match((await run({ during, reply })).reason, /3% remaining/);
   }
   assert.match((await run({ during: [expired], reply: usage(5, null) })).systemMessage, /could not check/);
 });

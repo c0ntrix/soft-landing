@@ -46,12 +46,12 @@ try {
   const paused = JSON.parse(run('status').stdout);
   assert.equal(paused.status, 'paused');
   assert.match(started.stderr, /20% remaining.*Save requested/);
-  assert.match(started.stderr, /10% remaining.*Pause requested/);
+  assert.match(started.stderr, /5% remaining.*Pause requested/);
   assert.deepEqual(paused.warnings.map(w => w.handoff), [false, true]);
   assert.deepEqual(paused.warnings.map(warning => warning.status), ['accepted', 'accepted']);
   assert.ok(started.stdout.includes('[Progress saved] ' + paused.checkpoint));
   console.log('20% remaining: budget warning accepted.');
-  console.log('10% remaining. Pause requested and progress saved.');
+  console.log('5% remaining. Pause requested and progress saved.');
 
   console.log('\nSimulate edits while paused: change the draft and remove the outline.');
   writeFileSync(join(cwd, 'draft.md'), editedDraft);
