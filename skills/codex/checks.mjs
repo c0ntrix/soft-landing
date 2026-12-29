@@ -122,7 +122,7 @@ export function beginCheck(dir, key, tool, now) {
       release,
       get activationOnly() { return previous?.activationOnly; },
       notified: level => sent(level) || (overlap && level === 'warning' && sent('pause')),
-      remember(level, activationOnly) {
+      remember(level, activationOnly, nearWarning = false) {
         // Other chats may have finished during the live read. Serialize only
         // this short merge, never the network operation or prompt admission.
         const unlock = claim(join(dir, '.updating'), 16);
@@ -163,7 +163,14 @@ export function beginCheck(dir, key, tool, now) {
           const alert = level === 'unknown' && (tool || !previous?.activationOnly)
             ? previous?.alert ?? (['warning', 'pause'].includes(previous?.level) ? previous.level : undefined)
             : undefined;
-          update({ key, at, level, tool, alert, activationOnly, recheck: overlap || undefined });
+          // A warning first seen on the early tool poll gets the same
+          // single escalation check as a prompt warning. Never chain polls.
+          const early = tool && previous?.recheck && !previous.tool && previous.level === 'ok' &&
+            at - previous.at < 60000;
+          const recheck = overlap || nearWarning || (early && level === 'warning');
+          // An extra healthy or failed sample must not postpone the regular poll.
+          const sampledAt = early && (level === 'ok' || level === 'unknown') ? previous.at : at;
+          update({ key, at: sampledAt, level, tool, alert, activationOnly, recheck: recheck || undefined });
         } finally { unlock(); }
       },
     };

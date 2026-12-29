@@ -156,7 +156,11 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
     } catch { result = { level: 'unknown' }; }
     // A tool can load the skill even when the user gave no task. Only
     // inherit that flag for a matching tool turn, never for a new prompt.
-    try { cache.remember?.(result.level, tool ? cache.activationOnly : context.activationOnly); }
+    // Within five percentage points of any active warning, sample the
+    // first tool boundary. Store only the existing recheck flag.
+    const nearWarning = !tool && context.foreground && !context.activationOnly && result.level === 'ok' &&
+      status.windows.some(w => w.usedPercent + (w.profiled ? status.fiveHourPolicy : policy.config).warningRemaining >= 95);
+    try { cache.remember?.(result.level, tool ? cache.activationOnly : context.activationOnly, nearWarning); }
     catch { /* Keep the live decision. */ }
     const activationOnly = tool ? cache.activationOnly : context.activationOnly;
     if (tool && cache.notified?.(result.level)) return {};

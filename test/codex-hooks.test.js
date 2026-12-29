@@ -1118,3 +1118,66 @@ test('default checks warn at 20 and hold at 5 percent in either Codex window', a
     }
   }
 });
+
+test('a near-warning prompt can cross warning and pause on consecutive tools', async t => {
+  const { run, reads, advance, env } = fixture(t);
+  assert.deepEqual(await run(prompt, 24), {});
+  advance(1000);
+  assert.match((await run(tool, 18)).systemMessage, /Asking Codex to save progress/);
+  advance(1000);
+  const pause = await run(tool, 4);
+  assert.match(pause.hookSpecificOutput.additionalContext, /Save now and end this turn/);
+  assert.equal(pause.decision, undefined);
+  assert.deepEqual(await run(tool, 4), {});
+  assert.equal(reads(), 3);
+  const rows = JSON.parse(readFileSync(join(env.PLUGIN_DATA, 'recent-checks.json')));
+  assert.equal(rows[0].level, 'pause');
+});
+
+test('the early poll is bounded and uses each window’s effective warning', async t => {
+  const days = Object.fromEntries('mon tue wed thu fri sat sun'.split(' ').map(day =>
+    [day, { warningRemaining: 35, handoffRemaining: 10 }]));
+  for (const [short, week, expected] of [[40, 24, 2], [80, 20, 2], [41, 21, 1]]) {
+    const { run, reads, home } = fixture(t);
+    writeFileSync(join(home, 'soft-landing.json'), JSON.stringify({
+      warningRemaining: 15, weekdayThresholds: { timeZone: 'UTC', days },
+    }));
+    const sample = { rateLimits: { limitId: 'profile',
+      primary: { windowDurationMins: 300, usedPercent: 100 - short },
+      secondary: { windowDurationMins: 10080, usedPercent: 100 - week },
+    } };
+    assert.deepEqual(await run(prompt, sample), {});
+    for (let i = 0; i < 5; i++) assert.deepEqual(await run(tool, sample), {});
+    assert.equal(reads(), expected);
+  }
+});
+
+test('near-warning checks skip setup and coalesce concurrent tools without repeating alerts', async t => {
+  const { run, ask, reads, delayRead } = fixture(t);
+  await ask('Use Soft Landing.', 'setup', 24);
+  assert.deepEqual(await run(tool, 18, 'setup'), {});
+  assert.equal(reads(), 1);
+  await run(prompt, 24);
+  const finish = await delayRead(tool);
+  assert.deepEqual(await run(tool, 18), {});
+  assert.match((await finish(18)).systemMessage, /save progress/);
+  assert.deepEqual(await run(tool, 17), {});
+  assert.deepEqual(await run(tool, 16), {});
+  assert.equal(reads(), 4);
+});
+
+test('an early healthy or failed poll leaves the original minute boundary intact', async t => {
+  for (const sample of [24, null]) {
+    const { run, reads, advance } = fixture(t);
+    await run(prompt, 25);
+    advance(45000);
+    const result = await run(tool, sample);
+    if (sample === null) assert.match(result.systemMessage, /could not check/);
+    else assert.deepEqual(result, {});
+    advance(14999);
+    assert.deepEqual(await run(tool, 4), {});
+    assert.equal(reads(), 2);
+    advance(1);
+    assert.match((await run(tool, 4)).systemMessage, /save and pause/);
+  }
+});
