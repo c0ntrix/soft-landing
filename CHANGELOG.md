@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0-beta.11
+
+- Keep the default save warning at 20% remaining and lower the default
+  pause threshold from 10% to 5%. Keep custom thresholds.
+- Allow an explicit save request during a Claude Code prompt hold.
+  Remember interrupted tool batches across restarts when private session
+  storage is available. Notify once when quota readings disappear.
+- Search by listed file path, prioritize unconfirmed actions from the
+  interrupted turn and flag competing or unusable saves in compact reviews.
+- Explain Codex quota holds during setup. Add Linux offline regression
+  tests to the release checks.
+
 ## 0.4.0-beta.10
 
 - Search all pages of the desktop or CLI picker by goal or save ID

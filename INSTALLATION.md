@@ -108,17 +108,10 @@ out. [What gets stored](SECURITY.md)
 for saving on request. The desktop menu's Codex check tests the
 connection and quota. It doesn't test chat hooks.
 
-Download the **0.4.0-beta.10** ZIP and its matching checksum.
-[Verify the ZIP](docs/PACKAGE-CHECK.md) before extracting it.
-[Other releases](https://github.com/c0ntrix/soft-landing/releases)
-
-| Package | Download | Checksum |
-| --- | --- | --- |
-| [Standalone skill](#manual-installation) · Linux, Mac or Windows with Node.js 22+ | [ZIP](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.10/soft-landing-0.4.0-beta.10-skill.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.10/soft-landing-0.4.0-beta.10-skill.zip.sha256) |
-| Desktop · Apple silicon Mac | [ZIP](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.10/soft-landing-0.4.0-beta.10-macos-arm64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.10/soft-landing-0.4.0-beta.10-macos-arm64.zip.sha256) |
-| Desktop · Intel Mac | [ZIP](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.10/soft-landing-0.4.0-beta.10-macos-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.10/soft-landing-0.4.0-beta.10-macos-x64.zip.sha256) |
-| Desktop · Windows x64 | [ZIP](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.10/soft-landing-0.4.0-beta.10-windows-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.10/soft-landing-0.4.0-beta.10-windows-x64.zip.sha256) |
-| Source and tests | [ZIP](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.10/soft-landing-0.4.0-beta.10-source.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.10/soft-landing-0.4.0-beta.10-source.zip.sha256) |
+Choose a published version under [Releases](https://github.com/c0ntrix/soft-landing/releases).
+Download the ZIP for your platform and its matching `.sha256` file
+from the same release. [Verify the ZIP](docs/PACKAGE-CHECK.md) before
+extracting it. For the standalone skill, choose `-skill.zip`.
 
 On a Mac, check **Apple menu → About This Mac**. On Windows, choose x64
 for a 64-bit Intel or AMD processor. The

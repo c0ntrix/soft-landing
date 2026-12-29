@@ -20,10 +20,10 @@ Early betas used different activation rules and may not display the
 selected mode. If an update isn't requested, keep the installed version
 and report which checks remain unverified.
 
-## Optional plugin pin for a new install
+## Optional plugin pin for the previous Beta 10 release
 
 The unpinned commands below follow the default branch (`main`, currently
-20% warning / 5% hold). To request [Beta 10](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.10)
+20% warning / 5% hold). To request the older [Beta 10](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.10)
 instead, say **“Install the Beta 10 plugin for selected chats”** or
 **“Install the Beta 10 plugin for all chats.”** Its defaults are 20% / 10%
 remaining. Preserve custom thresholds. Opening an older guide alone

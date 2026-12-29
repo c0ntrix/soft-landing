@@ -1,16 +1,27 @@
-## Soft Landing 0.4.0-beta.10
+## Soft Landing 0.4.0-beta.11
 
-**Find a saved task by goal or ID.** In the desktop menu, choose **4**
-and open the project folder. You can also run `status --pick` offline.
-At the task number prompt, type `/release` to search all pages for
-“release”, or type `/` followed by part of a save ID. Choose a number
-to review that save. Enter `/` alone to clear the filter.
+**The default pause moves from 10% to 5% remaining.** The save warning
+stays at 20%. Custom settings still apply. To keep the earlier margin,
+set 20/10 explicitly. Codex explains holds during setup. During ongoing
+work it can ask the model to save and pause. Verify the save ID before
+assuming the work is safe.
 
-When long notes would scroll off screen, the picker first shows a
-compact review with the selected goal, file checks and what to verify.
-For supervised Codex tasks, resume now flags conflicting tool history
-and warns if a complete turn history lacks the expected checkpoint.
-Check uncertain actions before retrying them.
+**Claude Code** can accept a save request during a hold. In an idle
+composer, send `Soft Landing, save my place.` alone, without attachments.
+This requires host support and enough quota for a reply. After an
+interrupted tool batch, reopening the same chat in the same project can
+restore a reminder to verify the last action when private storage is
+available. If previously reported limits disappear, a one-time notice
+points to `/usage`. Missing readings alone do not block work.
+
+**Find a save by file.** In desktop option **4** or `status --pick`,
+type `/draft.md` to filter by listed path, goal or ID. Select a number.
+The compact desktop review flags competing saves and notes that cannot
+be handed off. When reviewing an interrupted task, check unconfirmed
+actions from that turn before retrying anything.
+
+Linux now runs the offline regression suite alongside the Windows and
+macOS package checks.
 
 ### Install in your chat
 
@@ -35,24 +46,24 @@ For selected chats, begin your first prompt with `Use Soft Landing.`
 In an idle chat you can send it on its own to check the setup.
 
 Both plugins ask for a save at **20%** left and hold new prompts at
-**10%**. [Change either threshold](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.10/README.md#when-should-it-pause).
+**5%**. [Change either threshold](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.11/README.md#when-should-it-pause).
 A sudden drop or missing reading can leave you without a save.
 
-The install request follows `main`. To [install this version manually](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.10/docs/AGENT-SETUP.md),
-use `c0ntrix/soft-landing@v0.4.0-beta.10` for the Codex marketplace or
-`c0ntrix/soft-landing#v0.4.0-beta.10` for Claude Code.
+The install request follows `main`. To [install this version manually](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.11/docs/AGENT-SETUP.md),
+use `c0ntrix/soft-landing@v0.4.0-beta.11` for the Codex marketplace or
+`c0ntrix/soft-landing#v0.4.0-beta.11` for Claude Code.
 
 ### Updating
 
-[Update the plugin](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.10/docs/AGENT-SETUP.md#update-or-remove).
+[Update the plugin](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.11/docs/AGENT-SETUP.md#update-or-remove).
 Review both Codex hooks again. In Claude Code, refresh the marketplace
 before updating the plugin. If you saved an offline command, [check
-its path and version](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.10/docs/CLI.md#find-the-command)
+its path and version](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.11/docs/CLI.md#find-the-command)
 after updating.
 
 ### Downloads
 
-Choose an asset under **Assets** and [verify it](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.10/docs/PACKAGE-CHECK.md)
+Choose an asset under **Assets** and [verify it](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.11/docs/PACKAGE-CHECK.md)
 with the matching `.sha256` file.
 
 | ZIP ending | Use it for |
@@ -67,5 +78,5 @@ Desktop packages include Node.js and unsigned launchers. Extract into
 an empty folder and run **OPEN** for the menu. Choose **6** for an offline
 demo. **INSTALL** adds a desktop shortcut and the Codex skill.
 
-[Updating the desktop tools](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.10/INSTALLATION.md#update) ·
-[What we tested](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.10/docs/TEST-REPORT.md)
+[Updating the desktop tools](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.11/INSTALLATION.md#update) ·
+[What we tested](https://github.com/c0ntrix/soft-landing/blob/v0.4.0-beta.11/docs/TEST-REPORT.md)
