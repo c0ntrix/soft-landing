@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0-beta.10
+
+- Search all pages of the desktop or CLI picker by goal or save ID
+  with `/text`. Review long saves in a compact overview before opening
+  the full notes.
+- Keep unconfirmed actions visible when Codex history contains
+  conflicting tool records. Warn if a complete turn history omits the
+  expected checkpoint. Keep the local notes available for review.
+- Show the configured Codex mode and offline review command when a
+  quota check fails. Distinguish an invalid `CODEX_BIN` path from a
+  connection problem and flag missing plugin modules on hook startup.
+- Keep Claude Code background prompts from triggering a second save
+  warning for the same foreground task.
+
 ## 0.4.0-beta.9
 
 - Recognize when a link leads to a different release after a branch

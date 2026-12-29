@@ -1,5 +1,18 @@
 # What we tested
 
+## Finding an older save after upgrading to 0.4.0-beta.10
+
+In a disposable Linux profile, we used the standalone skill from the
+beta.9 source tag to save a release review and eleven unrelated tasks.
+We edited the draft, moved the old skill aside and extracted the
+beta.10 skill ZIP. The project stayed in its original folder.
+
+In `status --pick`, entering `/r18` found the older goal “Release R18”.
+Choosing `1` showed its original save ID, the pending receipt check
+and the changed draft. Project and save contents matched byte for byte
+before and after review. This offline check used Node.js 24.24.0 and
+did not measure how quickly a person could resume work.
+
 ## Which release does the receipt belong to?
 
 In a temporary Git repository, `current` linked to version 2.3.
