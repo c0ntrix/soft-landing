@@ -43,20 +43,26 @@ test('a Mac launcher with a minimal PATH finds the standalone CLI and skips unus
 });
 
 test('setup separates installation readiness from quota and never starts a turn', async () => {
-  for (const scenario of ['ready', 'low', 'missing', 'api-key', 'disconnected']) {
+  for (const scenario of ['ready', 'low', 'blocked', 'missing', 'api-key', 'disconnected']) {
     const calls = []; let closed = false;
     const result = await doctor({ executable: () => 'fixture', rpcFactory: () => Object.assign(new EventEmitter(), {
       async initialize() { if (scenario === 'disconnected') throw new Error('offline'); },
       async request(method) {
         calls.push(method);
         if (method === 'account/read') return { account: { type: scenario === 'api-key' ? 'apiKey' : 'chatgpt' } };
-        if (method === 'account/rateLimits/read') return scenario === 'missing' ? {} : { rateLimits: { limitId: 'codex', primary: { usedPercent: scenario === 'low' ? 95 : 0, windowDurationMins: 300, resetsAt: Date.now() / 1000 + 3600 } } };
+        if (method === 'account/rateLimits/read') return scenario === 'missing' ? {} : { rateLimits: { limitId: 'codex', spendControlReached: scenario === 'blocked', primary: { usedPercent: scenario === 'low' ? 95 : 0, windowDurationMins: 300, resetsAt: Date.now() / 1000 + 3600 } } };
         throw new Error('Unexpected operation');
       },
       async close() { closed = true; }
     }) });
-    assert.equal(result.ok, ['ready', 'low'].includes(scenario));
+    assert.equal(result.ok, ['ready', 'low', 'blocked'].includes(scenario));
     assert.equal(result.canStart, scenario === 'ready');
+    const checks = result.checks.join(' ');
+    if (scenario === 'low') assert.match(checks, /5-hour window: 5% remaining .*reset (?!unknown).+Default pause threshold/);
+    if (scenario === 'blocked') {
+      assert.match(checks, /Codex reports an account limit/);
+      assert.doesNotMatch(checks, /pause threshold|remaining/);
+    }
     if (result.ok) assert.match(result.checks.join(' '), /Chat hooks and the Codex sandbox were not tested/);
     assert.equal(closed, true);
     assert.ok(calls.every(method => method.startsWith('account/')));

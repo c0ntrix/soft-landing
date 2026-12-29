@@ -1,5 +1,6 @@
 import { AppServer } from './rpc.js';
-import { LimitMonitor } from './limits.js';
+import { windowLabel } from './runs.js';
+import { LimitMonitor, percentage } from './limits.js';
 import { defaults } from './config.js';
 import { findCodex } from './environment.js';
 import { assertSameHome, checkedOwner } from './profile.js';
@@ -42,11 +43,24 @@ export async function doctor({ rpcFactory = () => new AppServer(), executable = 
     if (Number(process.versions.node.split('.')[0]) < 22) throw new Error('Node.js 22 or later is required. Use the complete download for your operating system.');
     result.codex = executable();
     rpc = rpcFactory();
-    const limits = await readQuotaOnce(rpc, new LimitMonitor(defaults), { checks: result.checks, menu });
+    const monitor = new LimitMonitor(defaults);
+    const limits = await readQuotaOnce(rpc, monitor, { checks: result.checks, menu });
     result.canStart = limits.canStart;
     result.limitHealth = limits.health;
+    // A usage block can coexist with high percentages or incomplete readings.
+    if (monitor.ordinaryUsageBlocked) result.checks.push('Ordinary usage is blocked until Codex confirms recovery.');
+    else if (limits.blocked) result.checks.push('Codex reports an account limit.');
     if (limits.health === 'unknown') throw new Error('Quota data is missing or incomplete. Check your connection and try again.');
-    result.checks.push(limits.canStart ? 'Enough quota to start.' : 'Insufficient quota to start. Check again later.');
+    if (limits.canStart) result.checks.push('Enough quota to start.');
+    else if (limits.blocked) result.checks.push('Check account limits in Codex, then run this check again.');
+    else {
+      for (const w of limits.windows) {
+        if (w.severity !== 'handoff') continue;
+        const reset = Number.isFinite(w.resetsAt) ? new Date(w.resetsAt * 1000).toLocaleString() : 'unknown';
+        result.checks.push(`${windowLabel(w)}: ${percentage(w.remaining, w.usedPercent)} remaining | reset ${reset}`);
+      }
+      result.checks.push('Default pause threshold reached. Recheck quota before starting.');
+    }
     result.checks.push('No model call was made. Chat hooks and the Codex sandbox were not tested.');
     result.ok = true;
   } catch (error) { result.error = error.message; }

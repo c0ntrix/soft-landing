@@ -366,3 +366,14 @@ test('damaged saved policy data cannot silently disable future warnings or quota
     }
   }
 });
+
+test('doctor distinguishes a usage block from a low quota without another request', t => {
+  const { cwd, log, original, invoke } = accountFixture(t);
+  const denied = { ...original, CODEX_HOME: cwd, TEST_SERVER_HOME: cwd };
+  const setup = invoke(['doctor'], denied);
+  assert.equal(setup.status, 0, setup.stderr);
+  assert.match(setup.stdout, /Ordinary usage is blocked until Codex confirms recovery/);
+  assert.doesNotMatch(setup.stdout, /Insufficient quota|Enough quota|Ready for/);
+  assert.match(setup.stdout, /New Codex tasks are on hold/);
+  assert.equal(readFileSync(log, 'utf8'), 'initialize\ninitialized\naccount/read\naccount/rateLimits/read\n');
+});
