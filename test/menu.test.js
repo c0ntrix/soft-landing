@@ -1322,3 +1322,39 @@ test('the picker separates a quota hold, a save request and an unconfirmed submi
     assert.doesNotMatch(stdout, /Send again|Resume this task/);
   }
 });
+
+test('the picker filters across pages by goal or ID and still requires an explicit choice', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft landing find '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = realpathSync.native(root);
+  for (let i = 1; i <= 30; i++) {
+    const store = new RunStore(cwd, 'task-' + i);
+    store.save({
+      cwd, status: 'paused', goal: i <= 2 ? 'Release [R18]' : 'Checkout tests',
+      updatedAt: new Date(Date.UTC(2026, 0, i)).toISOString(),
+      checkpoint: { nextStep: i === 1 ? 'Verify receipt' : 'Private step' },
+    });
+    if (i === 30) writeFileSync(join(store.dir, 'state.json'), '{');
+  }
+  const ask = answer => ['Task number', answer];
+  for (const cli of [true, false]) {
+    const options = cli ? { columns: 40, rows: 24, entry: join(menu, '..', 'cli.js'), args: ['status', '--pick'] }
+      : { columns: 80, rows: 24 };
+    const { stdout, stderr } = await offlineMenu(root, cwd, [
+      ...(cli ? [] : [['Choose: ', '4'], ['Project folder', cwd]]),
+      ask('n'), ask('/[r18]'), ask('/Private step'), ask('/'), ask('/TASK-9'), ask('/[R18]'), ask('2'),
+      ...(cli ? [] : [[resumePrompt, 'n']]),
+    ], options);
+    const pages = stdout.split('Task number');
+    assert.match(pages[0], /\/text/);
+    assert.match(pages[2], /task-2[\s\S]*task-1/);
+    assert.doesNotMatch(pages[2], /Checkout tests/);
+    assert.match(pages[2], /unreadable save may be newer/i);
+    assert.match(pages[3], /No matches/);
+    assert.match(pages[4], /1–8 of 30|1–7 of 30/);
+    assert.match(pages[5], /task-9/);
+    assert.match(pages.at(-1), /Verify receipt/);
+    assert.doesNotMatch(stdout, /Private step/);
+    assert.equal(stderr, '');
+  }
+});

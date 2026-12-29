@@ -44,7 +44,10 @@ node "/path/to/cli.js" --version
 node "/path/to/cli.js" status --pick
 ```
 
-Choose the task by number. You’ll see its saved notes, file changes and
+To find an older task, type `/release` at the task number prompt to
+filter all pages by part of a goal or save ID. Matching ignores case.
+Enter `/` to clear the filter. Choose a number from the displayed list,
+even for a single match. You’ll see its saved notes, file changes and
 any unconfirmed actions. The list includes private supervised tasks.
 The [desktop menu](../INSTALLATION.md#review-a-save-offline) also works
 without an agent.

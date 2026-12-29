@@ -29,9 +29,10 @@ export async function pickTask(folder, { exit = 'back', onEmpty } = {}) {
   return state;
 }
 
-async function chooseTask(runs, exit) {
-  const warning = runs.some(run => run.status === 'unreadable') ? 'An unreadable save may be newer.'
-    : runs.some(run => !run.at && run.id.startsWith(portablePrefix)) ? 'An undated save may be newer.' : '';
+async function chooseTask(all, exit) {
+  let runs = all;
+  const warning = all.some(run => run.status === 'unreadable') ? 'An unreadable save may be newer.'
+    : all.some(run => !run.at && run.id.startsWith(portablePrefix)) ? 'An undated save may be newer.' : '';
   // Leave room for the wrapped range, navigation keys and warning on small screens.
   const reserved = ((stdout.columns || 80) <= 40 ? 8 : 6) + (warning ? 2 : 0);
   const pageSize = Math.max(2, Math.min(8, Math.floor(((stdout.rows || 24) - reserved) / 2)));
@@ -41,8 +42,12 @@ async function chooseTask(runs, exit) {
     const compact = width < 40;
     const end = Math.min(first + pageSize, runs.length);
     const range = runs.length > pageSize ? `${first + 1}–${end} of ${runs.length}` : '';
-    const heading = ['Saved tasks', 'Most recent first', range].filter(Boolean).join('   ·   ');
-    const brief = ['Saved tasks', range].filter(Boolean).join(compact ? '\n' : '   ·   ');
+    const filtered = runs !== all;
+    const title = filtered ? (runs.length ? 'Matches' : 'No matches') : 'Saved tasks';
+    const hint = filtered ? '/ to clear' : '/text finds goal or ID';
+    const heading = [title, 'Most recent first', range, hint].filter(Boolean).join('   ·   ');
+    const label = title + ' · ' + hint;
+    const brief = [label.length <= width ? label : title, range].filter(Boolean).join('\n');
     console.log('\n' + highlight(heading.length <= width ? heading : brief) + '\n');
     for (let i = first; i < end; i++) {
       const run = runs[i];
@@ -51,7 +56,7 @@ async function chooseTask(runs, exit) {
       const prefix = compact ? '  ' : '  ' + status + ' | ';
       console.log(highlight(number, 'cyan') + prefix + shortGoal(run, width - number.length - prefix.length));
       const detail = compact ? status : localTime(run.at);
-      const id = runs.length > 1 ? plain(run.id).replace(/\s+/g, ' ').slice(-8) : '';
+      const id = all.length > 1 ? plain(run.id).replace(/\s+/g, ' ').slice(-8) : '';
       const info = [detail, id].filter(Boolean).join(compact ? ' · ' : '   ·   ');
       if (info) console.log('   ' + (info.length + 3 <= width ? info : shortGoal({ goal: detail }, width - 3)));
     }
@@ -63,6 +68,13 @@ async function chooseTask(runs, exit) {
     if (prompt.length > width) console.log(options.replaceAll(', ', '\n'));
     const answer = (await ask(prompt.length <= width ? prompt : 'Task number: '))?.toLowerCase();
     if (!answer || answer === '0') return;
+    if (answer.startsWith('/')) {
+      const query = answer.slice(1).trim();
+      runs = query ? all.filter(run => run.id.toLowerCase().includes(query) ||
+        plain(run.goal || '').replace(/\s+/g, ' ').toLowerCase().includes(query)) : all;
+      first = 0;
+      continue;
+    }
     if (next && answer === 'n') { first += pageSize; continue; }
     if (previous && answer === 'p') { first -= pageSize; continue; }
     const index = Number(answer) - 1;
