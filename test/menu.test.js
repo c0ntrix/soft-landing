@@ -1417,3 +1417,30 @@ test('the picker skips unsafe path metadata but still finds later project files'
   assert.match(pages[1], /Some saved paths were not searched/);
   assert.match(pages[2], /Check totals/);
 });
+
+test('an interrupted submission stays visible ahead of older unconfirmed tools', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft-landing-interrupted-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = realpathSync.native(root);
+  const store = new RunStore(cwd, 'review');
+  const tools = {};
+  for (let i = 0; i < 9; i++) {
+    tools['old-' + i] = { type: 'commandExecution', turnId: 'prior', status: 'outcome-unknown',
+      command: 'old command ' + i + ' ' + 'x'.repeat(2000) };
+  }
+  tools.submit = { type: 'mcpToolCall', status: 'outcome-unknown', target: 'review / submit', turnId: 'latest' };
+  store.save({ cwd, status: 'interrupted', lastTurnId: 'latest', goal: 'Request review', tools,
+    checkpoint: { source: 'agent', nextStep: 'Submit the draft' } });
+  const before = store.load();
+  for (const cli of [true, false]) {
+    const { stdout } = await offlineMenu(root, cwd, [
+      ...(cli ? [] : [['Choose: ', '4'], ['Project folder', cwd]]),
+      ['Task number', '1'], ['Enter for details', '0'],
+    ], { columns: 40, rows: 16, ...(cli && { entry: join(menu, '..', 'cli.js'), args: ['status', '--pick'] }) });
+    const screen = stdout.slice(stdout.indexOf('Selected task'), stdout.indexOf('Enter for details'));
+    assert.match(screen, /Unconfirmed +review \/ submit/);
+    assert.match(screen, /Next +Verify before retrying/);
+    assert.doesNotMatch(stdout, /Submit the draft|Resume this task/);
+  }
+  assert.deepEqual(store.load(), before);
+});

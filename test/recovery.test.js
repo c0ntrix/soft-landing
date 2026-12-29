@@ -395,3 +395,22 @@ test('live events distinguish turns even for the same tool and opaque IDs resemb
   assert.equal(Object.values(state.tools).filter(tool => tool.status === 'completed').length, 1);
   assert.deepEqual(recoverActions(state, [{ id: 'second', items: [item] }]), []);
 });
+
+test('the interrupted turn gets space in both bounded previews and the continuation prompt', () => {
+  const state = { id: 'review', lastTurnId: 'last', tools: {} };
+  for (let i = 0; i < 9; i++) {
+    observeTool(state, { type: 'commandExecution', id: 'old-' + i, command: 'older ' + 'x'.repeat(i === 7 ? 900 : 2200) });
+  }
+  recoverActions(state, [{ id: 'last', items: [
+    { type: 'mcpToolCall', id: 'submit', server: 'review', tool: 'submit', status: 'inProgress' },
+  ] }]);
+  assert.equal(state.tools.submit.recoveredFromTurn, 'last');
+  const facts = JSON.parse(continuationPrompt(state).split('\n')[1]);
+  assert.ok(facts.uncertainTools.submit);
+  assert.ok(facts.omittedUncertainTools > 0);
+  assert.equal(Object.keys(facts.uncertainTools).length + facts.omittedUncertainTools, 10);
+  for (const preview of [formatRunSummary(state), taskPreview(state)]) {
+    assert.match(preview, /8 of 10 unconfirmed actions/);
+    assert.match(preview, /review \/ submit[\s\S]*older/);
+  }
+});

@@ -451,21 +451,37 @@ export function needsVerification(tool) {
   return Boolean(tool) && (toolOutcome(tool) === 'outcome-unknown' || possiblePartialEffects(tool));
 }
 
-function pendingActions(tools) {
+// Give the interrupted turn space before applying preview and prompt limits.
+// Keep the original order within each group. Recovery time is not execution time.
+export function actionsToVerify(state) {
+  const turn = state.startPending ? state.pendingHistoryTurnId : state.turnId ?? state.lastTurnId;
+  const current = [], other = [];
+  for (const entry of Object.entries(state.tools || {})) {
+    const tool = entry[1];
+    if (!needsVerification(tool)) continue;
+    const origin = tool.turnId ?? tool.recoveredFromTurn ?? tool.unconfirmedTurnId;
+    if (turn && origin === turn) current.push(entry);
+    else other.push(entry);
+  }
+  return current.concat(other);
+}
+
+function pendingActions(state) {
   // The full commands stay in state.json, including those recovered only
   // from thread history. Leave room for the objective and checkpoint.
   let remaining = 16_000, omitted = 0;
-  const records = [];
-  for (const [id, tool] of Object.entries(tools)) {
-    if (!needsVerification(tool)) continue;
+  const selected = new Map();
+  for (const [id, tool] of actionsToVerify(state)) {
     const record = tool.command?.length > 2000
       ? { ...tool, command: tool.command.slice(0, 2000), commandTruncated: true } : { ...tool };
     if (possiblePartialEffects(tool)) record.possiblePartialEffects = true;
     const size = Buffer.byteLength(JSON.stringify([id, record]));
     if (size > remaining) { omitted++; continue; }
     remaining -= size;
-    records.push([id, record]);
+    selected.set(id, record);
   }
+  // Priority controls inclusion only. Preserve the recorded order in the prompt.
+  const records = Object.keys(state.tools).filter(id => selected.has(id)).map(id => [id, selected.get(id)]);
   return { uncertainTools: Object.fromEntries(records), omittedUncertainTools: omitted || undefined };
 }
 
@@ -480,7 +496,7 @@ export function continuationPrompt(state, needsAttention = state.needsAttention)
   const review = outcomeWarning(state);
   const { goal: originalGoal, checkpoint, resumeInspection: inspection, lastTurnCheckpointSaved,
     invalidCheckpoint, checkpointSaveFailed, toolActivitySinceCheckpoint, priorGuidance, unconfirmedResumePrompt, historyIncomplete } = state;
-  const evidence = { originalGoal, checkpoint, inspection, ...pendingActions(state.tools), lastTurnCheckpointSaved, historyIncomplete,
+  const evidence = { originalGoal, checkpoint, inspection, ...pendingActions(state), lastTurnCheckpointSaved, historyIncomplete,
     invalidCheckpoint, checkpointSaveFailed, toolActivitySinceCheckpoint, needsAttention, priorGuidance, unconfirmedResumePrompt };
   const folder = '.soft-landing/runs/' + state.id;
   return [

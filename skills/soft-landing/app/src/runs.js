@@ -1,4 +1,4 @@
-import { checkpointSaveWarning, laterTurnWarning, needsVerification, outcomeWarning, possiblePartialEffects } from './recovery.js';
+import { actionsToVerify, checkpointSaveWarning, laterTurnWarning, outcomeWarning, possiblePartialEffects } from './recovery.js';
 import { existsSync, readdirSync } from 'node:fs';
 import { RunStore, runsRoot, compareCheckpointFiles, portablePrefix } from './store.js';
 import { formatFiveHourPolicy, percentage } from './limits.js';
@@ -141,7 +141,7 @@ export function mayBeActive(state) {
 }
 
 export function reviewDetails(state) {
-  const pending = state.tools && Object.entries(state.tools).filter(([, tool]) => needsVerification(tool));
+  const pending = state.tools && actionsToVerify(state);
   const actions = pending?.slice(0, 8).map(([id, tool]) => {
     const text = String(tool.command || tool.target || '');
     const shortened = text.length > 240;
