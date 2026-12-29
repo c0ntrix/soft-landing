@@ -1,10 +1,11 @@
 import { readdirSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { stdout } from 'node:process';
 import { checkedFolder } from './inputs.js';
 import { relativeFile } from './portable.js';
 import { ask } from './menu-input.js';
 import { listRuns, taskHeading } from './runs.js';
-import { portablePrefix, RunStore, runsRoot } from './store.js';
+import { inspectCheckpointFiles, portablePrefix, RunStore, runsRoot } from './store.js';
 import { highlight, localTime, plain, shortGoal, statusLabel, previewOverflows, taskOverview, taskPreview } from './terminal.js';
 
 export async function pickTask(folder, { exit = 'back', onEmpty } = {}) {
@@ -112,15 +113,29 @@ async function chooseTask(all, exit) {
 
 // Keep short reviews and redirected output uninterrupted. On a small
 // terminal, wait before the full notes scroll the selection out of sight.
-export async function showPickedTask(state, files, compactWarning) {
-  const details = taskPreview(state, files);
+export async function showPickedTask(folder, state, files, compactWarning) {
+  let refreshed = false;
+  let details = taskPreview(state, files);
   const columns = stdout.columns || 80;
   if (stdout.isTTY && previewOverflows(details, columns, (stdout.rows || 24) - 4)) {
     console.log('\n' + taskOverview(state, files, columns));
     const warning = compactWarning?.();
     if (warning) console.log(highlight(warning, 'yellow'));
-    if (await ask('Enter for details, 0 to cancel: ') !== '') return false;
+    if (await ask('Enter for details, 0 to cancel: ') !== '') return;
+    if (state.kind === 'portable') {
+      const cwd = checkedFolder(folder);
+      // Portable saves are immutable. Never substitute new notes under the same ID.
+      let current;
+      try { current = new RunStore(cwd, state.id).load(); }
+      catch { /* An archived or unreadable selection needs a fresh choice. */ }
+      if (!isDeepStrictEqual(current, state)) {
+        throw new Error('The selected save changed or is unavailable. Reopen the list and select a save again.');
+      }
+      files = inspectCheckpointFiles(cwd, state.checkpoint);
+      details = taskPreview(state, files);
+      refreshed = true;
+    }
   }
   console.log(details);
-  return true;
+  return { files, refreshed };
 }

@@ -270,7 +270,12 @@ async function pickStatus(path) {
   if (!state) return;
   const warning = statusWarning(folder.cwd, state, true);
   if (warning) console.log(warning);
-  if (!await showPickedTask(state, inspectCheckpointFiles(folder.cwd, state.checkpoint))) return;
+  const review = await showPickedTask(folder, state, inspectCheckpointFiles(folder.cwd, state.checkpoint));
+  if (!review) return;
+  if (review.refreshed) {
+    const latest = statusWarning(folder.cwd, state, true);
+    if (latest && latest !== warning) console.log(latest);
+  }
   console.log('\nSave ID: ' + plain(state.id));
   if (canReviewPortable(folder.cwd, state)) console.log(reviewPrompt(state.id));
 }

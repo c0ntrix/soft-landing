@@ -1470,3 +1470,60 @@ for (const [columns, rows] of [[40, 16], [80, 24]]) {
     assert.deepEqual(observed, warnings);
   });
 }
+
+for (const cli of [true, false]) {
+  test(`${cli ? 'status --pick' : 'desktop'} refreshes the chosen portable save after the overview`, async t => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft-landing-refresh-')));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    for (const change of ['file', 'newer', 'none', 'cancel', 'archive', 'replace', 'folder']) {
+      const cwd = join(root, change);
+      mkdirSync(cwd);
+      const draft = join(cwd, 'draft.md');
+      writeFileSync(draft, 'original');
+      const { call } = checkpointTools(cwd);
+      const save = note => JSON.parse(call('save_checkpoint', {
+        goal: 'Review the draft', files: ['draft.md'], completed: [note, 'Details '.repeat(150)], nextStep: 'Check receipt.',
+      })).id;
+      const id = save('Original notes');
+      const dir = new RunStore(cwd, id).dir;
+      const invalid = ['archive', 'replace', 'folder'].includes(change);
+      const handoff = !invalid && change !== 'cancel';
+      const snapshot = () => readdirSync(cwd, { recursive: true, withFileTypes: true })
+        .filter(e => e.isFile()).map(e => [join(e.parentPath, e.name), readFileSync(join(e.parentPath, e.name))])
+        .sort(([a], [b]) => a.localeCompare(b));
+      let expected;
+      const mutate = () => {
+        if (change === 'file') writeFileSync(draft, 'changed');
+        if (change === 'newer') save('Replacement notes');
+        if (change === 'archive') renameSync(dir, join(root, 'archived'));
+        if (change === 'replace') {
+          const file = join(dir, 'state.json');
+          writeFileSync(file, readFileSync(file, 'utf8').replace('Original notes', 'Replacement notes'));
+        }
+        if (change === 'folder') {
+          const old = join(root, 'old');
+          renameSync(cwd, old);
+          cpSync(old, cwd, { recursive: true });
+        }
+        expected = snapshot();
+      };
+      const { stdout, stderr } = await offlineMenu(root, root, [
+        ...(cli ? [] : [['Choose: ', '4'], ['Project folder', cwd]]),
+        ['Task number', '1'], ['Enter for details', change === 'cancel' ? '0' : '', mutate],
+        ...(!cli && handoff ? [['Press Enter to return', '']] : []),
+      ], { columns: 40, rows: 16, ...(cli && { entry: join(menu, '..', 'cli.js'),
+        args: ['status', '--pick', '--cwd', cwd], expectedCode: invalid ? 1 : 0 }) });
+      assert.deepEqual(snapshot(), expected, change);
+      const details = stdout.split('Enter for details')[1];
+      assert.doesNotMatch(details, /Replacement notes/);
+      if (!handoff) {
+        assert.doesNotMatch(details, /Saved notes|Copy to a chat|review_checkpoint/);
+        if (invalid) assert.match(stderr, /changed or is unavailable/i);
+        continue;
+      }
+      assert.match(details, change === 'file' ? /Changed +draft.md/ : /Unchanged +draft.md/);
+      if (change === 'newer') assert.match(details, /same goal/);
+      assert.ok(details.split('Copy to a chat')[1]?.includes(id));
+    }
+  });
+}

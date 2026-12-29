@@ -87,15 +87,17 @@ async function taskSettings({ allowFile = true } = {}) {
   }
 }
 
-async function showCheckpoint(cwd, run, files = inspectCheckpointFiles(cwd, run.checkpoint)) {
+async function showCheckpoint(folder, run, files = inspectCheckpointFiles(folder.cwd, run.checkpoint)) {
+  const { cwd } = folder;
   if (run.status === 'unreadable') throw new Error(run.error);
   // Recheck before offering a handoff: another save can arrive during review.
-  if (!await showPickedTask(run, files, () => {
+  const review = await showPickedTask(folder, run, files, () => {
     if (run.cwd && !sameWorkspace(run.cwd, cwd)) return 'Offline only: open original folder.';
     if (run.kind !== 'portable') return;
     if (!canReviewPortable(cwd, run)) return 'Offline only: cannot share notes.';
     return relatedSaveWarning(cwd, run, { compact: true });
-  })) return;
+  });
+  if (!review) return;
   if (run.kind !== 'portable' && run.config && Object.keys(run.config).length) {
     try {
       const config = validateConfig(run.config);
@@ -103,7 +105,7 @@ async function showCheckpoint(cwd, run, files = inspectCheckpointFiles(cwd, run.
       console.log(accessNotice(config));
     } catch { console.log('Saved settings are invalid. Review the configuration before resuming.'); }
   }
-  return files;
+  return review.files;
 }
 
 async function showExample() {
@@ -143,7 +145,7 @@ async function savedTasks(folder) {
   } });
   if (!run) return;
   console.log();
-  const reviewedFiles = await showCheckpoint(cwd, run);
+  const reviewedFiles = await showCheckpoint(folder, run);
   if (reviewedFiles === undefined) return;
   const moved = run.cwd && !sameWorkspace(run.cwd, cwd);
   if (moved || run.kind === 'portable') {
@@ -197,7 +199,7 @@ async function savedTasks(folder) {
         }
         if (!(error instanceof PreviewChanged)) throw error;
         console.log('\n' + error.message + '\n');
-        context.reviewedFiles = await showCheckpoint(cwd, run, error.files);
+        context.reviewedFiles = await showCheckpoint(folder, run, error.files);
         if (context.reviewedFiles === undefined) return;
         continue;
       }
