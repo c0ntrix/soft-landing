@@ -20,6 +20,46 @@ Early betas used different activation rules and may not display the
 selected mode. If an update isn't requested, keep the installed version
 and report which checks remain unverified.
 
+## Optional plugin pin for a new install
+
+The unpinned commands below follow the default branch (`main`, currently
+20% warning / 5% hold). To request [Beta 10](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.10)
+instead, say **“Install the Beta 10 plugin for selected chats”** or
+**“Install the Beta 10 plugin for all chats.”** Its defaults are 20% / 10%
+remaining. Preserve custom thresholds. Opening an older guide alone
+doesn't pin the code. Review the source first: hooks can run outside
+the agent sandbox.
+
+For this request, follow the profile and scope checks below, then use
+only the matching marketplace command in place of the unpinned source.
+
+```sh
+# Codex
+codex plugin marketplace add c0ntrix/soft-landing@v0.4.0-beta.10
+
+# Claude Code
+claude plugin marketplace add c0ntrix/soft-landing#v0.4.0-beta.10
+```
+
+Use the local marketplace directory from the add result or marketplace
+listing (Codex: `root`). Before installing the plugin, verify the checkout
+with `git -C "<marketplace root>" rev-parse HEAD`. Expect
+`5d1e68393a549ebe4441a51d5b062e2205d46eb2`. Tags can move. If verification
+fails, the client rejects the pin, or an existing source differs, stop.
+Never fall back to the default branch.
+
+- **Codex:** skip the unpinned marketplace add below. Use the plugin add
+  and mode steps as written.
+- **Claude Code:** in the install command below, replace
+  `soft-landing --marketplace c0ntrix/soft-landing` with
+  `soft-landing@soft-landing`, including for interactive setup.
+  Keep the chosen scope and selected-chat options.
+
+To upgrade a pin, review the new tag and commit first. Change the
+marketplace source only with approval, verify it again, then update
+the plugin and review its hooks. Refreshing the old tag alone does
+not select a newer release.
+
 ## Codex
 
 Use a current local Codex CLI, Git and Node.js 22+. Confirm this is the
