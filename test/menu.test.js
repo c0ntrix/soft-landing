@@ -1444,3 +1444,29 @@ test('an interrupted submission stays visible ahead of older unconfirmed tools',
   }
   assert.deepEqual(store.load(), before);
 });
+
+for (const [columns, rows] of [[40, 16], [80, 24]]) {
+  test(`desktop shows save restrictions before cancelling details at ${columns} columns`, async t => {
+    const warnings = ['', 'Same goal: compare saves.', 'Offline only: open original folder.', 'Offline only: cannot share notes.'];
+    const observed = [];
+    for (const index of warnings.keys()) {
+      const { stdout } = await selectRun(t, cwd => {
+        for (let i = 0; i < 4; i++) {
+          const id = 'portable-1cbd091d-3714-45f6-b510-5d2fd2b1998' + i;
+          const goal = i < 2 ? 'Review the draft' : 'Review appendix ' + i;
+          new RunStore(cwd, id).save({ id, cwd: i === 2 ? join(cwd, 'original') : cwd,
+            status: 'saved', kind: 'portable', goal, checkpoint: { source: 'portable', files: [], goal,
+              at: new Date(Date.UTC(2026, 0, 4 - i)).toISOString(),
+              completed: ['Draft ready', 'Long details '.repeat(100)], nextStep: i === 3 ? '' : 'Check the draft.' } });
+        }
+      }, false, '', (root, cwd, steps) => offlineMenu(root, cwd, [
+        ...steps.slice(0, 2), ['Task number', String(index + 1)], ['Enter for details', '0'],
+      ], { columns, rows }));
+      const screen = stdout.slice(stdout.indexOf('Selected save'), stdout.indexOf('Enter for details'));
+      assert.ok(screen.includes('5d2fd2b1998' + index), screen);
+      observed.push(warnings.slice(1).filter(w => screen.includes(w)).join());
+      assert.doesNotMatch(stdout, /Long details|Copy to a chat/);
+    }
+    assert.deepEqual(observed, warnings);
+  });
+}

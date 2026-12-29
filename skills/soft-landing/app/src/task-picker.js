@@ -112,11 +112,13 @@ async function chooseTask(all, exit) {
 
 // Keep short reviews and redirected output uninterrupted. On a small
 // terminal, wait before the full notes scroll the selection out of sight.
-export async function showPickedTask(state, files) {
+export async function showPickedTask(state, files, compactWarning) {
   const details = taskPreview(state, files);
   const columns = stdout.columns || 80;
   if (stdout.isTTY && previewOverflows(details, columns, (stdout.rows || 24) - 4)) {
     console.log('\n' + taskOverview(state, files, columns));
+    const warning = compactWarning?.();
+    if (warning) console.log(highlight(warning, 'yellow'));
     if (await ask('Enter for details, 0 to cancel: ') !== '') return false;
   }
   console.log(details);

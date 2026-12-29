@@ -89,7 +89,13 @@ async function taskSettings({ allowFile = true } = {}) {
 
 async function showCheckpoint(cwd, run, files = inspectCheckpointFiles(cwd, run.checkpoint)) {
   if (run.status === 'unreadable') throw new Error(run.error);
-  if (!await showPickedTask(run, files)) return;
+  // Recheck before offering a handoff: another save can arrive during review.
+  if (!await showPickedTask(run, files, () => {
+    if (run.cwd && !sameWorkspace(run.cwd, cwd)) return 'Offline only: open original folder.';
+    if (run.kind !== 'portable') return;
+    if (!canReviewPortable(cwd, run)) return 'Offline only: cannot share notes.';
+    return relatedSaveWarning(cwd, run, { compact: true });
+  })) return;
   if (run.kind !== 'portable' && run.config && Object.keys(run.config).length) {
     try {
       const config = validateConfig(run.config);

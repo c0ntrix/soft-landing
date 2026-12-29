@@ -112,10 +112,10 @@ function observationEnd({ at, observedUntil }) {
 
 // A save can reach disk just before the chat loses its reply. A matching
 // goal is a reason to double-check, never permission to substitute notes.
-export function relatedSaveWarning(cwd, { id, kind, checkpoint }) {
+export function relatedSaveWarning(cwd, { id, kind, checkpoint }, { compact = false } = {}) {
   if (kind !== 'portable') return;
   const saved = Date.parse(checkpoint.at);
-  const incomplete = 'Could not check every save. Verify the last action before repeating it.';
+  const incomplete = compact ? 'Could not check every save.' : 'Could not check every save. Verify the last action before repeating it.';
   let matches, skipped = false;
   try {
     matches = listRuns(cwd, {
@@ -133,6 +133,7 @@ export function relatedSaveWarning(cwd, { id, kind, checkpoint }) {
   }
   const [first, second] = matches;
   if (!first) return skipped ? incomplete : undefined;
+  if (compact) return 'Same goal: compare saves.';
   const check = (skipped ? ' Could not check every save.' : '') +
     ' Check which save applies and verify the outcome before repeating any action.';
   // Keep the start-time ordering. A shared millisecond cannot rule out overlap.
