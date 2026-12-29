@@ -6,6 +6,15 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish_beta:
+        description: Publish the tested beta from main
+        type: boolean
+        default: false
+      expected_sha:
+        description: Full reviewed main commit SHA (required to publish)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -49,8 +58,17 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Publish tagged beta
-    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    name: Publish tested beta
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+       inputs.publish_beta && inputs.expected_sha == github.sha)
+    concurrency:
+      group: publish-beta
+      cancel-in-progress: false
+    env:
+      PUBLISH_BETA: ${{ inputs.publish_beta }}
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
     needs: package
     runs-on: ubuntu-latest
     permissions:
@@ -59,19 +77,19 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: release-assets
-          merge-multiple: true
+      - name: Check candidate, package names and checksums
+        run: node scripts/publish-beta.js check
       - name: Attest release provenance
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         with:
-          subject-path: release-assets/*.zip
+          subject-path: release-assets/*/*.zip
       - name: Publish tested files
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          test "$RELEASE_TAG" = "v$(node -p "require('./package.json').version")"
-          gh release create "$RELEASE_TAG" release-assets/* --verify-tag --prerelease --title "Soft Landing $RELEASE_TAG" --notes-file docs/RELEASE-NOTES.md
+        run: node scripts/publish-beta.js publish
