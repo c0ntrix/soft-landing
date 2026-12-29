@@ -111,7 +111,9 @@ export function taskOverview(state, files, columns) {
     const text = path ? displayPath(value) : plain(value).replace(/\s+/g, ' ').trim();
     lines.push(prefix + shorten(text, columns - prefix.length - 1));
   };
-  row('Goal', checkpoint?.goal || state.goal || state.id);
+  // Keep the selected task visible even when the agent saved a more general goal.
+  const goal = shortGoal({ goal: state.goal || checkpoint?.goal || state.id }, columns - 7);
+  lines.push('Goal  ' + goal);
   if (state.status === 'waiting-for-budget') row('Prompt', 'Held before dispatch');
   if (state.kind === 'portable') row('Save', 'Portable notes on disk');
   else if (lastTurnCheckpointSaved && checkpoint?.source === 'agent') row('Save', 'Last turn saved locally');

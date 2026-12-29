@@ -1305,15 +1305,16 @@ test('the picker separates a quota hold, a save request and an unconfirmed submi
   const store = new RunStore(cwd, 'review');
   for (const saved of [false, true]) {
     store.save({
-      cwd, status: 'waiting-for-budget', goal: 'Review', lastTurnId: 'first', lastTurnCheckpointSaved: saved,
+      cwd, status: 'waiting-for-budget', goal: 'Draft a release note for v2.3.', lastTurnId: 'first', lastTurnCheckpointSaved: saved,
       warnings: [{ status: 'accepted', turnId: 'first' }],
       tools: { review: { type: 'mcpToolCall', status: 'failed', target: 'review / submit' } },
-      checkpoint: { source: 'agent', completed: ['Draft ready'], tests: ['Tests '.repeat(250)], nextStep: 'Send again.' },
+      checkpoint: { source: 'agent', goal: 'Review', completed: ['Draft ready'], tests: ['Tests '.repeat(250)], nextStep: 'Send again.' },
     });
     const { stdout } = await offlineMenu(root, cwd, [
       ['Choose: ', '4'], ['Project folder', cwd], ['Task number', '1'], ['Enter for details', '0'],
     ], { columns: 40, rows: 16 });
     const screen = stdout.slice(stdout.indexOf('Selected task'), stdout.indexOf('Enter for details'));
+    assert.match(screen, /Goal +Draft a release note for v2[.]3/);
     assert.match(screen, /Prompt +Held before dispatch/);
     assert.match(screen, saved ? /Save +Last turn saved locally/ : /Save +Requested, unconfirmed/);
     assert.match(screen, /Unconfirmed +review \/ submit/);
