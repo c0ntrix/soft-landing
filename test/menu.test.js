@@ -1358,3 +1358,62 @@ test('the picker filters across pages by goal or ID and still requires an explic
     assert.equal(stderr, '');
   }
 });
+
+test('find saved paths across identical goals without searching notes, contents or moved saves', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft-landing-path-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = realpathSync.native(root);
+  const { call } = checkpointTools(cwd);
+  writeFileSync(join(cwd, 'index.js'), 'hidden-content');
+  const ids = [];
+  for (let i = 0; i < 12; i++) {
+    const { id } = JSON.parse(call('save_checkpoint', {
+      goal: 'Fix the checkout', files: ['index.js', i < 3 ? 'src/tax.js' : 'cart.js'],
+      completed: ['hidden-note'], nextStep: 'Check totals',
+    }));
+    ids.push(id);
+    const store = new RunStore(cwd, id);
+    const state = store.load();
+    state.checkpoint.at = new Date(Date.UTC(2026, 0, i + 1)).toISOString();
+    if (i === 2) state.cwd = join(cwd, 'other');
+    writeFileSync(join(store.dir, 'state.json'), i === 11 ? '{' : JSON.stringify(state));
+  }
+  for (const cli of [true, false]) {
+    const options = cli ? { columns: 40, rows: 60, entry: join(menu, '..', 'cli.js'), args: ['status', '--pick'] }
+      : { columns: 80, rows: 60 };
+    const { stdout } = await offlineMenu(root, cwd, [
+      ...(cli ? [] : [['Choose: ', '4'], ['Project folder', cwd]]),
+      ...['/hidden-note', '/hidden-content', '/TAX.js', '/src/tax.js', '2'].map(answer => ['Task number', answer]),
+      ...(cli ? [] : [['Press Enter to return', '']]),
+    ], options);
+    const pages = stdout.split('Task number');
+    assert.equal(pages.length, 6);
+    assert.match(pages[0], /goal, ID, file/);
+    assert.match(pages[1], /No matches/);
+    assert.match(pages[2], /No matches/);
+    for (const page of pages.slice(3, 5)) {
+      assert.equal((page.match(/Fix the checkout/g) || []).length, 2, page);
+      assert.ok(page.includes(ids[0].slice(-8)) && page.includes(ids[1].slice(-8)));
+      assert.match(page, /unreadable save may be newer/i);
+      assert.match(page, /Some saved paths were not searched/);
+      assert.doesNotMatch(page, /Check totals/);
+    }
+    assert.ok(pages.at(-1).includes(ids[0]), pages.at(-1));
+  }
+});
+
+test('the picker skips unsafe path metadata but still finds later project files', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft-landing-relative-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = realpathSync.native(root);
+  const files = ['/outside/a', '../outside/b', 'src\\..\\outside\\c', 'C:\\outside\\d',
+    '\\\\server\\outside\\e', 'C:outside', 'src/local.js'];
+  new RunStore(cwd, 'task-one').save({ cwd, status: 'paused', goal: 'Check totals', checkpoint: { files } });
+  const { stdout } = await offlineMenu(root, cwd, [
+    ['Task number', '/outside'], ['Task number', '/local.js'], ['Task number', '0'],
+  ], { entry: join(menu, '..', 'cli.js'), args: ['status', '--pick'], columns: 80, rows: 24 });
+  const pages = stdout.split('Task number');
+  assert.match(pages[1], /No matches/);
+  assert.match(pages[1], /Some saved paths were not searched/);
+  assert.match(pages[2], /Check totals/);
+});

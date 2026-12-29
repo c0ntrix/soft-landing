@@ -1,13 +1,37 @@
 import { readdirSync } from 'node:fs';
 import { stdout } from 'node:process';
 import { checkedFolder } from './inputs.js';
+import { relativeFile } from './portable.js';
 import { ask } from './menu-input.js';
 import { listRuns, taskHeading } from './runs.js';
 import { portablePrefix, RunStore, runsRoot } from './store.js';
 import { highlight, localTime, plain, shortGoal, statusLabel, previewOverflows, taskOverview, taskPreview } from './terminal.js';
 
 export async function pickTask(folder, { exit = 'back', onEmpty } = {}) {
-  const runs = listRuns(folder.cwd, { select: taskHeading });
+  // Use only the path list already loaded for this project. Bound retained
+  // metadata even for unusually large or edited state files.
+  const runs = listRuns(folder.cwd, { select(run, at) {
+    const row = taskHeading(run, at);
+    const files = run.checkpoint?.files;
+    if (!files?.length) return row;
+    let remaining = 32 * 1024;
+    row.paths = [];
+    for (const [index, file] of files.entries()) {
+      if (run.cwd !== folder.cwd || index >= 200 || file.length > remaining) {
+        row.partial = true;
+        break;
+      }
+      remaining -= file.length;
+      // Check saved spelling only. Never resolve paths while filtering.
+      const path = file.replaceAll('\\', '/');
+      if (!relativeFile(path)) {
+        row.partial = true;
+        continue;
+      }
+      row.paths.push(path.toLowerCase());
+    }
+    return row;
+  } });
   if (!runs.length) {
     console.log('No tasks in this project yet.');
     onEmpty?.();
@@ -33,8 +57,9 @@ async function chooseTask(all, exit) {
   let runs = all;
   const warning = all.some(run => run.status === 'unreadable') ? 'An unreadable save may be newer.'
     : all.some(run => !run.at && run.id.startsWith(portablePrefix)) ? 'An undated save may be newer.' : '';
+  const partial = all.some(run => run.partial);
   // Leave room for the wrapped range, navigation keys and warning on small screens.
-  const reserved = ((stdout.columns || 80) <= 40 ? 8 : 6) + (warning ? 2 : 0);
+  const reserved = ((stdout.columns || 80) <= 40 ? 8 : 6) + (warning ? 2 : 0) + (partial ? 1 : 0);
   const pageSize = Math.max(2, Math.min(8, Math.floor(((stdout.rows || 24) - reserved) / 2)));
   let first = 0;
   while (true) {
@@ -44,7 +69,7 @@ async function chooseTask(all, exit) {
     const range = runs.length > pageSize ? `${first + 1}–${end} of ${runs.length}` : '';
     const filtered = runs !== all;
     const title = filtered ? (runs.length ? 'Matches' : 'No matches') : 'Saved tasks';
-    const hint = filtered ? '/ to clear' : '/text finds goal or ID';
+    const hint = filtered ? '/ to clear' : '/text: goal, ID, file';
     const heading = [title, 'Most recent first', range, hint].filter(Boolean).join('   ·   ');
     const label = title + ' · ' + hint;
     const brief = [label.length <= width ? label : title, range].filter(Boolean).join('\n');
@@ -61,6 +86,7 @@ async function chooseTask(all, exit) {
       if (info) console.log('   ' + (info.length + 3 <= width ? info : shortGoal({ goal: detail }, width - 3)));
     }
     if (warning) console.log(highlight(warning, 'yellow'));
+    if (filtered && partial) console.log('Some saved paths were not searched.');
     const next = end < runs.length ? 'n = next, ' : '';
     const previous = first ? 'p = previous, ' : '';
     const options = `${next}${previous}0 = ${exit}`;
@@ -71,6 +97,7 @@ async function chooseTask(all, exit) {
     if (answer.startsWith('/')) {
       const query = answer.slice(1).trim();
       runs = query ? all.filter(run => run.id.toLowerCase().includes(query) ||
+        run.paths?.some(path => path.includes(query)) ||
         plain(run.goal || '').replace(/\s+/g, ' ').toLowerCase().includes(query)) : all;
       first = 0;
       continue;

@@ -46,7 +46,7 @@ function validText(value) {
     value.isWellFormed() && [...value].length <= text.maxLength;
 }
 
-function relativeFile(file) {
+export function relativeFile(file) {
   return validText(file) &&
     !/[\\:\x00-\x1f]/.test(file) && !file.split('/').some(part => !part || part === '..');
 }

@@ -45,7 +45,9 @@ node "/path/to/cli.js" status --pick
 ```
 
 To find an older task, type `/release` at the task number prompt to
-filter all pages by part of a goal or save ID. Matching ignores case.
+filter all pages by part of a goal, save ID or listed project-relative path. For example,
+`/tax.js` finds saves that list that file, even if it was only planned.
+Matching ignores case. The filter skips file contents and progress notes.
 Enter `/` to clear the filter. Choose a number from the displayed list,
 even for a single match. You’ll see its saved notes, file changes and
 any unconfirmed actions. The list includes private supervised tasks.
