@@ -146,6 +146,14 @@ async function check($, event, next, stateFor, injected, saving) {
   const usage = await read($, state);
   // Batches carry the prompt ID, but no source or prompt text.
   let turn = state.turn?.id === event.prompt_id ? state.turn : undefined;
+  // Only report loss of a previously usable reading in foreground work.
+  // Activation and the status command already report missing quota themselves.
+  if (direct || (!prompt && turn?.direct && !turn.activationOnly)) {
+    if (!usage && state.hadQuota && !invited && !activationOnly) {
+      notify($, 'Soft Landing · Quota unavailable. No automatic pause on this check. Check /usage or ask "' + saveRequest + '"');
+    }
+    state.hadQuota = Boolean(usage);
+  }
   if (usage && usage.held[usage.kind] != null) {
     if (prompt) {
       // Never relax the batch stop or assume a model turn can still run.
@@ -203,6 +211,7 @@ async function configure($, event, state) {
   if (args && event.origin?.kind === 'plugin') return { text: 'Change thresholds from your chat.' };
   if (args === 'off') {
     state.mode = 'off';
+    state.hadQuota = false;
     state.warned = false;
     await pauseReminder($, state, false);
     delete state.paused;
@@ -220,6 +229,7 @@ async function configure($, event, state) {
   if (state.mode === 'off') return { text: state.scope + 'Soft Landing is off for this session. Use /soft-landing-quota on to resume checks.' };
   if (!valid(state.warning, state.pause)) return { text: state.scope + 'Invalid thresholds. No automatic pause. ' + help };
   const usage = await read($, state);
+  state.hadQuota = Boolean(usage);
   return { text: thresholds(state) + ' ' + (usage ? describe(usage) : 'Quota unavailable. No automatic pause.') };
 }
 
