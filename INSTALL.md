@@ -20,18 +20,32 @@ Early betas used different activation rules and may not display the
 selected mode. If an update isn't requested, keep the installed version
 and report which checks remain unverified.
 
-## Optional plugin pin for the previous Beta 10 release
+## Optional plugin pin for a new install
 
-The unpinned commands below follow the default branch (`main`, currently
-20% warning / 5% hold). To request the older [Beta 10](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.10)
-instead, say **“Install the Beta 10 plugin for selected chats”** or
-**“Install the Beta 10 plugin for all chats.”** Its defaults are 20% / 10%
-remaining. Preserve custom thresholds. Opening an older guide alone
-doesn't pin the code. Review the source first: hooks can run outside
-the agent sandbox.
+The unpinned commands below follow `main`, which can change. Its current
+defaults and [Beta 11](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.11)
+both warn at 20% remaining and hold at 5%. Preserve custom thresholds.
+To pin a version, say **“Install the Beta 11 plugin for selected chats”**
+or **“Install the Beta 11 plugin for all chats.”** Opening a tagged guide
+alone doesn't pin the code. Review the source first: hooks can run
+outside the agent sandbox.
 
-For this request, follow the profile and scope checks below, then use
-only the matching marketplace command in place of the unpinned source.
+Follow the profile and scope checks below. Run only the marketplace
+command for the requested client and version instead of the unpinned one.
+
+**Beta 11** · Expected commit `7b4b2050cae299c3b5e8e75dd3fffbaf99c3dade`
+
+```sh
+# Codex
+codex plugin marketplace add c0ntrix/soft-landing@v0.4.0-beta.11
+
+# Claude Code
+claude plugin marketplace add c0ntrix/soft-landing#v0.4.0-beta.11
+```
+
+**Previous [Beta 10](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.10)** · Only if requested.
+Defaults were 20% warning and 10% hold.
+Expected commit `5d1e68393a549ebe4441a51d5b062e2205d46eb2`
 
 ```sh
 # Codex
@@ -43,8 +57,8 @@ claude plugin marketplace add c0ntrix/soft-landing#v0.4.0-beta.10
 
 Use the local marketplace directory from the add result or marketplace
 listing (Codex: `root`). Before installing the plugin, verify the checkout
-with `git -C "<marketplace root>" rev-parse HEAD`. Expect
-`5d1e68393a549ebe4441a51d5b062e2205d46eb2`. Tags can move. If verification
+with `git -C "<marketplace root>" rev-parse HEAD`. Compare the result with the
+expected commit for the requested version. Tags can move. If verification
 fails, the client rejects the pin, or an existing source differs, stop.
 Never fall back to the default branch.
 
