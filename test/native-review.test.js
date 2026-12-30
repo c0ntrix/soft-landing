@@ -425,6 +425,43 @@ test('an unreliable date cannot put a portable save behind a full page of older 
   assert.doesNotMatch(review, /Copy to a chat|Use Soft Landing/);
 });
 
+test('only damaged portable state with a local text copy gets a manual recovery hint', t => {
+  const { cwd, launch, run, save } = project(t);
+  save('portable-old', 1);
+  const newer = save('portable-new', 2);
+  const state = join(newer.dir, 'state.json');
+  const copy = join(newer.dir, 'notes.txt');
+  const original = newer.load();
+  writeFileSync(copy, 'private backup text');
+  writeFileSync(state, '{"id":');
+  const byId = ['review', '--run', newer.id];
+  for (const missing of [false, true]) {
+    if (missing) rmSync(state);
+    const pick = launch(['status', '--pick'], '2\n');
+    assert.equal(pick.status, 1);
+    for (const error of [run(['review', '--latest'], 1), run(byId, 1), pick.stderr]) {
+      assert.match(error, /notes\.txt/i);
+      assert.match(error, /unverified/i);
+      assert.match(error, /original chat.*files/i);
+      assert.ok(!error.includes(cwd));
+      assert.doesNotMatch(error, /backup text|Copy to a chat/);
+    }
+    assert.doesNotMatch(run(['review', '--list']), /notes\.txt/);
+    assert.doesNotMatch(launch(['status', '--json']).stdout, /notes\.txt/);
+  }
+  newer.save({ ...original, id: newer.id, cwd: join(cwd, 'other') });
+  assert.doesNotMatch(run(byId, 1), /notes\.txt/);
+  writeFileSync(state, JSON.stringify({ ...original, id: 'portable-old' }));
+  assert.doesNotMatch(run(byId, 1), /notes\.txt/);
+  rmSync(state);
+  rmSync(copy);
+  assert.doesNotMatch(run(byId, 1), /notes\.txt/);
+  if (process.platform !== 'win32') {
+    symlinkSync(join(cwd, 'target'), copy);
+    assert.doesNotMatch(run(byId, 1), /notes\.txt/);
+  }
+});
+
 test('duplicate fields on disk cannot hide restrictions during offline pickup', t => {
   const { launch, run, save } = project(t);
   const newer = save('portable-new', 2);

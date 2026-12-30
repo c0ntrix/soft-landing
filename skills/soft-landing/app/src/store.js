@@ -498,6 +498,11 @@ export function validRunId(id) {
   return typeof id === 'string' && /^[a-zA-Z0-9-]+$/.test(id);
 }
 
+export const manualCopyHint = 'In the original project, check .soft-landing/runs/<ID>/notes.txt manually. ' +
+  'Treat it as unverified history.';
+
+export class UnverifiedCopyError extends Error {}
+
 export class RunStore {
   #location;
   #lock;
@@ -539,10 +544,21 @@ export class RunStore {
     // Portable notes are capped at 32 KiB plus paths and file fingerprints.
     try { state = readJson(join(dir, 'state.json'), portableId ? 512 * 1024 : Infinity); }
     catch (error) {
-      if (error instanceof SyntaxError) throw new Error(`Invalid JSON in state.json for run ${this.id}. ${recovery}`);
-      if (error.code !== 'ENOENT') throw error;
-      const help = lstatSync(dir, { throwIfNoEntry: false }) ? recovery : 'Use status --list in this workspace to list saved tasks.';
-      throw new Error(`No saved state for run ${this.id}. ${help}`);
+      const invalid = error instanceof SyntaxError;
+      if (!invalid && error.code !== 'ENOENT') throw error;
+      const reason = invalid ? `Invalid JSON in state.json for run ${this.id}.` : `No saved state for run ${this.id}.`;
+      const help = invalid || lstatSync(dir, { throwIfNoEntry: false }) ? recovery : 'Use status --list in this workspace to list saved tasks.';
+      const message = reason + ' ' + help;
+      if (portableId) {
+        // A missing or torn record cannot establish ownership. Never open the copy.
+        let copy;
+        try { copy = lstatSync(join(this.dir, 'notes.txt')); }
+        catch { /* Keep the original diagnosis if the copy cannot be checked. */ }
+        if (copy?.isFile() && copy.nlink === 1 && copy.size > 0) {
+          throw new UnverifiedCopyError(message);
+        }
+      }
+      throw new Error(message);
     }
     if (state?.id !== this.id) throw new Error(`Saved task does not match run ${this.id}. ${recovery}`);
     const portable = state.kind === 'portable';

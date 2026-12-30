@@ -5,7 +5,7 @@ import { checkedFolder } from './inputs.js';
 import { relativeFile } from './portable.js';
 import { ask } from './menu-input.js';
 import { listRuns, taskHeading } from './runs.js';
-import { inspectCheckpointFiles, portablePrefix, RunStore, runsRoot } from './store.js';
+import { inspectCheckpointFiles, manualCopyHint, UnverifiedCopyError, portablePrefix, RunStore, runsRoot } from './store.js';
 import { highlight, localTime, plain, shortGoal, statusLabel, previewOverflows, taskOverview, taskPreview } from './terminal.js';
 
 export async function pickTask(folder, { exit = 'back', onEmpty } = {}) {
@@ -42,7 +42,12 @@ export async function pickTask(folder, { exit = 'back', onEmpty } = {}) {
   if (!selected) return;
   // Recheck the selected folder and reload the record after the user chose it.
   const cwd = checkedFolder(folder);
-  const state = new RunStore(cwd, selected.id).load();
+  let state;
+  try { state = new RunStore(cwd, selected.id).load(); }
+  catch (error) {
+    if (error instanceof UnverifiedCopyError) throw new Error(error.message + ' ' + manualCopyHint);
+    throw error;
+  }
   // Portable saves get new IDs. Check names only and keep the original
   // selection even if a different task now occupies that number.
   if (state.kind === 'portable') {

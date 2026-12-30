@@ -25,7 +25,7 @@ export function taskHeading(run, at) {
 
 // Keep just the requested fields while sorting. Retaining every tool and
 // fingerprint can cost more memory than the whole terminal session.
-export function listRuns(cwd, { include = () => true, select = run => run } = {}) {
+export function listRuns(cwd, { include = () => true, select = run => run, onUnreadable } = {}) {
   const root = runsRoot(cwd);
   if (!existsSync(root)) return [];
   const rows = [];
@@ -36,7 +36,10 @@ export function listRuns(cwd, { include = () => true, select = run => run } = {}
     if ((!entry.isDirectory() || entry.isSymbolicLink()) && !entry.name.startsWith(portablePrefix)) continue;
     let run;
     try { run = new RunStore(cwd, entry.name).load(); }
-    catch (error) { run = { id: entry.name, status: 'unreadable', error: error.message }; }
+    catch (error) {
+      onUnreadable?.(error);
+      run = { id: entry.name, status: 'unreadable', error: error.message };
+    }
     const at = lastActivity(run);
     rows.push({ id: run.id, time: Date.parse(at) || 0, value: select(run, at) });
   }

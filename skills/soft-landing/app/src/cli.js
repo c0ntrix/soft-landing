@@ -14,7 +14,7 @@ import { jsonFieldError, bindProject, projectFolder, readInputFile } from './inp
 import { codexEnv, sameWorkspace } from './profile.js';
 import { AppServer } from './rpc.js';
 import { LimitMonitor, formatFiveHourPolicy, percentage, validateSavedMonitor } from './limits.js';
-import { RunStore, acquireLock, inspectCheckpointFiles, unlock, validRunId } from './store.js';
+import { RunStore, UnverifiedCopyError, manualCopyHint, acquireLock, inspectCheckpointFiles, unlock, validRunId } from './store.js';
 import { doctor, readQuotaOnce } from './doctor.js';
 import { assess, checkProfile, windowLabels } from './plugin-quota.js';
 import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns, taskHeading } from './runs.js';
@@ -215,13 +215,17 @@ async function saveCheckpoint(values) {
 }
 
 function reviewCheckpoint({ cwd, run, latest, list, offset = 0 }) {
-  const { call } = checkpointTools(cwd || process.cwd());
+  // Keep local recovery advice out of MCP and JSON listings.
+  let hint = '';
+  const { call } = checkpointTools(cwd || process.cwd(), undefined, error => {
+    if (error instanceof UnverifiedCopyError) hint = ' ' + manualCopyHint + ' Compare with the original chat and current files before acting.';
+  });
   if (list) return printJson(call('list_checkpoints', { offset }));
   const choose = 'Use status --list for IDs or review --list for portable goal previews, then review --run ID.';
   if (!run) {
     const { checkpoints: [first, second], warning } = JSON.parse(call('list_checkpoints', {}));
     // A damaged record can be newer than every checkpoint we can still read.
-    if (warning) throw new Error(warning + ' For a known good save, use review --run ID.');
+    if (warning) throw new Error(warning + hint + ' For a known good save, use review --run ID.');
     if (!first) throw new Error('No portable saves in this project. Open the original project folder or use --cwd DIRECTORY. Check status --list for supervised Codex tasks.');
     if (second && Date.parse(first.at) === Date.parse(second.at)) {
       throw new Error('Several saves share the newest timestamp. ' + choose);
@@ -234,6 +238,7 @@ function reviewCheckpoint({ cwd, run, latest, list, offset = 0 }) {
   let review;
   try { review = call('review_checkpoint', { id: run }); }
   catch {
+    if (hint) throw new Error('Cannot review that save.' + hint);
     throw new Error('Cannot review that save in this project. Check the ID and open the original project folder or use --cwd DIRECTORY. ' +
       'Subfolders have separate saves. ' +
       'To inspect local notes offline, use status --pick. For supervised Codex tasks, use status --run ID --summary.');

@@ -241,7 +241,7 @@ function preview({ id, checkpoint, kind }) {
   return { id, at: checkpoint.at, goal, goalTruncated: goal !== checkpoint.goal || undefined, kind };
 }
 
-export function checkpointTools(folder, sharedRef) {
+export function checkpointTools(folder, sharedRef, onUnreadable) {
   const project = bindProject(folder);
   const { cwd } = project;
   const sharedId = sharedRef && approvedCheckpoint(project, sharedRef).id;
@@ -267,7 +267,7 @@ export function checkpointTools(folder, sharedRef) {
     if (name === 'list_checkpoints') {
       const { offset = 0 } = args;
       if (!Number.isSafeInteger(offset) || offset < 0) throw new InputError('Use a nonnegative integer offset.');
-      const saved = listRuns(cwd, { include: portable, select: run => canReviewPortable(cwd, run) ? preview(run) : null });
+      const saved = listRuns(cwd, { include: portable, onUnreadable, select: run => canReviewPortable(cwd, run) ? preview(run) : null });
       const runs = saved.filter(Boolean);
       const warnings = [];
       if (runs.length < saved.length) {
@@ -312,6 +312,7 @@ export function checkpointTools(folder, sharedRef) {
         }
         throw new Error('Could not confirm the save. Check write permissions and use status --list to look for an active task or an existing save before retrying.');
       }
+      onUnreadable?.(error);
       throw new Error('Cannot access that save. Check the project and any active task locally with status --list.');
     }
     checkProject();
