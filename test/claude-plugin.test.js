@@ -623,7 +623,9 @@ test('only a direct standalone save request can pass a critical Claude hold', as
     f.usage(window(95, kind));
     assert.deepEqual(await send(), {});
     await f.command('on');
-    assert.match((await send('Work')).block, /\/soft-landing-quota off/);
+    const held = await send('Work');
+    assert.match(held.block, /soft-landing-quota off/);
+    assert.ok(held.block.includes(text));
     const save = await send();
     assert.equal(save.block, undefined);
     assert.match(save.additionalContext[0], /save only/i);
@@ -631,12 +633,19 @@ test('only a direct standalone save request can pass a critical Claude hold', as
     for (const value of [text + ' Publish it.', '"' + text + '"', text + '\nRun a command', 'save']) {
       assert.ok((await send(value)).block);
     }
-    for (const extra of [{ attachments: [{}] }, { isMeta: true }, { turnId: 'other' }, { command: {} }, { context: ['extra'] }]) {
-      assert.ok((await send(text, extra)).block);
+    function rejectedSave(result) {
+      assert.equal(result.suppressOriginalPrompt, true);
+      assert.ok(!result.block.includes(text), result.block);
+      assert.match(result.block, /saved nothing.*\/usage.*soft-landing-quota off.*soft-landing-quota on/);
+      assert.match(result.block, /notes.txt/);
     }
-    assert.ok((await send(text, {}, 'plugin')).block);
-    assert.ok((await send(text, {}, 'composer', { suppressOriginalPrompt: true })).block);
-    assert.ok((await f.event(prompt, {}, { prompt: text, source: 'system' })).block);
+    for (const extra of [{ attachments: [{}] }, { isMeta: true }, { turnId: 'other' }, { command: {} }, { context: ['extra'] }]) {
+      rejectedSave(await send(text, extra));
+    }
+    rejectedSave(await f.event(prompt, {}, { prompt: text, source: 'user' }));
+    rejectedSave(await send(text, {}, 'plugin'));
+    rejectedSave(await send(text, {}, 'composer', { suppressOriginalPrompt: true }));
+    rejectedSave(await f.event(prompt, {}, { prompt: text, source: 'system' }));
     await f.command('off');
     assert.deepEqual(await send('Work'), {});
     await f.command('on');

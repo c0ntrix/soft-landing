@@ -163,9 +163,13 @@ async function check($, event, next, stateFor, injected, saving) {
           'Do not continue work or retry actions. Omit secrets. Report a confirmed save ID or say the save is unconfirmed.';
         return { ...result, additionalContext: [hint] };
       }
+      // An untrusted source can also repeat the exact request. Only tailor the refusal.
+      const guidance = typeof event.prompt === 'string' && event.prompt.trim() === saveRequest
+        ? ' Check /usage and wait for quota to recover. Review any existing notes offline.'
+        : ' Check /usage and submit it again in this chat when quota recovers.' +
+          ' To request a save, type "' + saveRequest + '" alone. Claude must still be available.';
       const block = 'Soft Landing held this prompt before it ran. ' + describe(usage) +
-        ' This prompt saved nothing. Check /usage and submit it again in this chat when quota recovers.' +
-        ' To request a save, type "' + saveRequest + '" alone. Claude must still be available.' + override + offline;
+        ' This prompt saved nothing.' + guidance + override + offline;
       return { ...result, block, suppressOriginalPrompt: true };
     }
     // Stopping the invitation itself leaves any earlier reminder intact.
