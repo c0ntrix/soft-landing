@@ -24,17 +24,28 @@ and report which checks remain unverified.
 
 The unpinned commands below follow `main`, which can change ahead of a
 release. In Beta 13 and on `main`, warning/pause defaults are 15/5% remaining for 5h,
-10/3% for weekly and 20/5% for other limits. Published [Beta 12](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.12)
-warns at 20% remaining and holds at 5%. Preserve custom thresholds.
-To pin a version, say **“Install the Beta 12 plugin for selected chats”**
-or **“Install the Beta 12 plugin for all chats.”** Opening a tagged guide
+10/3% for weekly and 20/5% for other limits. Preserve custom thresholds.
+To pin a version, say **“Install the Beta 13 plugin for selected chats”**
+or **“Install the Beta 13 plugin for all chats.”** Opening a tagged guide
 alone doesn't pin the code. Review the source first: hooks can run
 outside the agent sandbox.
 
 Follow the profile and scope checks below. Run only the marketplace
 command for the requested client and version instead of the unpinned one.
 
-**Beta 12** · Expected commit `88bc078c19d64747d7439dde8fecd7d9a7b357ef`
+**[Beta 13](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.13)** · Expected commit `75392617c26443368dea5723166cfc92ea2c133b`
+
+```sh
+# Codex
+codex plugin marketplace add c0ntrix/soft-landing@v0.4.0-beta.13
+
+# Claude Code
+claude plugin marketplace add c0ntrix/soft-landing#v0.4.0-beta.13
+```
+
+**Previous [Beta 12](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.12)** · Only if requested.
+Defaults were 20% warning and 5% hold.
+Expected commit `88bc078c19d64747d7439dde8fecd7d9a7b357ef`
 
 ```sh
 # Codex

@@ -108,18 +108,18 @@ out. [What gets stored](SECURITY.md)
 for saving on request. The desktop menu's Codex check tests the
 connection and quota. It doesn't test chat hooks.
 
-The links below are for **0.4.0-beta.12**. For a different version,
+The links below are for **0.4.0-beta.13**. For a different version,
 choose its ZIP and matching checksum on that release’s page.
 [Verify the ZIP](docs/PACKAGE-CHECK.md) before extracting it.
 [Other releases](https://github.com/c0ntrix/soft-landing/releases)
 
 | Package | Download | Checksum |
 | --- | --- | --- |
-| [Standalone skill](#manual-installation) · Linux, Mac or Windows with Node.js 22+ | [ZIP](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.12/soft-landing-0.4.0-beta.12-skill.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.12/soft-landing-0.4.0-beta.12-skill.zip.sha256) |
-| Desktop · Apple silicon Mac | [ZIP](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.12/soft-landing-0.4.0-beta.12-macos-arm64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.12/soft-landing-0.4.0-beta.12-macos-arm64.zip.sha256) |
-| Desktop · Intel Mac | [ZIP](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.12/soft-landing-0.4.0-beta.12-macos-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.12/soft-landing-0.4.0-beta.12-macos-x64.zip.sha256) |
-| Desktop · Windows x64 | [ZIP](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.12/soft-landing-0.4.0-beta.12-windows-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.12/soft-landing-0.4.0-beta.12-windows-x64.zip.sha256) |
-| Source and tests | [ZIP](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.12/soft-landing-0.4.0-beta.12-source.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.12/soft-landing-0.4.0-beta.12-source.zip.sha256) |
+| [Standalone skill](#manual-installation) · Linux, Mac or Windows with Node.js 22+ | [ZIP](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.13/soft-landing-0.4.0-beta.13-skill.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.13/soft-landing-0.4.0-beta.13-skill.zip.sha256) |
+| Desktop · Apple silicon Mac | [ZIP](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.13/soft-landing-0.4.0-beta.13-macos-arm64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.13/soft-landing-0.4.0-beta.13-macos-arm64.zip.sha256) |
+| Desktop · Intel Mac | [ZIP](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.13/soft-landing-0.4.0-beta.13-macos-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.13/soft-landing-0.4.0-beta.13-macos-x64.zip.sha256) |
+| Desktop · Windows x64 | [ZIP](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.13/soft-landing-0.4.0-beta.13-windows-x64.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.13/soft-landing-0.4.0-beta.13-windows-x64.zip.sha256) |
+| Source and tests | [ZIP](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.13/soft-landing-0.4.0-beta.13-source.zip) | [SHA-256](https://github.com/c0ntrix/soft-landing/releases/download/v0.4.0-beta.13/soft-landing-0.4.0-beta.13-source.zip.sha256) |
 
 On a Mac, check **Apple menu → About This Mac**. On Windows, choose x64
 for a 64-bit Intel or AMD processor. The
@@ -169,7 +169,7 @@ Enter a menu number and press **Enter** after each answer.
    ```
 
 3. Type a single `.` on its own line to finish, or `/cancel` to go back.
-   Press Enter for the defaults. Beta 12 warns at **20%** left and requests a pause at **5%**.
+   Press Enter for the defaults.
    In Beta 13 and on `main`, warning/pause defaults are 15/5% for 5h, 10/3% for weekly and 20/5% for other limits.
    Type `30/15` to use **30%** and **15%** instead. You can also paste
    the path to a [settings file](docs/CLI.md#configuration).
