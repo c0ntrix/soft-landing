@@ -1,5 +1,5 @@
 import { hash } from 'node:crypto';
-import { inspectCheckpointFiles, portablePrefix, RunStore, savePortable } from './store.js';
+import { ControllerLockError, inspectCheckpointFiles, portablePrefix, RunStore, savePortable } from './store.js';
 import { checkpointWarning, listRuns, mayBeActive, portableTime } from './runs.js';
 import { sameWorkspace } from './profile.js';
 import { needsVerification } from './recovery.js';
@@ -306,6 +306,10 @@ export function checkpointTools(folder, sharedRef) {
       // filenames, saved data and OS diagnostics on the user's machine.
       if (error instanceof InputError) throw error;
       if (name === 'save_checkpoint') {
+        if (error instanceof ControllerLockError) {
+          throw new Error('A controller lock blocked the save. Check status --list for an active task. ' +
+            'Use unlock only after confirming the controller and its app-server have stopped. If unsure, leave the lock in place.');
+        }
         throw new Error('Could not confirm the save. Check write permissions and use status --list to look for an active task or an existing save before retrying.');
       }
       throw new Error('Cannot access that save. Check the project and any active task locally with status --list.');

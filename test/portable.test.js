@@ -430,6 +430,29 @@ test('portable writes reject extra authority, invalid paths and oversized notes 
   assert.deepEqual(call('list_checkpoints').checkpoints, []);
 });
 
+test('portable saves distinguish a controller lock from other storage errors', t => {
+  const { cwd, run, call } = project(t);
+  const save = () => run(['save', '--json'], JSON.stringify(notes));
+  const root = join(cwd, '.soft-landing');
+  const file = join(root, 'controller.lock');
+  mkdirSync(root);
+  writeFileSync(file, '{private');
+  const blocked = save();
+  assert.equal(blocked.status, 1);
+  assert.equal(blocked.stdout, '');
+  assert.match(blocked.stderr, /controller lock.*unlock only after.*controller and.*app-server.*stopped/i);
+  assert.doesNotMatch(blocked.stderr, /stale|private|draft|permissions/i);
+  assert.throws(() => call('save_checkpoint', notes), /controller lock/i);
+  assert.equal(run(['unlock']).status, 1);
+  assert.equal(readFileSync(file, 'utf8'), '{private');
+  rmSync(file);
+  writeFileSync(join(root, 'runs'), 'private');
+  const failed = save();
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /write permissions/);
+  assert.doesNotMatch(failed.stderr, /unlock|controller lock|private|draft/i);
+});
+
 test('managed tasks stay private except for the explicitly shared Codex save', t => {
   const { cwd, call, run } = project(t);
   const store = new RunStore(cwd, 'managed');

@@ -400,6 +400,8 @@ function bindSaveDirectory(path, { fresh = false } = {}) {
   return folder;
 }
 
+export class ControllerLockError extends Error {}
+
 // A portable save owns a new directory and never updates a managed run.
 // Keep it out of the run list until one rename publishes the complete record.
 // A terminated MCP process therefore cannot strand a controller lock.
@@ -407,7 +409,7 @@ export function savePortable(project, notes) {
   const { cwd } = project;
   const checkIdle = () => {
     const root = storageRoot(checkedFolder(project));
-    if (lstatSync(join(root, 'controller.lock'), { throwIfNoEntry: false })) throw new Error('Workspace locked.');
+    if (lstatSync(join(root, 'controller.lock'), { throwIfNoEntry: false })) throw new ControllerLockError('Workspace locked.');
     return root;
   };
   const root = checkIdle();
