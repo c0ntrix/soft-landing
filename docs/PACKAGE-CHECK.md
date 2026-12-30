@@ -69,7 +69,8 @@ includes `SOURCE-FILES.json`. Rebuilding it ignores unrelated local notes.
 ## What gets tested
 
 The [package workflow](https://github.com/c0ntrix/soft-landing/actions/workflows/release.yml)
-runs on Windows x64, macOS Apple silicon and macOS Intel. Each native job
+requires Linux offline tests and package checks on Windows x64,
+macOS Apple silicon and macOS Intel. Each native package job
 builds its ZIP, verifies the manifest and exercises both launch paths.
 The workflow checks local documentation paths inside the archives.
 It also tests the portable skill separately from the desktop

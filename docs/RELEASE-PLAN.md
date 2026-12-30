@@ -8,11 +8,11 @@
 2. Run the [offline suite and native installer checks](../CONTRIBUTING.md).
    Test a manual upgrade with a disposable profile. Check the README and
    installation links in the checkout and extracted ZIP.
-3. Push the release commit to `main`. Wait for Windows x64, Apple silicon
-   and Intel Mac jobs to pass on that exact commit.
+3. Push the release commit to `main`. Wait for Linux offline tests and the
+   Windows x64, Apple silicon and Intel Mac package jobs to pass on that exact commit.
 4. Choose **one** publication route. Check for an existing tag, release
    or draft first. The [release workflow](https://github.com/c0ntrix/soft-landing/actions/workflows/release.yml)
-   repeats the three platform checks and attests all five ZIPs before
+   repeats all four checks and attests all five ZIPs before
    publishing them and their checksums with `docs/RELEASE-NOTES.md`.
 
    - **Actions** · Choose **Test and package → Run workflow** on `main`.

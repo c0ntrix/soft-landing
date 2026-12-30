@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0-beta.13
+
+- Ask for a save at 15% remaining and pause at 5% for five-hour limits.
+  Weekly limits use 10% and 3%, including on weekly-only accounts.
+  Other limits keep 20% and 5%. A pause takes priority over a warning.
+- Preserve explicit thresholds and saved task policies. The example
+  configuration now inherits the window defaults.
+- Show the applicable thresholds in quota previews. Codex can still
+  recheck early after a tool at up to 25% remaining on the default
+  five-hour policy.
+
 ## 0.4.0-beta.12
 
 - Recheck Codex quota early after a tool when a prompt starts within

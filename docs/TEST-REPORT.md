@@ -1,5 +1,23 @@
 # What we tested
 
+## Upgrading from Beta 12 to the Beta 13 candidate
+
+We ran the JavaScript installer from the published Beta 12 Intel Mac ZIP
+and the candidate ZIP with local Node.js on Linux. We moved the old skill
+aside before installing the new one in each of four temporary profiles.
+The CLI and Codex hooks used a simulated app-server.
+
+At 4% weekly quota remaining, the default and selected-chat profiles
+warned instead of holding the prompt. A previously enabled chat stayed
+enabled and a different chat stayed quiet in selected mode. Explicit
+20/5 and 30/15 settings still held the prompt. Existing supervised tasks
+kept their saved thresholds. Project files, save IDs, notes, fingerprints
+and configuration files matched the originals after review.
+
+The packaged example matched plain `limits` for five-hour, weekly and
+one-hour readings. This offline check did not exercise a native launcher
+or measure live account usage.
+
 ## Finding an older save after upgrading to 0.4.0-beta.10
 
 In a disposable Linux profile, we used the standalone skill from the
