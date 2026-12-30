@@ -82,10 +82,19 @@ The Codex and Claude Code plugins already include this skill.
 
 ## When should it pause?
 
-| Usage remaining | Default behavior |
-| --- | --- |
-| **15%** (5h), **10%** (weekly), **20%** (other limits) | Ask your agent to save progress. |
-| **5%** (5h and other limits), **3%** (weekly) | Hold new prompts. Ask Codex to wrap up or stop Claude Code after the current tool batch. |
+Soft Landing checks the limits reported for your account. The default
+thresholds below show **how much quota is left**.
+
+| Limit | Ask to save | Pause |
+| --- | ---: | ---: |
+| 5-hour | 15% | 5% |
+| Weekly | 10% | 3% |
+| Other limits | 20% | 5% |
+
+At the save threshold, Soft Landing asks your agent to save its progress.
+
+If **any** limit reaches its pause threshold, Soft Landing holds new prompts.
+It asks Codex to wrap up. Claude Code stops after the current tool batch.
 
 You can adjust both thresholds in [Codex](docs/AGENT-SETUP.md#codex-plugin)
 or [Claude Code](docs/AGENT-SETUP.md#claude-code-plugin).

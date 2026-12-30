@@ -17,10 +17,19 @@ and start your first prompt like this.
 
 ## Quota checks
 
-Both thresholds are configurable. By default, the plugins ask your
-agent to save at **15% remaining** and hold new prompts at **5%** for
-five-hour limits. For weekly limits, those thresholds are **10% and 3%**.
-For other limits, including spending limits, they are **20% and 5%**.
+Soft Landing checks the limits reported for your account. The default
+thresholds below show **how much quota is left**.
+
+| Limit | Ask to save | Pause |
+| --- | ---: | ---: |
+| 5-hour | 15% | 5% |
+| Weekly | 10% | 3% |
+| Other limits | 20% | 5% |
+
+At the save threshold, Soft Landing asks your agent to save its progress.
+
+If **any** limit reaches its pause threshold, Soft Landing holds new prompts.
+Both thresholds are configurable.
 Missing readings or a sudden drop can leave you without a save.
 
 - **Claude Code** uses the last reported limits. Run
