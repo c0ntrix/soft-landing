@@ -11,6 +11,7 @@ export const claudeEventLimitMiB = 4;
  *   mode: 'finish' | 'pause', pollSeconds: number, staleSeconds: number, graceSeconds: number,
  *   limitIds: string[], sandbox: 'workspace-write' | 'read-only', model: string | null,
  *   effort: 'low' | 'medium' | 'high' | 'xhigh' | null,
+ *   windowThresholds?: {fiveHour?: Thresholds, weekly?: Thresholds},
  *   weekdayThresholds: {timeZone: string, days: Partial<Record<'mon'|'tue'|'wed'|'thu'|'fri'|'sat'|'sun', Thresholds>>} | null
  * }} Config
  */
@@ -29,6 +30,11 @@ export const defaults = Object.freeze({
   effort: null,
   weekdayThresholds: null,
 });
+export const windowDefaults = Object.freeze({
+  fiveHour: Object.freeze({ warningRemaining: 15, handoffRemaining: 5 }),
+  weekly: Object.freeze({ warningRemaining: 10, handoffRemaining: 3 }),
+});
+
 const weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 function validateThresholds({ warningRemaining, handoffRemaining }, label = '') {
@@ -75,7 +81,7 @@ export function codexHome(env) {
 export function pluginSettings(env) {
   try {
     const file = readSmallJson(join(codexHome(env), 'soft-landing.json'));
-    if (file !== undefined) checkKeys(file, ['warningRemaining', 'handoffRemaining', 'weekdayThresholds', 'onMentionOnly'], 'plugin');
+    if (file !== undefined) checkKeys(file, ['warningRemaining', 'handoffRemaining', 'weekdayThresholds', 'windowThresholds', 'onMentionOnly'], 'plugin');
     const { onMentionOnly = false, ...thresholds } = file ?? {};
     if (typeof onMentionOnly !== 'boolean') throw new Error('Expected true or false');
     const config = env.SOFT_LANDING_THRESHOLDS === undefined
@@ -111,10 +117,21 @@ function validateWeekdayThresholds(profile) {
  * @returns {Config}
  */
 export function validateConfig(input = {}) {
-  checkKeys(input, Object.keys(defaults), 'configuration');
+  checkKeys(input, [...Object.keys(defaults), 'windowThresholds'], 'configuration');
+  // Materialize the effective pairs before saving. An explicit global field
+  // keeps the old pair semantics, including its defaulted other half.
+  const global = Object.hasOwn(input, 'warningRemaining') || Object.hasOwn(input, 'handoffRemaining');
   const c = { ...defaults, ...input };
   for (const key of ['pollSeconds', 'staleSeconds', 'graceSeconds']) if (!Number.isFinite(c[key])) throw new Error(`Invalid ${key}`);
   validateThresholds(c);
+  if (Object.hasOwn(input, 'windowThresholds')) {
+    checkKeys(input.windowThresholds, Object.keys(windowDefaults), 'windowThresholds');
+    for (const [name, pair] of Object.entries(input.windowThresholds)) {
+      checkKeys(pair, ['warningRemaining', 'handoffRemaining'], name);
+      validateThresholds(pair, name + ': ');
+    }
+  }
+  if (!global) c.windowThresholds = { ...windowDefaults, ...input.windowThresholds };
   if (c.weekdayThresholds !== null) validateWeekdayThresholds(c.weekdayThresholds);
   if (c.pollSeconds < 10 || c.staleSeconds < c.pollSeconds * 2 || c.graceSeconds < 10 || c.graceSeconds > 3600) throw new Error('Require pollSeconds >= 10, staleSeconds >= 2*pollSeconds, graceSeconds 10..3600');
   // Node clamps an overflowing interval to 1 ms.
@@ -127,6 +144,12 @@ export function validateConfig(input = {}) {
   if (c.effort !== null && !['low', 'medium', 'high', 'xhigh'].includes(c.effort)) throw new Error('Invalid effort');
   return c;
 }
+// Older runs may store only part of the original global configuration.
+export function savedConfig(input) {
+  checkKeys(input, [...Object.keys(defaults), 'windowThresholds'], 'saved configuration');
+  return validateConfig({ warningRemaining: defaults.warningRemaining, handoffRemaining: defaults.handoffRemaining, ...input });
+}
+
 export function loadConfig(path) {
   if (!path) return validateConfig();
   const text = readInputFile(path, 'Configuration file').replace(/^\uFEFF/, '');

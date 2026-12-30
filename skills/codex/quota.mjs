@@ -1,5 +1,5 @@
 import { pluginSettings } from '../soft-landing/app/src/config.js';
-import { percentage } from '../soft-landing/app/src/limits.js';
+import { effectiveThresholds, percentage } from '../soft-landing/app/src/limits.js';
 import { assess, checkProfile, windowLabels } from '../soft-landing/app/src/plugin-quota.js';
 import { readEvent } from './event.mjs';
 import { beginCheck, chatEnabled, rememberPause, takePause } from './checks.mjs';
@@ -22,7 +22,7 @@ function describe(window) {
 }
 
 function thresholds(window, policy, fiveHourPolicy) {
-  const limits = window.profiled ? fiveHourPolicy : policy.config;
+  const limits = effectiveThresholds(window, policy.config, fiveHourPolicy);
   return 'Ask to save at ' + limits.warningRemaining + '% · Hold prompts at ' + limits.handoffRemaining + '%.';
 }
 
@@ -156,10 +156,16 @@ export async function quotaHook(event, { env = process.env, input = process.stdi
     } catch { result = { level: 'unknown' }; }
     // A tool can load the skill even when the user gave no task. Only
     // inherit that flag for a matching tool turn, never for a new prompt.
-    // Within five percentage points of any active warning, sample the
-    // first tool boundary. Store only the existing recheck flag.
-    const nearWarning = !tool && context.foreground && !context.activationOnly && result.level === 'ok' &&
-      status.windows.some(w => w.usedPercent + (w.profiled ? status.fiveHourPolicy : policy.config).warningRemaining >= 95);
+    // Retain the 25% observation band for five hours without raising
+    // the save warning. Other windows retain the five-point buffer.
+    const nearWarning = (tool || (context.foreground && !context.activationOnly)) && result.level === 'ok' &&
+      status.windows.some(w => {
+        // Keep the former escalation opportunity without issuing a 20% warning.
+        // The cache accepts this only on the first early tool sample.
+        if (tool) return w.windowDurationMins === 300 && w.usedPercent >= 80;
+        const warning = effectiveThresholds(w, policy.config, status.fiveHourPolicy).warningRemaining;
+        return w.usedPercent + Math.max(warning + 5, w.windowDurationMins === 300 ? 25 : 0) >= 100;
+      });
     try { cache.remember?.(result.level, tool ? cache.activationOnly : context.activationOnly, nearWarning); }
     catch { /* Keep the live decision. */ }
     const activationOnly = tool ? cache.activationOnly : context.activationOnly;

@@ -18,14 +18,14 @@
     "warning_remaining": {
       "type": "number",
       "title": "Warn at % remaining",
-      "description": "Ask Claude to save progress. Choose a higher number than the pause threshold.",
-      "min": 0, "max": 100, "default": 20
+      "description": "Leave both blank for 5h 15/5%, weekly 10/3% and spend 20/5%. Set either to override all windows (missing warning uses 20%).",
+      "min": 0, "max": 100
     },
     "pause_remaining": {
       "type": "number",
       "title": "Pause at % remaining",
-      "description": "Hold prompts and stop after tool batches when reported usage reaches this level.",
-      "min": 0, "max": 100, "default": 5
+      "description": "Choose a value below the warning to hold prompts and stop after tool batches. Warning alone uses a 5% pause.",
+      "min": 0, "max": 100
     }
   }
 }

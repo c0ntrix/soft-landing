@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LimitMonitor, percentage, validateSavedMonitor } from '#app/limits.js';
+import { LimitMonitor, percentage, resolveWindowPolicy, validateSavedMonitor } from '#app/limits.js';
 import { validateConfig } from '#app/config.js';
 
 const now = 1000000, reset = 5000;
@@ -53,9 +53,9 @@ test('a known denial survives missing data in the same or another watched pool',
 
 test('inclusive warning/handoff, duplicates deduplicated, escalation delivered', () => {
   const m = make();
-  assert.equal(m.ingest(payload(79), now, true).actions.length, 0);
-  assert.equal(m.ingest(payload(80), now).actions[0].severity, 'warning');
-  assert.equal(m.ingest(payload(80), now).actions.length, 0);
+  assert.equal(m.ingest(payload(84), now, true).actions.length, 0);
+  assert.equal(m.ingest(payload(85), now).actions[0].severity, 'warning');
+  assert.equal(m.ingest(payload(85), now).actions.length, 0);
   assert.equal(m.ingest(payload(95), now).actions[0].severity, 'handoff');
   assert.equal(m.ingest(payload(95), now).actions.length, 0);
 });
@@ -73,14 +73,14 @@ test('fractional thresholds remain inclusive for reported use and individual all
 });
 test('multiple windows and buckets: restrictive relevant window wins; legacy is ignored', () => {
   const m = make({ limitIds: ['codex', 'special'] });
-  const r = m.ingest({ ...payload(100), rateLimitsByLimitId: { codex: { primary: window(5), secondary: window(96, reset, 10080) }, special: { primary: window(82) } } }, now, true);
+  const r = m.ingest({ ...payload(100), rateLimitsByLimitId: { codex: { primary: window(5), secondary: window(97, reset, 10080) }, special: { primary: window(86) } } }, now, true);
   assert.equal(r.windows.length, 3); assert.equal(r.canStart, false);
   assert.deepEqual(r.actions.map(a => a.key), ['codex/secondary', 'special/primary']);
 });
 test('read reset expiry never implies renewed quota; confirmed reset rearms warnings', () => {
   const m = make(); m.ingest(payload(95), now, true);
   assert.equal(m.evaluate(reset * 1000).canStart, false);
-  const r = m.ingest(payload(80, 0, reset + 20000), reset * 1000, true);
+  const r = m.ingest(payload(85, 0, reset + 20000), reset * 1000, true);
   assert.equal(r.actions[0].severity, 'warning'); assert.equal(r.health, 'fresh');
 });
 test('sparse metadata does not refresh window TTL or clear spend block', () => {
@@ -214,11 +214,11 @@ test('reordered events cannot decrease use within an epoch or revert a reset', (
   assert.equal(m.ingest(payload(99), now + 30).windows[0].remaining, 95);
 });
 test('recovery hysteresis and persisted dedup', () => {
-  const m = make(); m.ingest(payload(80), now, true);
+  const m = make(); m.ingest(payload(85), now, true);
   const n = new LimitMonitor(validateConfig(), m.saved());
-  assert.equal(n.ingest(payload(81), now + 1, true).actions.length, 0);
-  n.ingest(payload(77), now + 2, true);
-  assert.equal(n.ingest(payload(80), now + 3, true).actions.length, 1);
+  assert.equal(n.ingest(payload(86), now + 1, true).actions.length, 0);
+  n.ingest(payload(82), now + 2, true);
+  assert.equal(n.ingest(payload(85), now + 3, true).actions.length, 1);
 });
 test('missing reset time displayed as unknown, zero actual usage is valid', () => {
   const m = make(); const r = m.ingest({ rateLimits: { primary: window(0, null), limitId: 'codex' } }, now, true);
@@ -236,14 +236,14 @@ test('invalid configuration roots, inherited keys and overflowing timers are rej
 
 test('pause mode blocks new turns at warning and rearms after even a small recovery', () => {
   const m = make({ mode: 'pause' });
-  assert.equal(m.ingest(payload(79), now, true).canStart, true);
-  const blocked = m.ingest(payload(80), now + 1);
+  assert.equal(m.ingest(payload(84), now, true).canStart, true);
+  const blocked = m.ingest(payload(85), now + 1);
   assert.equal(blocked.canStart, false);
   assert.deepEqual(blocked.actions.map(a => a.severity), ['handoff']);
   const resumed = new LimitMonitor(validateConfig({ mode: 'pause' }), m.saved());
-  assert.equal(resumed.ingest(payload(80), now + 2, true).canStart, false);
-  assert.equal(resumed.ingest(payload(79), now + 3, true).canStart, true);
-  assert.deepEqual(resumed.ingest(payload(80), now + 4).actions.map(a => a.severity), ['handoff']);
+  assert.equal(resumed.ingest(payload(85), now + 2, true).canStart, false);
+  assert.equal(resumed.ingest(payload(84), now + 3, true).canStart, true);
+  assert.deepEqual(resumed.ingest(payload(85), now + 4).actions.map(a => a.severity), ['handoff']);
 });
 
 test('malformed reset timestamps and backwards clocks cannot make a reading usable', () => {
@@ -662,7 +662,7 @@ test('only an explicit 300-minute duration gets the override, in either slot', (
       assert.equal(make().ingest({ rateLimits }, monday, true).canStart, true);
     }
   }
-  const rateLimits = { primary: window(70, resetsAt), secondary: window(95, resetsAt, 10080) };
+  const rateLimits = { primary: window(70, resetsAt), secondary: window(97, resetsAt, 10080) };
   const result = make(berlin({ mon: { warningRemaining: 8, handoffRemaining: 5 } })).ingest({ rateLimits }, monday, true);
   assert.equal(result.canStart, false);
   assert.equal(result.actions[0].key, 'codex/secondary');
@@ -788,8 +788,64 @@ test('resuming a monitor keeps the preview immutable, including nested warning h
 
 test('a reset timestamp learned after a warning rearms the next period only', () => {
   const m = make();
-  assert.equal(m.ingest(payload(80, 5, null), now, true).actions[0]?.severity, 'warning');
-  assert.deepEqual(m.ingest(payload(80, 5, reset), now + 1).actions, []);
+  assert.equal(m.ingest(payload(85, 5, null), now, true).actions[0]?.severity, 'warning');
+  assert.deepEqual(m.ingest(payload(85, 5, reset), now + 1).actions, []);
   const resumed = new LimitMonitor(validateConfig(), m.saved());
-  assert.equal(resumed.ingest(payload(80, 5, reset + 18000), reset * 1000, true).actions[0]?.severity, 'warning');
+  assert.equal(resumed.ingest(payload(85, 5, reset + 18000), reset * 1000, true).actions[0]?.severity, 'warning');
+});
+
+test('window policy uses measured duration and inclusive boundaries independently of slot order', () => {
+  for (const [name, minutes, warn, hold] of [
+    ['primary', 300, 15, 5], ['primary', 10080, 10, 3],
+    ['secondary', 1440, 20, 5], ['primary', null, 20, 5], ['individual', 10080, 20, 5],
+  ]) {
+    for (const [left, severity] of [[warn + 0.01, null], [warn, 'warning'], [hold + 0.01, 'warning'], [hold, 'handoff']]) {
+      assert.deepEqual(resolveWindowPolicy(name, window(100 - left, reset, minutes)),
+        { warningRemaining: warn, handoffRemaining: hold, severity });
+    }
+  }
+  for (const readings of [[window(86), window(91, reset, 10080)], [window(95), window(96, reset, 10080)]]) {
+    const expected = readings[0].usedPercent === 95 ? 'handoff' : 'warning';
+    for (const [a, b] of [readings, readings.toReversed()]) {
+      assert.equal(resolveWindowPolicy('primary', a).severity, a === readings[0] ? expected : 'warning');
+      assert.equal(resolveWindowPolicy('secondary', b).severity, b === readings[0] ? expected : 'warning');
+    }
+  }
+});
+
+test('explicit window policies preserve legacy pairs and scope weekday overrides to five hours', () => {
+  const pair = (warningRemaining, handoffRemaining) => ({ warningRemaining, handoffRemaining });
+  const five = window(83), week = window(83, reset, 10080);
+  const decide = (reading, policy) => resolveWindowPolicy('primary', reading, policy);
+  const legacy = { global: pair(20, 5) };
+  for (const reading of [five, week]) {
+    assert.equal(decide(reading, {}).severity, null);
+    assert.equal(decide(reading, legacy).severity, 'warning');
+    assert.equal(decide(reading, { global: pair(30, 15), mode: 'pause' }).severity, 'handoff');
+  }
+  const custom = { ...legacy, fiveHour: pair(30, 15), weekly: pair(12, 4) };
+  assert.deepEqual(decide(five, custom), { ...custom.fiveHour, severity: 'warning' });
+  const monday = { ...custom, weekday: pair(25, 18) };
+  assert.deepEqual(decide(five, monday), { ...monday.weekday, severity: 'handoff' });
+  assert.deepEqual(decide(week, monday), { ...custom.weekly, severity: null });
+  assert.deepEqual(decide(window(83, reset, 60), monday), { ...legacy.global, severity: 'warning' });
+});
+
+test('validated defaults survive serialization without changing explicit managed thresholds', () => {
+  const week = { rateLimits: { primary: window(96, reset, 10080) } };
+  const config = validateConfig();
+  const saved = JSON.parse(JSON.stringify(config));
+  for (const policy of [config, validateConfig(saved)]) {
+    const result = new LimitMonitor(policy).ingest(week, now, true);
+    assert.equal(result.canStart, true);
+    assert.deepEqual(result.windows.map(w => w.severity), ['warning']);
+  }
+  for (const policy of [{ warningRemaining: 20, handoffRemaining: 5 }, { warningRemaining: 20 }, { handoffRemaining: 5 }]) {
+    assert.equal(make(policy).ingest(week, now, true).canStart, false);
+  }
+  const weekly = { warningRemaining: 12, handoffRemaining: 6 };
+  assert.equal(make({ windowThresholds: { weekly } }).ingest(week, now, true).canStart, false);
+  for (const invalid of [{ weekly: {} }, { weekly: { warningRemaining: 10 } }, { monthly: weekly }, null]) {
+    assert.throws(() => validateConfig({ windowThresholds: invalid }));
+  }
 });

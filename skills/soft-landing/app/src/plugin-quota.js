@@ -125,7 +125,7 @@ class ProfileMonitor extends LimitMonitor {
   withEvidence(result, now, measured) {
     // Resolve the period first. An undated notification may belong to a
     // different window from the one reported during initialization.
-    if (this.initial?.size && this.weekday && this.inheritDurations(this.buckets, now)) result = this.evaluate(now);
+    if (this.initial?.size && (this.weekday || this.config.windowThresholds) && this.inheritDurations(this.buckets, now)) result = this.evaluate(now);
     if (this.denied.size) {
       result.blocked = true;
       if (result.health === 'fresh') result.health = 'blocked';
@@ -152,7 +152,7 @@ class ProfileMonitor extends LimitMonitor {
         continue;
       }
       if (latest?.resetsAt != null && w.resetsAt != null && latest.resetsAt > w.resetsAt) continue;
-      if (latest?.profiled && w.windowDurationMins == null && latest.remaining <= w.remaining && compatible(latest, w)) continue;
+      if ((latest?.profiled || (latest && this.config.windowThresholds && [300, 10080].includes(latest.windowDurationMins))) && w.windowDurationMins == null && latest.remaining <= w.remaining && compatible(latest, w)) continue;
       const index = result.windows.findIndex(current => current.key === w.key);
       if (index < 0) result.windows.push(w);
       else if (latest?.severity !== 'handoff' || latest.remaining > w.remaining) result.windows[index] = w;

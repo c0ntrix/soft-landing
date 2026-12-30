@@ -63,8 +63,8 @@ test('the two marketplaces install one skill with separate native hooks', () => 
   const claude = json('skills/.claude-plugin/plugin.json');
   const codex = json('skills/.codex-plugin/plugin.json');
   assert.equal(claude.version, version);
-  assert.equal(claude.userConfig.warning_remaining.default, 20);
-  assert.equal(claude.userConfig.pause_remaining.default, 5);
+  assert.equal(claude.userConfig.warning_remaining.default, undefined);
+  assert.equal(claude.userConfig.pause_remaining.default, undefined);
   const optIn = claude.userConfig.on_mention_only;
   assert.equal(optIn.type, 'boolean');
   assert.equal(optIn.title, 'Only when I ask');
@@ -79,12 +79,12 @@ test('the two marketplaces install one skill with separate native hooks', () => 
 
 test('Claude warns once per turn across changing limits and still checks for a pause', async () => {
   const f = await fixture();
-  f.usage(window(80));
+  f.usage(window(85));
   const result = await f.event(prompt, { additionalContext: ['earlier hook'], sessionTitle: 'Draft' });
   assert.equal(result.sessionTitle, 'Draft');
   assert.equal(result.additionalContext[0], 'earlier hook');
-  assert.match(result.additionalContext[1], /20% remaining.*writes.*soft-landing:soft-landing.*save.*Skip unchanged/);
-  for (const reading of [window(82, 'five_hour', iso(200000)), window(88, 'seven_day'), window(2), window(80)]) {
+  assert.match(result.additionalContext[1], /15% remaining.*writes.*soft-landing:soft-landing.*save.*Skip unchanged/);
+  for (const reading of [window(86, 'five_hour', iso(200000)), window(91, 'seven_day'), window(2), window(85)]) {
     f.usage(reading);
     assert.deepEqual(await f.event(batch), {});
   }
@@ -102,14 +102,15 @@ test('Claude warns once per turn across changing limits and still checks for a p
 });
 
 const allChats = 'All chats by default. Checks on for this chat. ';
+const automatic = allChats + 'Warn/pause: 5h 15%/5%, 7d 10%/3%, spend estimate 20%/5%. ';
 
 test('a prompt, batch and quota command show the weekly hold beyond the five-hour reset', async () => {
   const f = await fixture();
   const hour = 3600000;
-  f.usage(window(98, 'five_hour', iso(hour)), window(95, 'seven_day', iso(140 * hour)));
+  f.usage(window(98, 'five_hour', iso(hour)), window(97, 'seven_day', iso(140 * hour)));
   const reading = 'Last reported 5h · 2% remaining. Resets 2026-12-26 15:00 UTC. ' +
     'Also waiting on 7d (resets 2027-01-01 10:00 UTC).';
-  assert.equal(await f.command(), allChats + 'Warn at 20% · Pause at 5%. ' + reading);
+  assert.equal(await f.command(), automatic + reading);
   assert.ok((await f.event(prompt)).block.includes(reading));
   assert.ok((await f.event(batch)).stopReason.includes(reading));
   assert.equal(f.reads(), 3);
@@ -123,7 +124,7 @@ test('additional holds use the session threshold and the latest valid held reset
     { ...window(89.8, 'seven_day', iso(3 * day)), label: 'sensitive diagnostics' }, weekly,
     window(89.799, 'seven_day', iso(5 * day)), window(100, 'seven_day', iso(9 * day)));
   const primary = 'Last reported spend estimate · 0% remaining. Resets 2027-01-25 14:00 UTC. ';
-  assert.equal(await f.command(), allChats + 'Warn at 20% · Pause at 5%. ' + primary +
+  assert.equal(await f.command(), automatic + primary +
     'Also waiting on 5h (resets 2026-12-26 15:00 UTC).');
   const reading = primary + 'Also waiting on 7d (resets 2026-12-29 14:00 UTC) ' +
     'and 5h (resets 2026-12-26 15:00 UTC).';
@@ -215,20 +216,20 @@ test('recovery and a new warning both reach the agent without repeating either a
   const f = await fixture();
   f.usage(window(96));
   await f.event(batch);
-  f.usage(window(84));
+  f.usage(window(86));
   const { additionalContext } = await f.event(prompt);
   assert.equal(additionalContext.length, 2);
   assert.match(additionalContext[0], /verify the last action/);
-  assert.match(additionalContext[1], /16% remaining.*save progress/);
+  assert.match(additionalContext[1], /14% remaining.*save progress/);
   assert.deepEqual(await f.event(batch), {});
 });
 
 test('a later turn can request a save in the same weekly window even if the first was read-only', async () => {
   const f = await fixture();
-  const low = window(82, 'seven_day');
+  const low = window(92, 'seven_day');
   f.usage(low);
   const first = await f.event(prompt, {}, { prompt: 'Read only' });
-  assert.match(first.additionalContext[0], /18% remaining/);
+  assert.match(first.additionalContext[0], /8% remaining/);
   assert.deepEqual(await f.event(prompt, {}, { agent_id: 'child' }), {});
   assert.deepEqual(await f.event(batch), {});
   assert.deepEqual(await f.event(prompt), first);
@@ -385,13 +386,13 @@ test('only an invitation confirms activation and tells a missing reading from a 
   assert.deepEqual(await f.event(prompt), {});
   assert.deepEqual(notices, []);
   assert.deepEqual(await f.event(prompt, {}, invite), {});
-  assert.match(notices[0], /Checks on.*Warn at 20% · Pause at 5%.*Waiting for Claude Code/);
+  assert.match(notices[0], /Checks on.*5h 15%.*7d 10%.*Waiting for Claude Code/);
   f.usage(window(14));
   assert.deepEqual(await f.event(prompt, {}, invite), {});
   assert.equal(notices.length, 1);
   f.switchTo('another');
   assert.deepEqual(await f.event(prompt, {}, invite), {});
-  assert.match(notices[1], /Checks on.*Warn at 20% · Pause at 5%.*86% remaining/);
+  assert.match(notices[1], /Checks on.*5h 15%.*7d 10%.*86% remaining/);
   assert.doesNotMatch(notices.join(' '), /private message/);
   f.switchTo('critical');
   f.usage(window(99));
@@ -433,9 +434,9 @@ test('standalone activation reflects the current chat thresholds without a secon
 
 test('a missing notification surface cannot suppress a warning, a hold or a tool stop', async () => {
   const f = await fixture({ on_mention_only: true }, { toast() { throw new Error('No UI'); } });
-  f.usage(window(82));
+  f.usage(window(86));
   const warning = await f.event(prompt, {}, { prompt: 'Use Soft Landing. Fix the timeout.' });
-  assert.match(warning.additionalContext[0], /18% remaining/);
+  assert.match(warning.additionalContext[0], /14% remaining/);
   f.usage(window(95));
   assert.equal((await f.event(batch)).preventContinuation, true);
   assert.ok((await f.event(prompt)).block);
@@ -540,8 +541,8 @@ test('a first prompt can enable checks before Claude has reported any usage', as
   const result = await f.event(prompt, {}, { prompt: 'Use Soft Landing. Fix the login timeout.' });
   assert.deepEqual(result, {});
   assert.equal(f.reads(), 1);
-  f.usage(window(82));
-  assert.match((await f.event(batch)).additionalContext[0], /18% remaining/);
+  f.usage(window(86));
+  assert.match((await f.event(batch)).additionalContext[0], /14% remaining/);
 });
 
 test('a standalone invitation needs no final punctuation and protects later prompts in this chat', async () => {
@@ -576,7 +577,7 @@ test('quotes, other sentences, blocked prompts, subagents and tool output cannot
 test('explicit off overrides the opening sentence until the user turns checks on or sets thresholds', async () => {
   const f = await fixture({ on_mention_only: true });
   f.usage(window(95));
-  assert.match(await f.command('on'), /20%.*5%/);
+  assert.match(await f.command('on'), /15%.*10%.*3%/);
   assert.ok((await f.event(prompt)).block);
   await f.command('off');
   const start = { prompt: 'Use Soft Landing. Fix the login timeout.' };
@@ -588,7 +589,7 @@ test('explicit off overrides the opening sentence until the user turns checks on
   f.switchTo('fresh');
   assert.deepEqual(await f.event(prompt), {});
   assert.ok((await f.event(prompt, {}, start)).block);
-  assert.match(await f.command(), /20%.*5%/);
+  assert.match(await f.command(), /15%.*10%.*3%/);
 });
 
 test('background submissions with their own IDs cannot reopen a foreground save request', async () => {
@@ -620,7 +621,7 @@ test('only a direct standalone save request can pass a critical Claude hold', as
     const f = await fixture({ on_mention_only: true });
     const send = (value = text, extra = {}, origin = 'composer', prior = {}) =>
       f.submit(origin, () => f.event(prompt, prior, { prompt: value, source: 'user' }), { text: value, ...extra });
-    f.usage(window(95, kind));
+    f.usage(window(97, kind));
     assert.deepEqual(await send(), {});
     await f.command('on');
     const held = await send('Work');
@@ -652,7 +653,7 @@ test('only a direct standalone save request can pass a critical Claude hold', as
     assert.ok((await send('Work')).block);
     f.usage(window(94.99, kind));
     assert.ok((await send('Work')).additionalContext);
-    f.usage(window(80, kind));
+    f.usage(window(90, kind));
     assert.ok((await send('Work')).additionalContext);
     f.usage(window(79.99, kind));
     assert.deepEqual(await send('Work'), {});
@@ -700,7 +701,7 @@ test('Claude reports lost quota once per outage without blocking or prompting th
   assert.deepEqual(await f.event(batch, {}, work), {});
   await f.event(prompt, {}, work);
   assert.equal(notices.length, 1);
-  f.usage(window(80));
+  f.usage(window(85));
   assert.ok((await f.event(batch, {}, work)).additionalContext);
   f.usage(window(99, 'five_hour', iso(-1)));
   assert.deepEqual(await f.event(batch, {}, work), {});
@@ -740,4 +741,51 @@ test('Claude quota loss follows selected chat, explicit status and off boundarie
   await f.command('on');
   await f.event(prompt);
   assert.equal(notices.length, 2);
+});
+
+test('Claude ranks each reported window by its own urgency before comparing usage', async () => {
+  for (const [five, week, expected, hold] of [
+    [86, 91, '7d · 9%', false], [85, 89, '5h · 15%', false],
+    [96, 96.5, '5h · 4%', true], [94, 97, '7d · 3%', true],
+  ]) {
+    const windows = [window(five), window(week, 'seven_day')];
+    for (const order of [windows, windows.slice().reverse()]) {
+      const f = await fixture();
+      f.usage(...order);
+      const result = await f.event(prompt);
+      assert.ok((hold ? result.block : result.additionalContext[0]).includes(expected));
+      assert.doesNotMatch(await f.command(), /Also waiting/);
+      assert.equal(f.reads(), 2);
+    }
+  }
+});
+
+test('Claude applies inclusive thresholds without adding a missing window', async () => {
+  for (const [kind, warn, pause] of [['five_hour', 85, 95], ['seven_day', 90, 97], ['spend_limit', 80, 95]]) {
+    const f = await fixture();
+    f.usage(window(warn - 0.001, kind));
+    assert.deepEqual(await f.event(prompt), {});
+    for (const used of [warn, pause - 1, pause - 0.001]) {
+      f.usage(window(used, kind));
+      assert.ok((await f.event(prompt)).additionalContext);
+    }
+    f.usage(window(pause, kind));
+    assert.ok((await f.event(prompt)).block);
+    assert.equal((await f.event(batch)).preventContinuation, true);
+  }
+});
+
+test('legacy settings stay global and only valid single-line user pairs override a session', async () => {
+  for (const options of [{ warning_remaining: 20, pause_remaining: 5 }, { warning_remaining: 20 }, { pause_remaining: 5 }]) {
+    const f = await fixture(options);
+    f.usage(window(96, 'seven_day'));
+    assert.ok((await f.event(prompt)).block);
+    assert.match(await f.command('15/\n3'), /Choose/);
+    assert.match(await f.command('15/3', 'plugin'), /from your chat/);
+    assert.ok((await f.event(prompt)).block);
+    await f.command('15% / 3%');
+    assert.ok((await f.event(prompt)).additionalContext);
+    f.switchTo('other');
+    assert.ok((await f.event(prompt)).block);
+  }
 });

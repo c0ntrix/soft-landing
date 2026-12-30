@@ -58,7 +58,7 @@ createInterface({ input: process.stdin }).on('line', line => {
   } else if (method === 'turn/start') {
     reply({ turn: { id: turnId } });
     notify('item/completed', { item: message });
-    notify('account/rateLimits/updated', quota(80));
+    notify('account/rateLimits/updated', quota(85));
   } else if (method === 'turn/steer') {
     assert.equal(params.expectedTurnId, turnId);
     // The two steers act as barriers. Save the checkpoint before the write,

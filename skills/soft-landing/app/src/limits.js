@@ -1,9 +1,36 @@
-import { weekdayFormatter } from './config.js';
+import { weekdayFormatter, windowDefaults, defaults } from './config.js';
 
 const windowNames = ['primary', 'secondary', 'individual'];
 const afterExpiry = Symbol('undated usage after expiry');
 const invalidPool = Symbol('unidentified quota pool');
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
+
+function windowSeverity(used, warning, handoff, mode) {
+  // Compare sums to include decimal boundaries despite subtraction rounding.
+  if (used + (mode === 'pause' ? warning : handoff) >= 100) return 'handoff';
+  return used + warning >= 100 ? 'warning' : null;
+}
+
+export function effectiveThresholds(window, config, fiveHourPolicy) {
+  if (window.profiled) return fiveHourPolicy;
+  if (window.windowDurationMins === 300) return config.windowThresholds?.fiveHour ?? config;
+  if (window.windowDurationMins === 10080) return config.windowThresholds?.weekly ?? config;
+  return config;
+}
+
+// Policy for one validated reading. Supply only explicit,
+// validated pairs, never a defaults-merged config. Session/environment pairs
+// replace the file policy upstream. Existing saved pairs count as explicit.
+export function resolveWindowPolicy(name, reading, overrides = {}) {
+  const minutes = name === 'individual' ? null : reading.windowDurationMins;
+  const fiveHour = minutes === 300;
+  const weekly = minutes === 10080;
+  const custom = fiveHour ? overrides.weekday ?? overrides.fiveHour : weekly ? overrides.weekly : undefined;
+  const fallback = fiveHour ? windowDefaults.fiveHour : weekly ? windowDefaults.weekly : defaults;
+  const { warningRemaining, handoffRemaining } = custom ?? overrides.global ?? fallback;
+  const severity = windowSeverity(reading.usedPercent, warningRemaining, handoffRemaining, overrides.mode);
+  return { warningRemaining, handoffRemaining, severity };
+}
 
 // A delayed reset can refer to an older period. Use the undated usage
 // observed after that reset while waiting to learn the new period.
@@ -240,7 +267,8 @@ export class LimitMonitor {
     this.lastWeekday = weekday;
     const profile = this.config.weekdayThresholds;
     const dayThresholds = profile?.days[weekday];
-    const fiveHourThresholds = dayThresholds || this.config;
+    const rules = { ...this.config.windowThresholds, global: this.config, weekday: dayThresholds, mode: this.config.mode };
+    const fiveHourThresholds = dayThresholds ?? rules.fiveHour ?? this.config;
     let blocked = this.ordinaryUsageBlocked;
     const ids = this.config.limitIds.includes('*') ? [...new Set([...this.buckets.keys(), ...Object.keys(this.expected).map(key => key.slice(0, key.lastIndexOf('/')))])] : this.config.limitIds;
     if (this.buckets.has(invalidPool)) issues.push('Invalid quota pool data');
@@ -264,11 +292,7 @@ export class LimitMonitor {
         const stale = now < w.at || now - w.at > this.config.staleSeconds * 1000;
         if (w.invalid || stale || expired) { issues.push(`${key}: ${w.invalid ? 'invalid' : expired ? 'reset needs fresh confirmation' : 'stale'}`); continue; }
         const profiled = Boolean(this.weekday) && w.windowDurationMins === 300;
-        const { warningRemaining, handoffRemaining } = profiled ? fiveHourThresholds : this.config;
-        const pauseAt = this.config.mode === 'pause' ? warningRemaining : handoffRemaining;
-        // Compare the sum to avoid missing an inclusive decimal boundary
-        // when subtraction rounds up (100 - 89.8 is slightly above 10.2).
-        const severity = w.usedPercent + pauseAt >= 100 ? 'handoff' : w.usedPercent + warningRemaining >= 100 ? 'warning' : null;
+        const { warningRemaining, handoffRemaining, severity } = resolveWindowPolicy(name, w, rules);
         windows.push({ ...w, key, severity, profiled });
         const old = this.sent[key];
         // A sparse warning can acquire its reset later. Record it without
@@ -285,7 +309,7 @@ export class LimitMonitor {
         if (severity && (!sent || (severity === 'handoff' && sent.severity === 'warning'))) {
           actions.push({ key, severity, remaining: w.remaining, resetsAt: w.resetsAt ?? null });
           this.sent[key] = { severity, reset: w.resetsAt ?? null };
-          if (profiled) this.sent[key].handoffRemaining = handoffRemaining;
+          if (profiled || handoffRemaining !== this.config.handoffRemaining) this.sent[key].handoffRemaining = handoffRemaining;
         }
       }
     }
@@ -337,7 +361,7 @@ export function formatFiveHourPolicy(policy) {
   const { weekday, timeZone, fallback, warningRemaining, handoffRemaining } = policy;
   if (typeof weekday !== 'string' || typeof timeZone !== 'string' || typeof fallback !== 'boolean' ||
       !Number.isFinite(warningRemaining) || !Number.isFinite(handoffRemaining)) return null;
-  const source = fallback ? 'top-level fallback' : 'weekday profile';
+  const source = fallback ? 'fallback' : 'weekday profile';
   const policyLabel = policy.pauseAtWarning ? `pause at ${warningRemaining}%`
     : `warn at ${warningRemaining}% | handoff at ${handoffRemaining}%`;
   return `5h thresholds (${weekday}, ${timeZone}, ${source}) | ${policyLabel}`;

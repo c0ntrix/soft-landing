@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { defaults } from './config.js';
+import { validateConfig, windowDefaults } from './config.js';
 import { LimitMonitor } from './limits.js';
 import { assess } from './plugin-quota.js';
 import { checkpointTools } from './portable.js';
@@ -25,8 +25,8 @@ export function offlineExample() {
     const receipt = join(cwd, 'receipt.json');
     writeFileSync(draft, 'Release notes v2.3');
     writeFileSync(outline, 'Upgrade steps');
-    const monitor = new LimitMonitor(defaults);
-    const warning = check(monitor, defaults.warningRemaining, 'warning');
+    const monitor = new LimitMonitor(validateConfig());
+    const warning = check(monitor, windowDefaults.fiveHour.warningRemaining, 'warning');
     const save = checkpointTools(cwd).call('save_checkpoint', {
       goal: 'Draft release notes.', completed: ['Saved draft and outline.'],
       uncertain: ['Review request'], nextStep: 'Request a review.',
@@ -36,7 +36,7 @@ export function offlineExample() {
 
     // The local service queued the review but its reply never reached the agent.
     writeFileSync(receipt, JSON.stringify({ number: 42, version: 'v2.3', status: 'queued' }));
-    const pause = check(monitor, defaults.handoffRemaining, 'pause');
+    const pause = check(monitor, windowDefaults.fiveHour.handoffRemaining, 'pause');
     writeFileSync(draft, 'Release notes v2.4');
     unlinkSync(outline);
     // Use the same portable record and file checks the offline picker sees.

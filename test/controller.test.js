@@ -78,10 +78,10 @@ test('preflight blocks critical quota and API billing before any model call', as
   }
 });
 test('initial warning queued until active turn, dedup, then critical escalation', async () => {
-  const { c, rpc } = create(); rpc.used = 80; await c.prepare({ goal: 'test' });
+  const { c, rpc } = create(); rpc.used = 85; await c.prepare({ goal: 'test' });
   const running = c.run(); await new Promise(resolve => setImmediate(resolve)); await c.queue;
   assert.equal(rpc.calls.filter(x => x.method === 'turn/steer').length, 1);
-  c.acceptLimits(quota(80)); await c.queue;
+  c.acceptLimits(quota(85)); await c.queue;
   assert.equal(rpc.calls.filter(x => x.method === 'turn/steer').length, 1);
   c.acceptLimits(quota(95)); await c.queue;
   assert.equal(rpc.calls.filter(x => x.method === 'turn/steer').length, 2);
@@ -91,7 +91,7 @@ test('initial warning queued until active turn, dedup, then critical escalation'
 });
 test('pause mode requests orderly pause already at warning', async () => {
   const { c, rpc } = create({ mode: 'pause' }); await c.prepare({ goal: 'test' });
-  c.state.turnId = 'turn'; c.acceptLimits(quota(80)); await c.queue;
+  c.state.turnId = 'turn'; c.acceptLimits(quota(85)); await c.queue;
   assert.match(rpc.calls.at(-1).params.input[0].text, /Pause in an orderly way/); await c.close();
 });
 test('ambiguous steer result is journaled and never automatically retried', async t => {
@@ -195,7 +195,7 @@ test('only an acknowledged handoff counts as paused, even if the turn finishes b
     itemEvent(rpc, 'item/completed', { type: 'agentMessage', id: 'bad', text: '<soft-landing-checkpoint>{}</soft-landing-checkpoint>' });
     const notices = [];
     c.on('notice', (_, record) => notices.push(record.handoff));
-    c.acceptLimits(quota(80)); await c.queue; // An accepted warning is not an accepted handoff.
+    c.acceptLimits(quota(85)); await c.queue; // An accepted warning is not an accepted handoff.
     const handoff = holdRequest(rpc, 'turn/steer');
     c.acceptLimits(quota(95));
     await handoff.started;
@@ -222,7 +222,7 @@ for (const failure of ['completion save', 'receipt journal', 'receipt save']) {
     await c.prepare({ goal: 'test' });
     const running = c.run(); await settle();
     const warning = holdRequest(rpc, 'turn/steer');
-    c.acceptLimits(quota(80)); await warning.started;
+    c.acceptLimits(quota(85)); await warning.started;
     const handoff = holdRequest(rpc, 'turn/steer');
     c.acceptLimits(quota(95)); await handoff.started;
     const failNext = method => {
@@ -421,7 +421,7 @@ test('a concurrent update does not mask another pool’s critical poll result or
 });
 
 test('recovery before active turn removes obsolete pending warnings', async () => {
-  const { c, rpc } = create(); rpc.used = 80; await c.prepare({ goal: 'test' });
+  const { c, rpc } = create(); rpc.used = 85; await c.prepare({ goal: 'test' });
   assert.equal(c.state.pendingWarnings.length, 1); c.acceptLimits(quota(0), true); assert.equal(c.state.pendingWarnings.length, 0); await c.close();
 });
 test('checkpoint disk failure stops execution, rather than classifying it as bad model JSON', async () => {
@@ -1763,7 +1763,7 @@ test('a pending warning receipt cannot stall a handoff, its grace period or a ma
   await c.prepare({ goal: 'test' });
   const running = c.run(); await settle();
   const warning = holdRequest(rpc, 'turn/steer');
-  c.acceptLimits(quota(80));
+  c.acceptLimits(quota(85));
   await warning.started;
   const handoff = holdRequest(rpc, 'turn/steer');
   c.acceptLimits(quota(95));
@@ -1845,7 +1845,7 @@ test('freshness expires on time even while a quota poll is still unanswered', as
 test('a budget escalation during turn startup supersedes the queued warning for the same window', async t => {
   const { c, rpc } = create();
   t.after(() => c.close());
-  rpc.used = 80;
+  rpc.used = 85;
   await c.prepare({ goal: 'test' });
   const start = holdRequest(rpc, 'turn/start');
   const running = c.run();
@@ -2389,14 +2389,14 @@ test('a withdrawn warning can fire after reset metadata disappears during prefli
   await assert.rejects(c.prepare({ goal: 'test' }), /No safe start/);
   const next = new FakeRpc();
   next.resetsAt = null;
-  next.used = 81;
+  next.used = 86;
   const resumed = reopen(t, c, next);
   await resumed.prepare({ resume: true });
   next.used = 79;
   const running = resumed.run();
   await settle();
   assert.deepEqual(resumed.state.warnings, []);
-  resumed.acceptLimits(quota(80, null));
+  resumed.acceptLimits(quota(85, null));
   await resumed.queue;
   assert.deepEqual(resumed.state.warnings.map(x => x.handoff), [false]);
   complete(next);

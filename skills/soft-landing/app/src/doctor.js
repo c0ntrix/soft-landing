@@ -1,7 +1,7 @@
 import { AppServer } from './rpc.js';
 import { windowLabel } from './runs.js';
 import { LimitMonitor, percentage } from './limits.js';
-import { defaults } from './config.js';
+import { validateConfig } from './config.js';
 import { findCodex } from './environment.js';
 import { assertSameHome, checkedOwner } from './profile.js';
 
@@ -43,7 +43,7 @@ export async function doctor({ rpcFactory = () => new AppServer(), executable = 
     if (Number(process.versions.node.split('.')[0]) < 22) throw new Error('Node.js 22 or later is required. Use the complete download for your operating system.');
     result.codex = executable();
     rpc = rpcFactory();
-    const monitor = new LimitMonitor(defaults);
+    const monitor = new LimitMonitor(validateConfig());
     const limits = await readQuotaOnce(rpc, monitor, { checks: result.checks, menu });
     result.canStart = limits.canStart;
     result.limitHealth = limits.health;

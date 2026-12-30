@@ -35,8 +35,8 @@ Wait on the controller process through completion. Keep its session handle
 across tool timeouts. Avoid duplicate starts, nested controllers and concurrent
 edits to the same project. Report the task ID, checkpoint and final status.
 
-At 20% remaining the default policy requests a checkpoint. At 5% it requests
-a pause. A pause can arrive too late. For `paused` or `waiting-for-budget`,
+Default checkpoint/pause pairs are 15/5% remaining for five hours,
+10/3% for weekly and 20/5% for other limits. A pause can arrive too late. For `paused` or `waiting-for-budget`,
 wait for a new user request to resume. Never buy credits or redeem a reset.
 For `needs-attention`, review the error and uncertain actions. A
 `turn-completed` result still needs verification against the user's goal.

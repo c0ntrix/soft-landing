@@ -197,7 +197,7 @@ node src/cli.js limits --thresholds 30/15
 ```
 
 Each command reads the default Codex profile without starting a model
-turn. Plain `limits` uses 20/5. The first example uses the plugin's
+turn. Plain `limits` uses the window defaults below. The first example uses the plugin's
 [profile settings](AGENT-SETUP.md#codex-plugin) and shows what trusted,
 active hooks would do. It cannot verify trust or activation in another
 chat. For `--plugin`, exit 2 means hold the prompt. Missing data without
@@ -334,9 +334,12 @@ your goal before treating the work as done.
 ## Configuration
 
 The Codex plugin profile accepts `warningRemaining`, `handoffRemaining`,
-`weekdayThresholds` and `onMentionOnly`. Other settings below apply only
-to supervised tasks. Both start with **20% left** to save progress and
-**5% left** to pause.
+`windowThresholds`, `weekdayThresholds` and `onMentionOnly`. Other settings below apply only
+to supervised tasks. Warning/pause defaults are **15/5%** remaining for
+five hours, **10/3%** for weekly and **20/5%** for other limits.
+Setting either top-level percentage applies a global pair, with 20% or 5%
+for the omitted half. A pair under `windowThresholds.fiveHour` or
+`windowThresholds.weekly` overrides that pair for its window.
 
 In desktop option **3**, press Enter to keep the defaults, type `30/15` to
 warn at 30% and pause at 15%, or paste a JSON file path. Check the thresholds
@@ -359,9 +362,10 @@ Unknown keys are rejected.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `warningRemaining` | `20` | Ask Codex to save progress at or below this percentage. |
-| `handoffRemaining` | `5` | Request a pause and hold new turns. |
+| `warningRemaining` | `20` fallback | Ask Codex to save progress at or below this percentage. |
+| `handoffRemaining` | `5` fallback | Request a pause and hold new turns. |
 | `mode` | `"finish"` | Allow a short finish after warning. Use `"pause"` to pause and hold new turns at the warning threshold. |
+| `windowThresholds` | 5h 15/5%, weekly 10/3% unless a global pair is set | Set both percentages inside `fiveHour` or `weekly` to override that window. |
 | `weekdayThresholds` | `null` | Override the two thresholds for five-hour windows. |
 | `pollSeconds` | `60` | Supplement quota events with reads every 10 seconds or more. |
 | `staleSeconds` | `180` | Maximum age of a reading. At least twice the poll interval. |
@@ -385,8 +389,8 @@ For example, reserve more of Monday's five-hour allowance.
 
 Use a named IANA time zone and at least one of `mon`, `tue`, `wed`, `thu`,
 `fri`, `sat` or `sun`. Every pair must satisfy
-`0 <= handoffRemaining < warningRemaining <= 100`. The top-level values apply
-on other days, to weekly windows and to any duration other than 300 minutes.
+`0 <= handoffRemaining < warningRemaining <= 100`. A matching weekday overrides only the five-hour pair.
+Other windows and days keep their effective thresholds.
 The local weekday changes at midnight in that zone. The next check or queued
 warning uses the new thresholds. Server reset times stay in effect.
 

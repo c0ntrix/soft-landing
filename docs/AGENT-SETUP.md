@@ -176,7 +176,7 @@ incoming prompt exceeds that limit, the hook can’t identify the chat.
 starting with `Use Soft Landing.` to confirm checks. In all chats mode,
 the quota check still runs but a pause reminder may be unavailable.
 
-To change the default 20/5 pair, create `~/.codex/soft-landing.json`
+To override all windows with one pair, create `~/.codex/soft-landing.json`
 or put the file in your custom `CODEX_HOME`. Keep your existing settings
 if the file is already there. Changes apply at the next check.
 
@@ -198,7 +198,7 @@ To preview the policy separately, ask your agent
 `Soft Landing, check my quota with limits --plugin.` Look
 for the thresholds and a remaining percentage.
 Check trust separately in `/hooks`. If usage is unavailable, save
-manually. Plain `limits` uses 20/5.
+manually. Plain `limits` uses 15/5% for 5h, 10/3% for weekly and 20/5% for other limits.
 
 Each check starts a short-lived local Codex app-server. It reads account
 usage without starting a model turn. This adds latency. If Codex reports a
@@ -246,7 +246,9 @@ claude plugin install soft-landing --marketplace c0ntrix/soft-landing --config o
 Check `configApplied`. A value of `false` means the plugin can be
 installed and checking **all chats**. If the setting didn’t stick,
 [confirm selected chats](#confirm-selected-chats) before reloading.
-The two percentage fields are optional and default to 20% and 5%.
+Leave both percentage fields blank for 15/5% on 5h, 10/3% on weekly
+and 20/5% on spending limits. Setting either applies one pair to all
+windows. A missing warning uses 20%, a missing pause uses 5%.
 
 **Project installs** · `--scope project` and `--scope local` limit
 where Claude Code enables the plugin. In 2.1.358 the marketplace and
@@ -280,9 +282,9 @@ place before they reached the plugin.
 API-key sessions and new chats may have no readings. When
 `/soft-landing-quota` says unavailable, save manually.
 
-At 20% left, the plugin asks Claude to save new progress at most once per
-turn. At 5% it holds a new prompt or stops after the current tool
-batch. A jump straight to 5% can skip the save entirely. Check the
+At the warning threshold, the plugin asks Claude to save new progress at most once per
+turn. At the pause threshold it holds a new prompt or stops after the current tool
+batch. A jump straight to the pause threshold can skip the save entirely. Check the
 original chat before retrying anything. After the reset, submit your
 next prompt yourself. Claude Code can put a held prompt back in the
 composer. Check the draft before typing a new command. Use one quota
@@ -454,7 +456,8 @@ the project breaks the link to the original session.
 [hooks](https://code.claude.com/docs/en/hooks). The temporary settings
 replace the status line for this launch, leaving your settings files and
 tool permissions alone. Claude can report five-hour, weekly or gateway
-spending limits. The window with the least quota left takes priority.
+spending limits. A pause takes priority over a warning. Within the same
+level, the window with the least quota left takes priority.
 
 Only the original foreground session is covered. Updates may arrive late,
 after a tool batch has already finished. Readings expire after three

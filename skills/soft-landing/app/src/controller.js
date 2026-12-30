@@ -18,7 +18,7 @@ On quota warnings, reduce optional work and preserve necessary checks. A pause i
 On resume, inspect actual files, Git state and uncertain tool outputs BEFORE acting. Never blindly repeat an action from a checkpoint. If an external action's outcome cannot be verified, stop and ask the user. Do not alter .soft-landing controller files yourself.`;
 
 function storedConfig(config) {
-  // Beta 1 rejects unknown keys. Keep default tasks readable on rollback.
+  // Keep resolved window pairs on disk so resume never guesses the original policy.
   const { weekdayThresholds, ...base } = config;
   return weekdayThresholds ? config : base;
 }

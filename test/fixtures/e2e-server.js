@@ -23,7 +23,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (method === 'initialize') reply({ userAgent: 'offline' });
   else if (method === 'account/read') reply({ account: { type: 'chatgpt' } });
   // An unrelated accepted warning must never suffice for a passing test.
-  else if (method === 'account/rateLimits/read') reply({ rateLimits: { primary: { usedPercent: 81, windowDurationMins: 300, resetsAt } } });
+  else if (method === 'account/rateLimits/read') reply({ rateLimits: { primary: { usedPercent: 86, windowDurationMins: 300, resetsAt } } });
   else if (method === 'thread/start' || method === 'thread/resume') {
     cwd = params.cwd;
     turnId = method === 'thread/start' ? 'first' : 'second';

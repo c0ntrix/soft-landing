@@ -8,7 +8,7 @@ import { mcpSetup } from './mcp-config.js';
 import { canReviewPortable, relatedSaveNotice, relatedSaveWarning } from './portable.js';
 import { main, PreviewChanged, printSharePreview } from './cli.js';
 import { SignInRequired } from './controller.js';
-import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
+import { loadConfig, thresholdConfig, savedConfig, validateConfig } from './config.js';
 import { pickTask, showPickedTask } from './task-picker.js';
 import { highlight, plain, quotaPreview, reviewCopy } from './terminal.js';
 import { findCodex, spawnAgent, version } from './environment.js';
@@ -63,12 +63,12 @@ function matchesPath(answer) {
 }
 
 async function taskSettings({ allowFile = true } = {}) {
-  console.log(`\nDefaults: warn at ${defaults.warningRemaining}% remaining and request a pause at ${defaults.handoffRemaining}%.`);
+  console.log('\n' + quotaPreview(validateConfig(), 'Defaults'));
   while (true) {
     const input = await ask('Warn/pause (e.g. 30/15)' + (allowFile ? ', JSON file path' : '') + ' or Enter for defaults: ', { trim: false });
     const answer = input?.trim();
     if (input === null || answer === '/cancel') return;
-    if (!answer) return { config: defaults };
+    if (!answer) return { config: validateConfig() };
     try {
       if (!allowFile || /^[+-]?\d[\d%+./ \t-]*$/.test(answer)) {
         const config = thresholdConfig(answer);
@@ -99,7 +99,7 @@ async function showCheckpoint(folder, run, files = inspectCheckpointFiles(folder
   if (!review) return;
   if (run.kind !== 'portable' && run.config && Object.keys(run.config).length) {
     try {
-      const config = validateConfig(run.config);
+      const config = savedConfig(run.config);
       console.log('\n' + quotaPreview(config, 'Saved thresholds'));
       console.log(accessNotice(config));
     } catch { console.log('Saved settings are invalid. Review the configuration before resuming.'); }

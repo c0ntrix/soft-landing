@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { claudeEventLimitMiB } from './config.js';
 import { findClaude, spawnAgent } from './environment.js';
 import { mcpSetup } from './mcp-config.js';
+import { quotaPreview } from './terminal.js';
 import { RunStore } from './store.js';
 
 const hookScript = fileURLToPath(new URL('./claude-hooks.js', import.meta.url));
@@ -31,7 +32,7 @@ function settings(dir) {
   };
 }
 
-export async function launchClaude(cwd, { warningRemaining, handoffRemaining }, { resume, menu = false } = {}) {
+export async function launchClaude(cwd, policy, { resume, menu = false } = {}) {
   if (process.platform === 'win32') throw new Error('The Claude quota preview needs a POSIX terminal. Use menu option 7 for portable saves on Windows.');
   const problem = resume !== undefined && claudeSessionProblem(cwd, resume);
   if (problem) throw new Error(problem);
@@ -52,12 +53,14 @@ export async function launchClaude(cwd, { warningRemaining, handoffRemaining }, 
   const interrupt = () => {};
   const terminate = () => child?.kill('SIGTERM');
   try {
-    write('policy', { cwd, sessionId, warningRemaining, handoffRemaining });
+    const { warningRemaining, handoffRemaining, windowThresholds } = policy;
+    write('policy', { cwd, sessionId, warningRemaining, handoffRemaining, windowThresholds });
     const args = [resume ? '--resume' : '--session-id', sessionId,
       '--settings', write('settings', settings(dir)), '--mcp-config', write('mcp', config)];
     console.log('Claude Code session ' + sessionId);
     console.log('Quota preview for this session. Look for Soft Landing in the status line after the first response.');
-    console.log('Warn at ' + warningRemaining + '% left. Request a pause at ' + handoffRemaining + '% on a tool batch or prompt.');
+    console.log(quotaPreview(policy));
+    console.log('Pause requests apply on a tool batch or prompt.');
     console.log('No check before launch. Without a recent reading, automatic pauses are off.');
     if (!menu) console.log(hookLimitNotice);
     console.log('Keep the session ID to reopen Claude. Menu 4 shows portable save IDs.');
@@ -70,17 +73,17 @@ export async function launchClaude(cwd, { warningRemaining, handoffRemaining }, 
     process.exitCode = code ?? 1;
     if (menu && code !== 0) throw new Error('Claude Code exited with ' + (signal || 'code ' + code) + '.');
     if (code === 0) {
-      const thresholds = warningRemaining + '/' + handoffRemaining;
+      const thresholds = windowThresholds ? null : warningRemaining + '/' + handoffRemaining;
       if (menu) {
         console.log('\nIf Claude saved the original session, choose 8 and the same project.');
         console.log('Claude session ID: ' + sessionId);
-        console.log('Enter ' + thresholds + ' to reuse these thresholds.');
+        console.log(thresholds ? 'Enter ' + thresholds + ' to reuse these thresholds.' : 'Press Enter to reuse window defaults.');
         return;
       }
       const cli = fileURLToPath(new URL('./cli.js', import.meta.url));
       console.log('\nIf Claude saved the original session, reopen it with Soft Landing');
       console.log('  ' + [quote(process.execPath), quote(cli), 'claude --cwd', quote(cwd), '--resume', sessionId,
-        '--thresholds', thresholds].join(' '));
+        ...(thresholds ? ['--thresholds', thresholds] : [])].join(' '));
     }
   } finally {
     process.off('SIGINT', interrupt);

@@ -36,6 +36,8 @@ function fixture(t, finalRead) {
     const { appendFileSync, readFileSync } = require('node:fs');
     const { createInterface } = require('node:readline');
     let reads = 0;
+    let pendingTurn;
+    const complete = id => send({ method: 'turn/completed', params: { threadId: 'synthetic', turn: { id, status: 'completed' } } });
     const finalRead = ${JSON.stringify(finalRead)};
     const send = msg => process.stdout.write(JSON.stringify(msg) + '\\n');
     createInterface({ input: process.stdin }).on('line', line => {
@@ -59,7 +61,14 @@ function fixture(t, finalRead) {
       else if (method === 'turn/start') {
         const turnId = require('node:crypto').randomUUID();
         reply({ turn: { id: turnId } });
-        send({ method: 'turn/completed', params: { threadId: 'synthetic', turn: { id: turnId, status: 'completed' } } });
+        if (process.env.COMPLETE_ON_STEER) pendingTurn = turnId;
+        else complete(turnId);
+      } else if (method === 'turn/steer') {
+        if (pendingTurn) {
+          complete(pendingTurn);
+          pendingTurn = undefined;
+        }
+        reply({ turnId: params.expectedTurnId });
       }
     });
   `);
@@ -189,14 +198,14 @@ test('the CLI checks custom thresholds before a turn and saves them for resume',
 test('pause mode consumes no turn at the warning threshold, including on manual resume', t => {
   const { run, setQuota, config, requests } = fixture(t);
   writeFileSync(config, JSON.stringify({ mode: 'pause' }));
-  setQuota({ rateLimits: { primary: { ...quota.rateLimits.primary, usedPercent: 80 } } });
+  setQuota({ rateLimits: { primary: { ...quota.rateLimits.primary, usedPercent: 90 } } });
   assert.equal(run(monday, 'start', '--config', config, '--prompt', 'Synthetic task').status, 1);
   const { id } = JSON.parse(run(monday, 'status').stdout);
   assert.equal(run(monday, 'limits', '--run', id).status, 2);
   assert.equal(run(monday, 'resume', '--run', id).status, 1);
-  assert.match(run(monday, 'status', '--run', id, '--summary').stdout, /Weekly window: 20% remaining/);
+  assert.match(run(monday, 'status', '--run', id, '--summary').stdout, /Weekly window: 10% remaining/);
   assert.doesNotMatch(requests(), /thread\/|turn\//);
-  setQuota({ rateLimits: { primary: { ...quota.rateLimits.primary, usedPercent: 79 } } });
+  setQuota({ rateLimits: { primary: { ...quota.rateLimits.primary, usedPercent: 89 } } });
   assert.equal(run(monday, 'resume', '--run', id).status, 0);
   assert.equal(requests().split('\n').filter(method => method === 'turn/start').length, 1);
 });
@@ -333,8 +342,8 @@ test('CLI limits displays the effective weekday policy, including fallback and u
   assert.equal(standard.status, 0, standard.stderr);
   assert.equal(standard.stdout, [
     'Limit data: fresh',
-    'codex/primary: 100% remaining | 10080 min | reset unknown',
-    'codex/secondary: 25% remaining | 300 min | reset unknown',
+    'codex/primary: 100% remaining | 10080 min | reset unknown | warn at 10%, pause at 3%',
+    'codex/secondary: 25% remaining | 300 min | reset unknown | warn at 15%, pause at 5%',
     '',
   ].join('\n'));
 
@@ -343,7 +352,7 @@ test('CLI limits displays the effective weekday policy, including fallback and u
   assert.match(profiled.stdout, /5h thresholds \(mon, Europe\/Berlin, weekday profile\) \| warn at 35% \| handoff at 25%\n$/);
   const fallback = run(monday + 1000, 'limits', '--config', config);
   assert.equal(fallback.status, 0, fallback.stderr);
-  assert.match(fallback.stdout, /5h thresholds \(tue, Europe\/Berlin, top-level fallback\) \| warn at 20% \| handoff at 5%\n$/);
+  assert.match(fallback.stdout, /5h thresholds \(tue, Europe\/Berlin, fallback\) \| warn at 15% \| handoff at 5%\n$/);
 
   setQuota({});
   const missing = run(monday, 'limits', '--config', config);
@@ -521,4 +530,47 @@ test('limits --plugin identifies a stale CODEX_BIN without exposing the path or 
   assert.equal(review.status, 0, review.stderr);
   assert.match(review.stdout, /No tasks in this project/);
   assert.equal(existsSync(join(cwd, 'requests.log')), false);
+});
+
+test('weekly-only defaults agree across the Codex hook, CLI and managed start while legacy 20/5 holds', t => {
+  const { cwd, run, env, setQuota } = fixture(t);
+  env.CODEX_HOME = cwd;
+  const hook = fileURLToPath(new URL('../skills/codex/run.cjs', import.meta.url));
+  const event = 'UserPromptSubmit';
+  function check(usedPercent) {
+    setQuota({ rateLimits: { primary: { usedPercent, windowDurationMins: 10080 } } });
+    const result = spawnSync(process.execPath, [hook, event], {
+      cwd, encoding: 'utf8', windowsHide: true, timeout: 10000,
+      env: { ...env, CODEX_BIN: process.execPath, PLUGIN_DATA: join(cwd, 'data'), SystemRoot: process.env.SystemRoot || '' },
+      input: JSON.stringify({ hook_event_name: event, session_id: 'chat', turn_id: String(usedPercent), prompt: 'Use Soft Landing.' }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  }
+  assert.equal(check(97).decision, 'block');
+  assert.equal(run(monday, 'limits', '--plugin').status, 2);
+  assert.match(check(96).systemMessage, /7d.*4% remaining[\s\S]*10%.*3%/);
+  const preview = run(monday, 'limits', '--plugin');
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /10080 min.*warn at 10%, pause at 3%/);
+  assert.doesNotMatch(preview.stdout, /5h/);
+  // Deliver completion before the warning acknowledgment, independent of pipe timing.
+  env.COMPLETE_ON_STEER = '1';
+  const start = run(monday, 'start', '--prompt', 'Check draft');
+  assert.equal(start.status, 0, start.stderr);
+  const [id] = readdirSync(join(cwd, '.soft-landing', 'runs'));
+  const store = new RunStore(cwd, id);
+  const state = store.load();
+  assert.equal(state.status, 'turn-completed');
+  assert.equal(existsSync(join(cwd, '.soft-landing', 'controller.lock')), false);
+  assert.equal(state.warnings.length, 1);
+  const [receipt] = state.warnings;
+  assert.equal(receipt.status, 'accepted');
+  assert.equal(receipt.acceptedTurnId, receipt.turnId);
+  assert.deepEqual(receipt.warnings.map(w => [w.severity, w.remaining]), [['warning', 4]]);
+  assert.equal(state.config.windowThresholds.weekly.handoffRemaining, 3);
+  assert.equal(run(monday, 'limits', '--run', id).status, 0);
+  delete state.config.windowThresholds;
+  store.save(state);
+  assert.equal(run(monday, 'limits', '--run', id).status, 2);
 });

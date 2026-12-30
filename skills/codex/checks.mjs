@@ -165,11 +165,12 @@ export function beginCheck(dir, key, tool, now) {
             : undefined;
           // A warning first seen on the early tool poll gets the same
           // single escalation check as a prompt warning. Never chain polls.
-          const early = tool && previous?.recheck && !previous.tool && previous.level === 'ok' &&
+          const extra = tool && previous?.recheck && previous.level === 'ok' &&
             at - previous.at < 60000;
-          const recheck = overlap || nearWarning || (early && level === 'warning');
+          const early = extra && !previous.tool;
+          const recheck = overlap || (!tool && nearWarning) || (early && (level === 'warning' || nearWarning));
           // An extra healthy or failed sample must not postpone the regular poll.
-          const sampledAt = early && (level === 'ok' || level === 'unknown') ? previous.at : at;
+          const sampledAt = extra && (level === 'ok' || level === 'unknown') ? previous.at : at;
           update({ key, at: sampledAt, level, tool, alert, activationOnly, recheck: recheck || undefined });
         } finally { unlock(); }
       },

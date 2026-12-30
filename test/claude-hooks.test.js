@@ -500,13 +500,27 @@ test('concurrent callbacks pause only verified events up to 4 MiB after a critic
   assert.deepEqual(readdirSync(session.cwd), []);
 });
 
-test('the Claude launcher defaults to 20/5 in both windows without a saved override', t => {
-  for (const kind of ['five_hour', 'seven_day']) {
-    const { status, hook } = fixture(t, {});
-    assert.match(status({ [kind]: meter(80) }), /warning/);
-    assert.match(status({ [kind]: meter(90) }), /warning/);
-    assert.notEqual(hook('UserPromptSubmit').decision, 'block');
-    assert.match(status({ [kind]: meter(95) }), /pause threshold/);
+test('Claude launcher applies window defaults and preserves explicit global pairs', t => {
+  for (const [kind, warn, pause, settings] of [
+    ['five_hour', 85, 95, {}], ['seven_day', 90, 97, {}], ['spend_limit', 80, 95, {}],
+    ['seven_day', 80, 95, { warningRemaining: 20, handoffRemaining: 5 }],
+  ]) {
+    const { status, hook } = fixture(t, settings);
+    assert.match(status({ [kind]: meter(warn - 0.001) }), /quota .*left/);
+    assert.match(status({ [kind]: meter(warn) }), /warning/);
+    assert.ok(hook('UserPromptSubmit').hookSpecificOutput.additionalContext);
+    assert.match(status({ [kind]: meter(pause - 0.001) }), /warning/);
+    assert.deepEqual(hook('PostToolBatch'), {});
+    assert.match(status({ [kind]: meter(pause) }), /pause threshold/);
     assert.equal(hook('UserPromptSubmit').decision, 'block');
   }
+});
+
+test('Claude launcher keeps the more urgent reading through redraws', t => {
+  const { status, hook } = fixture(t, {});
+  assert.match(status({ five_hour: meter(85), seven_day: meter(89) }), /warning.*5h/);
+  assert.match(status({ five_hour: meter(96), seven_day: meter(96.5) }), /pause threshold.*5h/);
+  assert.match(status({ seven_day: meter(96.5) }), /last reported 5h/);
+  assert.equal(hook('PostToolBatch').continue, false);
+  assert.match(status({ seven_day: meter(97) }), /pause threshold.*7d/);
 });

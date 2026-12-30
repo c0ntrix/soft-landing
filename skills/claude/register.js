@@ -3,10 +3,16 @@
 const labels = { five_hour: '5h', seven_day: '7d', spend_limit: 'spend estimate' };
 const day = 86400000;
 
-function select(windows, now, pause) {
+const defaults = {
+  five_hour: { warning: 15, pause: 5 },
+  seven_day: { warning: 10, pause: 3 },
+  spend_limit: { warning: 20, pause: 5 },
+};
+
+function select(windows, now, state) {
   if (!Array.isArray(windows) || !Number.isFinite(now)) return;
   const held = {};
-  let lowest;
+  let primary;
   for (const window of windows) {
     const { kind, percentUsed, resetsAt } = window || {};
     if (typeof kind !== 'string' || !Object.hasOwn(labels, kind) || !Number.isFinite(percentUsed) || percentUsed < 0 ||
@@ -17,12 +23,15 @@ function select(windows, now, pause) {
     if (!Number.isFinite(reset) || reset <= now || reset - now > duration * day + 60000) continue;
     // Compare before subtraction to include fractional thresholds. Duplicate
     // readings contribute only the latest reset that actually triggered a hold.
-    if (percentUsed + pause >= 100 && (held[kind] == null || reset > held[kind])) held[kind] = reset;
-    if (!lowest || percentUsed > lowest.used) {
-      lowest = { kind, reset, used: percentUsed };
+    const { warning, pause } = state.perWindow ? defaults[kind] : state;
+    const urgency = percentUsed + pause >= 100 ? 2 : percentUsed + warning >= 100 ? 1 : 0;
+    if (urgency === 2 && (held[kind] == null || reset > held[kind])) held[kind] = reset;
+    if (!primary || urgency > primary.urgency || (urgency === primary.urgency &&
+        (percentUsed > primary.used || (percentUsed === primary.used && kind < primary.kind)))) {
+      primary = { kind, reset, used: percentUsed, urgency };
     }
   }
-  if (lowest) return { ...lowest, held };
+  if (primary) return { ...primary, held };
 }
 
 function valid(warning, pause) {
@@ -55,7 +64,7 @@ function describe({ kind, used, reset, held }) {
 async function read($, state) {
   try {
     const { rateLimits } = await $.session.usage();
-    return select(rateLimits, await $.clock.now(), state.pause);
+    return select(rateLimits, await $.clock.now(), state);
   } catch { /* Missing usage never blocks the conversation. */ }
 }
 
@@ -116,6 +125,10 @@ async function pauseReminder($, state, remember, cwd) {
 }
 
 function thresholds(state) {
+  if (state.perWindow) {
+    const pairs = Object.entries(defaults).map(([kind, pair]) => labels[kind] + ' ' + pair.warning + '%/' + pair.pause + '%');
+    return state.scope + 'Checks on for this chat. Warn/pause: ' + pairs.join(', ') + '.';
+  }
   return state.scope + 'Checks on for this chat. Warn at ' + state.warning + '% · Pause at ' + state.pause + '%.';
 }
 
@@ -154,7 +167,7 @@ async function check($, event, next, stateFor, injected, saving) {
     }
     state.hadQuota = Boolean(usage);
   }
-  if (usage && usage.held[usage.kind] != null) {
+  if (usage && usage.urgency === 2) {
     if (prompt) {
       // Never relax the batch stop or assume a model turn can still run.
       if (saving && direct && event.source !== 'sdk' && message === saveRequest &&
@@ -199,7 +212,7 @@ async function check($, event, next, stateFor, injected, saving) {
   }
   if (!usage) return result;
   if (turn && (turn.activationOnly || !turn.direct)) return result;
-  if (state.warned || usage.used + state.warning < 100) return result;
+  if (state.warned || usage.urgency !== 1) return result;
   state.warned = true;
   const text = 'Soft Landing · ' + describe(usage) +
     ' This turn only, if local writes are allowed, use soft-landing:soft-landing in this chat to save progress ' +
@@ -211,7 +224,7 @@ async function check($, event, next, stateFor, injected, saving) {
 const help = 'Use /soft-landing-quota 30/15 to change this session. Choose 0 to 100, higher number first.';
 
 async function configure($, event, state) {
-  const args = event.args.trim();
+  const args = event.args.replace(/^[ \t]+|[ \t]+$/g, '');
   if (args && event.origin?.kind === 'plugin') return { text: 'Change thresholds from your chat.' };
   if (args === 'off') {
     state.mode = 'off';
@@ -221,8 +234,9 @@ async function configure($, event, state) {
     delete state.paused;
   } else if (args === 'on') state.mode = 'on';
   else if (args) {
-    const pair = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(args);
+    const pair = /^(\d+(?:\.\d+)?)%?[ \t]*\/[ \t]*(\d+(?:\.\d+)?)%?$/.exec(args);
     if (!pair || !valid(Number(pair[1]), Number(pair[2]))) return { text: help };
+    state.perWindow = false;
     state.warning = Number(pair[1]);
     state.pause = Number(pair[2]);
     state.mode = 'on';
@@ -245,7 +259,11 @@ export function register(on, options = {}) {
     if (!state || id !== state.sessionId) {
       const selected = options.on_mention_only === true;
       state = {
-        sessionId: id, warning: options.warning_remaining ?? 20, pause: options.pause_remaining ?? 5,
+        sessionId: id,
+        // register receives manifest defaults too. Only absent fields opt into window rules.
+        perWindow: options.warning_remaining === undefined && options.pause_remaining === undefined,
+        warning: options.warning_remaining === undefined ? 20 : options.warning_remaining,
+        pause: options.pause_remaining === undefined ? 5 : options.pause_remaining,
         scope: selected ? 'Selected chats by default. ' : 'All chats by default. ',
         mode: selected ? 'waiting' : 'on',
       };

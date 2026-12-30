@@ -76,6 +76,12 @@ test('a Claude launcher can find the bundled Node even when Finder omits it from
   const result = run([], { CLAUDE_BIN: executable, PATH: dirname(executable) });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(read().args[0], '--session-id');
+  assert.match(result.stdout, /5h warn at 15%, pause at 5%.*7d warn at 10%, pause at 3%/);
+  assert.doesNotMatch(result.stdout, /--thresholds/);
+  assert.equal(read().policy.windowThresholds.weekly.handoffRemaining, 3);
+  const resume = run(['--resume', read().policy.sessionId, '--thresholds', '20/5']);
+  assert.match(resume.stdout, /--thresholds 20\/5/);
+  assert.equal(read().policy.windowThresholds, undefined);
 });
 
 test('Claude resumes the requested session and cleans up on failure without suggesting it was saved', posix, t => {

@@ -4,7 +4,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { defaults, loadConfig, pluginSettings, thresholdConfig, validateConfig } from './config.js';
+import { loadConfig, savedConfig, pluginSettings, thresholdConfig, validateConfig } from './config.js';
 import { Controller, SignInRequired } from './controller.js';
 import { launchClaude } from './claude.js';
 import { serveMcp } from './mcp.js';
@@ -13,12 +13,12 @@ import { InvalidCodexBin, version } from './environment.js';
 import { jsonFieldError, bindProject, projectFolder, readInputFile } from './inputs.js';
 import { codexEnv, sameWorkspace } from './profile.js';
 import { AppServer } from './rpc.js';
-import { LimitMonitor, formatFiveHourPolicy, percentage, validateSavedMonitor } from './limits.js';
+import { effectiveThresholds, LimitMonitor, formatFiveHourPolicy, percentage, validateSavedMonitor } from './limits.js';
 import { RunStore, UnverifiedCopyError, manualCopyHint, acquireLock, inspectCheckpointFiles, unlock, validRunId } from './store.js';
 import { doctor, readQuotaOnce } from './doctor.js';
 import { assess, checkProfile, windowLabels } from './plugin-quota.js';
 import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns, taskHeading } from './runs.js';
-import { agentText, escapeJsonControls, liveQuota, plain, quotaNotice, reviewCopy, statusLabel, statusRow, taskResult } from './terminal.js';
+import { thresholds, agentText, escapeJsonControls, liveQuota, plain, quotaNotice, reviewCopy, statusLabel, statusRow, taskResult } from './terminal.js';
 
 const help = `Soft Landing ${version}
 With the skill, add this to your prompt
@@ -62,7 +62,7 @@ Codex quota and separate supervised tasks
   unlock
 
   Sign in to Codex with ChatGPT. Use limits --plugin to preview your policy.
-  Defaults warn at ${defaults.warningRemaining}% left and request a pause at ${defaults.handoffRemaining}%. Try --thresholds 30/15.
+  Codex warning/pause defaults (remaining): 5h 15/5%, 7d 10/3%, other 20/5%. Try --thresholds 30/15.
   Press Ctrl+C once to request a save and pause, twice to interrupt.
   Resume is manual and only works for supervised Codex tasks.
 
@@ -73,6 +73,7 @@ Other integrations
 
   MCP requires --cwd. Use --share-preview before sharing supervised work.
   The experimental claude command launches an interactive POSIX session.
+  Same window defaults as Codex. No automatic pause without recent status-line data.
   Use --version to check your installation.`;
 
 const string = { type: 'string' };
@@ -137,14 +138,15 @@ function parseCommand(args) {
   return { command, values };
 }
 
-export function displayLimits(result, { plugin = false } = {}) {
+export function displayLimits(result, { plugin = false, config } = {}) {
   console.log(`Limit data: ${result.health}`);
   const label = plugin && windowLabels(result.windows);
   for (const w of result.windows) {
     const reset = Number.isFinite(w.resetsAt) ? new Date(w.resetsAt * 1000).toLocaleString() : 'unknown';
     const minutes = Number.isFinite(w.windowDurationMins) ? w.windowDurationMins : '?';
     const name = plugin ? label(w) || 'Window' : plain(w.key).replace(/\s+/g, ' ');
-    console.log(`${name}: ${percentage(w.remaining, w.usedPercent)} remaining | ${minutes} min | reset ${reset}`);
+    const pair = config?.windowThresholds ? ' | ' + thresholds(config, effectiveThresholds(w, config, result.fiveHourPolicy)) : '';
+    console.log(`${name}: ${percentage(w.remaining, w.usedPercent)} remaining | ${minutes} min | reset ${reset}${pair}`);
   }
   if (plugin) {
     if (result.issues.length) console.log('Quota readings are incomplete.');
@@ -336,11 +338,12 @@ function savedSettings(cwd, state, configFile) {
     throw new Error('No usable quota settings saved for this task. Inspect the run and supply a configuration file to resume.');
   }
   validateSavedMonitor(state.monitor);
-  return configFile ? loadConfig(configFile) : validateConfig(saved);
+  return configFile ? loadConfig(configFile) : savedConfig(saved);
 }
 
 async function checkPluginLimits({ config, onMentionOnly }) {
-  console.log(`Codex plugin thresholds | warn at ${config.warningRemaining}% | pause at ${config.handoffRemaining}%`);
+  if (config.windowThresholds) console.log('Codex plugin thresholds by window');
+  else console.log(`Codex plugin thresholds | warn at ${config.warningRemaining}% | pause at ${config.handoffRemaining}%`);
   console.log('Configured mode: ' + (onMentionOnly ? 'Selected chats' : 'All chats'));
   if (process.env.SOFT_LANDING_CODEX === 'off') {
     console.log('SOFT_LANDING_CODEX=off in this environment disables automatic checks here.');
@@ -354,7 +357,7 @@ async function checkPluginLimits({ config, onMentionOnly }) {
     const advice = error instanceof InvalidCodexBin ? error.message : 'Check your connection and sign-in.';
     throw new Error('Could not check the default Codex profile. ' + advice + '\n' + offline);
   }
-  displayLimits(result, { plugin: true });
+  displayLimits(result, { plugin: true, config });
   // This is a policy preview. Hook trust and chat activation belong to Codex.
   const { level } = assess(result);
   const decisions = {
@@ -381,7 +384,7 @@ async function checkLimits(config, state, menu) {
     const result = await readQuotaOnce(rpc, monitor, { state, menu });
     if (state) console.log('Live quota using saved task settings (default provider, thread not loaded)');
     if (menu) console.log(liveQuota(result, config));
-    else displayLimits(result);
+    else displayLimits(result, { config });
     if (monitor.ordinaryUsageBlocked) console.log('Ordinary usage is blocked until Codex confirms recovery.');
     if (state) console.log(result.canStart ? 'Default provider check passed. Resume checks again.' : 'Quota blocks resume.');
     else if (menu) console.log(result.canStart ? 'Enough quota to start with the defaults.' : 'New tasks are on hold. Check again later.');
@@ -504,7 +507,7 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
   if (command === 'review') return reviewCheckpoint(values);
   if (command === 'status' && values.pick) return pickStatus(values.cwd || process.cwd());
   const cwd = projectFolder(values.cwd || process.cwd());
-  if (command === 'claude') return launchClaude(cwd, values.thresholds ? thresholdConfig(values.thresholds) : defaults, { resume: values.resume });
+  if (command === 'claude') return launchClaude(cwd, values.thresholds ? thresholdConfig(values.thresholds) : validateConfig(), { resume: values.resume });
   if (command === 'status') return showStatus(cwd, values);
   if (command === 'unlock') {
     unlock(cwd);

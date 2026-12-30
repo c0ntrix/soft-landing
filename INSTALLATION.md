@@ -169,7 +169,8 @@ Enter a menu number and press **Enter** after each answer.
    ```
 
 3. Type a single `.` on its own line to finish, or `/cancel` to go back.
-   Press Enter to warn at **20%** left and request a pause at **5%**.
+   Press Enter for the defaults. Beta 12 warns at **20%** left and requests a pause at **5%**.
+   On `main`, warning/pause defaults are 15/5% for 5h, 10/3% for weekly and 20/5% for other limits.
    Type `30/15` to use **30%** and **15%** instead. You can also paste
    the path to a [settings file](docs/CLI.md#configuration).
 4. Check the project, settings and task. The prompt above asks Codex to

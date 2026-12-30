@@ -102,7 +102,7 @@ function snapshots(dir) {
   throw new Error('Quota changed during read');
 }
 
-function observe(dir, policy, config, status, timestamp) {
+function observe(dir, policy, settings, status, timestamp) {
   const { sessionId, cwd } = policy;
   const { files, records, names } = snapshots(dir);
   const previous = records.filter(record => record?.sessionId === sessionId && record.cwd === cwd);
@@ -112,6 +112,8 @@ function observe(dir, policy, config, status, timestamp) {
   const windows = {};
   let updated = false, episode, stale = false, limiting;
   for (const key of Object.keys(labels)) {
+    const config = (key === 'five_hour' ? settings.windowThresholds?.fiveHour :
+      key === 'seven_day' ? settings.windowThresholds?.weekly : undefined) ?? settings;
     // Replay counter-only changes at their own times. Attributing them to
     // the original reading could hide a concurrent confirmation.
     const prior = previous.flatMap(record => {
@@ -129,20 +131,22 @@ function observe(dir, policy, config, status, timestamp) {
     if (merged !== old) updated = true;
     // Keep stale readings only to recognize later redraws, never to block.
     windows[key] = merged;
-    const value = [merged, merged.correction, merged.warning].find(item => item && now - item.at < config.staleSeconds * 1000);
+    const value = [merged, merged.correction, merged.warning].find(item => item && now - item.at < settings.staleSeconds * 1000);
     if (!value) { stale = true; continue; }
     for (const { value: before, episode: id } of prior) {
       if (before.resets_at !== value.resets_at || before.used_percentage + config.warningRemaining < 100 ||
           !Number.isSafeInteger(id)) continue;
       if (episode === undefined || names.includes(`warned-${id}`)) episode = id;
     }
-    if (!limiting || value.used_percentage > limiting.used) {
+    const used = value.used_percentage;
+    const urgency = used + config.handoffRemaining >= 100 ? 2 : used + config.warningRemaining >= 100 ? 1 : 0;
+    if (!limiting || urgency > limiting.urgency || (urgency === limiting.urgency && used > limiting.used)) {
       const cached = !reported || value.at !== reported.at || value.resets_at !== reported.resets_at ||
         value.used_percentage !== reported.used_percentage;
-      limiting = { key, used: value.used_percentage, cached };
+      limiting = { key, used, urgency, cached };
     }
   }
-  const warning = limiting && limiting.used + config.warningRemaining >= 100;
+  const warning = limiting?.urgency > 0;
   episode ??= now;
   if (updated) {
     // Publish before retiring only the snapshots we merged. Overlapping writers
@@ -152,11 +156,11 @@ function observe(dir, policy, config, status, timestamp) {
     for (const file of files) rmSync(file, { force: true });
     // Keep the delayed status line consistent with the next hook.
     if (readdirSync(dir).some(other => other !== name && quotaFile(other))) {
-      return observe(dir, policy, config, null, timestamp);
+      return observe(dir, policy, settings, null, timestamp);
     }
   }
   if (!limiting) return { stale };
-  const pause = limiting.used + config.handoffRemaining >= 100;
+  const pause = limiting.urgency === 2;
   const detail = `${labels[limiting.key]} ${percentage(100 - limiting.used, limiting.used)} left`;
   return { detail, pause, warning, episode, stale, cached: limiting.cached };
 }

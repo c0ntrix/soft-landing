@@ -200,19 +200,26 @@ export function taskPreview(state, files) {
   return lines.join('\n').trimEnd();
 }
 
-function thresholds(config, { warningRemaining, handoffRemaining } = config) {
+export function thresholds(config, { warningRemaining, handoffRemaining } = config) {
   return config.mode === 'pause' ? `pause at ${warningRemaining}%`
     : `warn at ${warningRemaining}%, pause at ${handoffRemaining}%`;
 }
 
+export function thresholdSummary(config) {
+  const pairs = config.windowThresholds;
+  if (!pairs) return thresholds(config);
+  return '5h ' + thresholds(config, pairs.fiveHour ?? config) +
+    ' | 7d ' + thresholds(config, pairs.weekly ?? config) + ' | other ' + thresholds(config);
+}
+
 export function quotaPreview(config, label = 'Quota remaining') {
-  const base = `${label}: ${thresholds(config)}`;
+  const base = label + ': ' + thresholdSummary(config);
   const profile = config.weekdayThresholds;
   if (!profile) return base;
   const day = weekdayFormatter(profile.timeZone).format(Date.now());
   const today = profile.days[day.toLowerCase()];
   const source = today ? 'weekday rule' : 'fallback';
-  return `${base}\n5-hour window (${day}, ${profile.timeZone}, ${source}): ${thresholds(config, today || config)}`;
+  return `${base}\n5-hour window (${day}, ${profile.timeZone}, ${source}): ${thresholds(config, today ?? config.windowThresholds?.fiveHour ?? config)}`;
 }
 
 export function liveQuota(result, config) {
@@ -227,7 +234,7 @@ export function liveQuota(result, config) {
   }
   if (result.health === 'blocked') lines.push('Codex reports an account limit.');
   lines.push(...result.issues);
-  if (config) lines.push('Thresholds: ' + thresholds(config));
+  if (config) lines.push('Thresholds: ' + thresholdSummary(config));
   const policy = formatFiveHourPolicy(result.fiveHourPolicy);
   if (policy) lines.push(policy + (result.windows.some(w => w.profiled) ? '' : ' | no usable 5h reading'));
   return plain(lines.join('\n'));

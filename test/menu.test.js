@@ -686,8 +686,8 @@ async function startTask(t, { configChoice = () => '', projectChoice = path => p
 
 test('Desktop start with a blank config uses defaults even when a project config exists', async t => {
   const { runs, stdout, stderr, launched } = await startTask(t);
-  assert.match(stdout, /Defaults: warn at 20% remaining and request a pause at 5%/);
-  assert.match(stdout.split(startPrompt)[0], /Quota remaining: warn at 20%, pause at 5%/);
+  assert.match(stdout, /Defaults: 5h warn at 15%, pause at 5%/);
+  assert.match(stdout.split(startPrompt)[0], /Quota remaining: 5h warn at 15%, pause at 5% \| 7d warn at 10%, pause at 3% \| other warn at 20%, pause at 5%/);
   assert.equal(runs[0].config.warningRemaining, 20);
   assert.equal(runs[0].config.handoffRemaining, 5);
   assert.equal(launched, true);
@@ -767,7 +767,7 @@ test('Desktop start uses the reviewed weekday settings even if the file changes 
   });
   const preview = stdout.split(startPrompt)[0];
   assert.ok(preview.includes('Configuration: ' + file));
-  assert.match(preview, /Quota remaining: warn at 20%, pause at 5%/);
+  assert.match(preview, /Quota remaining: 5h warn at 15%, pause at 5% \| 7d warn at 10%, pause at 3% \| other warn at 20%, pause at 5%/);
   assert.match(preview, /5-hour window \(\w+, Etc\/UTC, weekday rule\): warn at 100%, pause at 99%/);
   assert.deepEqual(runs[0].config.weekdayThresholds, profile);
   assert.equal(runs[0].warnings[0].warnings[0].severity, 'warning');
@@ -854,7 +854,7 @@ test('Desktop start previews and sends all pasted lines, including constraints a
   assert.equal(runs[0].goal, task);
   const [beforeConfirmation] = stdout.split(startPrompt);
   assert.match(beforeConfirmation, /Finish with \. on its own line/);
-  assert.match(beforeConfirmation, /Quota remaining: warn at 20%, pause at 5%\nTask:\n  --review the draft\n  \n    Compare versions\tA and B\n  Do not change any files\.\n\nThis task uses your Codex quota and can edit project files\./);
+  assert.match(beforeConfirmation, /Quota remaining: 5h warn at 15%, pause at 5% \| 7d warn at 10%, pause at 3% \| other warn at 20%, pause at 5%\nTask:\n  --review the draft\n  \n    Compare versions\tA and B\n  Do not change any files\.\n\nThis task uses your Codex quota and can edit project files\./);
 });
 
 for (const [label, steps, notice] of [
@@ -1172,7 +1172,7 @@ test('a colon in the runtime path keeps Codex and Claude wrappers usable without
     require('node:fs').appendFileSync('calls', JSON.stringify([action, process.env.PATH]) + '\\n');
     if (action === 'app-server') import(${JSON.stringify(fixture.href)});
   `, { mode: 0o700 });
-  const { stderr } = await driveMenu({
+  const { stdout, stderr } = await driveMenu({
     cwd, guard, env: { HOME: cwd, TMPDIR: cwd, CODEX_BIN: wrapper, CLAUDE_BIN: wrapper, PATH: cwd },
     steps: [
       ['Choose: ', '5'],
@@ -1181,6 +1181,8 @@ test('a colon in the runtime path keeps Codex and Claude wrappers usable without
     ],
   });
   assert.equal(stderr, '');
+  assert.match(stdout, /Quota remaining: 5h warn at 15%.*7d warn at 10%, pause at 3%/);
+  assert.match(stdout, /Press Enter to reuse/);
   const calls = readFileSync(join(cwd, 'calls'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
   assert.deepEqual(calls, [['login', cwd], ['app-server', cwd], ['--session-id', cwd]]);
 });

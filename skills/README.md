@@ -18,17 +18,19 @@ and start your first prompt like this.
 ## Quota checks
 
 Both thresholds are configurable. By default, the plugins ask your
-agent to save at **20% remaining** and hold new prompts at **5%**.
+agent to save at **15% remaining** and hold new prompts at **5%** for
+five-hour limits. For weekly limits, those thresholds are **10% and 3%**.
+For other limits, including spending limits, they are **20% and 5%**.
 Missing readings or a sudden drop can leave you without a save.
 
 - **Claude Code** uses the last reported limits. Run
-  `/soft-landing-quota` after a response to check them. At 5%, Claude
+  `/soft-landing-quota` after a response to check them. At the pause threshold, Claude
   stops after the current tool batch. The quota check runs inside
   Claude Code without shell, file or network calls.
 - **Codex** requires you to trust two hooks. They run outside the tool
   sandbox and start a local Codex app-server to check the default
   ChatGPT profile with OpenAI. They keep check results and hashed chat
-  and turn IDs locally. At 5%, they ask Codex to end the turn.
+  and turn IDs locally. At the pause threshold, they ask Codex to end the turn.
 
 ## After the reset
 

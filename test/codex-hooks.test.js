@@ -50,8 +50,8 @@ function fixture(t) {
 
 test('the plugin checks each prompt, blocks before dispatch and reopens after a reset', async t => {
   const { run, reads } = fixture(t);
-  const warning = await run(prompt, 20);
-  assert.match(warning.systemMessage, /20% remaining/);
+  const warning = await run(prompt, 15);
+  assert.match(warning.systemMessage, /15% remaining/);
   assert.equal(warning.hookSpecificOutput.hookEventName, prompt);
   assert.match(warning.hookSpecificOutput.additionalContext, /this turn only/);
   assert.equal(warning.decision, undefined);
@@ -104,7 +104,7 @@ test('an explicit check shows the measured window and its effective limits witho
   const { home, ask, run, reads } = fixture(t);
   const all = await ask('Use Soft Landing', 'all', 68);
   assert.deepEqual(all, { systemMessage:
-    'Soft Landing · All chats\nDefault Codex profile · 5h · 68% remaining.\nAsk to save at 20% · Hold prompts at 5%.' });
+    'Soft Landing · All chats\nDefault Codex profile · 5h · 68% remaining.\nAsk to save at 15% · Hold prompts at 5%.' });
   assert.deepEqual(await run(prompt, 68, 'ordinary'), {});
   assert.equal(reads(), 2);
 
@@ -118,7 +118,7 @@ test('an explicit check shows the measured window and its effective limits witho
     secondary: { windowDurationMins: 10080, usedPercent: 77 },
   } });
   const healthy = await ask('Use Soft Landing', 'week', twoWindows(80));
-  assert.match(healthy.systemMessage, /Selected chats[\s\S]*7d · 23% remaining.\nAsk to save at 20% · Hold prompts at 5%/);
+  assert.match(healthy.systemMessage, /Selected chats[\s\S]*7d · 23% remaining.\nAsk to save at 10% · Hold prompts at 3%/);
   const low = await ask('Use Soft Landing', 'short', twoWindows(30));
   assert.match(low.systemMessage, /5h · 30% remaining.\nAsk to save at 35.2% · Hold prompts at 25.1%/);
   assert.equal(low.hookSpecificOutput, undefined);
@@ -245,7 +245,7 @@ test('a large tool reply can pause the selected chat and still remind it after t
 test('a trailing attachment can be elided even when the remaining tool event is exactly 4 MiB', async t => {
   const { run, reads, home } = fixture(t);
   writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
-  await run(prompt, 20, '', '', JSON.stringify({ ...JSON.parse(payload(prompt)), prompt: 'Use Soft Landing.' }));
+  await run(prompt, 15, '', '', JSON.stringify({ ...JSON.parse(payload(prompt)), prompt: 'Use Soft Landing.' }));
   const header = { ...JSON.parse(payload(tool)), rows: Array(4083).fill('x'.repeat(1024)) };
   const compact = JSON.stringify({ ...header, attachment: '' });
   const padding = ' '.repeat(4 * 1024 * 1024 - Buffer.byteLength(compact));
@@ -259,7 +259,7 @@ test('a trailing attachment can be elided even when the remaining tool event is 
 test('elision cannot make a malformed oversized result identify a selected chat', async t => {
   const { run, reads, home } = fixture(t);
   writeFileSync(join(home, 'soft-landing.json'), '{"onMentionOnly":true}');
-  await run(prompt, 20, '', '', JSON.stringify({ ...JSON.parse(payload(prompt)), prompt: 'Use Soft Landing.' }));
+  await run(prompt, 15, '', '', JSON.stringify({ ...JSON.parse(payload(prompt)), prompt: 'Use Soft Landing.' }));
   const prefix = Buffer.from('{"tool_response":"' + 'x'.repeat(4 * 1024 * 1024));
   const tail = Buffer.from('",' + payload(tool).slice(1));
   for (const invalid of ['\\a', '\\uf00?', '\n', Buffer.of(0xff)]) {
@@ -353,21 +353,21 @@ test('a healthy prefixed resume gets both the acknowledgement and the one-time r
 
 test('steering the same task checks quota again without asking for the same save twice', async t => {
   const { ask, run, reads } = fixture(t);
-  const first = await ask('Review the draft.', 'one', 19);
+  const first = await ask('Review the draft.', 'one', 14);
   assert.match(first.hookSpecificOutput.additionalContext, /Save at the next safe point/);
-  const steer = await ask('Include chapter two.', 'one', 18);
-  assert.match(steer.systemMessage, /18% remaining/);
+  const steer = await ask('Include chapter two.', 'one', 13);
+  assert.match(steer.systemMessage, /13% remaining/);
   assert.doesNotMatch(steer.systemMessage, /Asking Codex/);
   assert.equal(steer.hookSpecificOutput, undefined);
   assert.match((await ask('One more thing.', 'one', null)).systemMessage, /could not check/);
-  const check = await ask('Use Soft Landing. Include the notes.', 'one', 17);
-  assert.match(check.systemMessage, /All chats[\s\S]*17% remaining/);
+  const check = await ask('Use Soft Landing. Include the notes.', 'one', 12);
+  assert.match(check.systemMessage, /All chats[\s\S]*12% remaining/);
   assert.doesNotMatch(check.systemMessage, /Asking Codex/);
   assert.equal(check.hookSpecificOutput, undefined);
-  assert.deepEqual(await run(tool, 16, 'one'), {});
+  assert.deepEqual(await run(tool, 11, 'one'), {});
   assert.equal((await ask('And the appendix.', 'one', 4)).decision, 'block');
   assert.match((await run(tool, 3, 'one')).hookSpecificOutput.additionalContext, /Save now and end this turn/);
-  assert.match((await ask('Continue.', 'fresh', 17)).hookSpecificOutput.additionalContext,
+  assert.match((await ask('Continue.', 'fresh', 12)).hookSpecificOutput.additionalContext,
     /verify the last action[\s\S]*Save at the next safe point/);
   assert.equal(reads(), 8);
 });
@@ -519,8 +519,8 @@ test('an invitation cannot silence real work with missing, different or reused t
 test('recovery keeps existing warnings and never guesses a save or a reset', async t => {
   const { run } = fixture(t);
   await run(tool, 3);
-  const warning = await run(prompt, 19, 'low');
-  assert.match(warning.hookSpecificOutput.additionalContext, /verify the last action[\s\S]*19% remaining.*save progress/);
+  const warning = await run(prompt, 14, 'low');
+  assert.match(warning.hookSpecificOutput.additionalContext, /verify the last action[\s\S]*14% remaining.*save progress/);
   await run(tool, 5, 'low');
   const unknown = await run(prompt, null, 'unavailable');
   assert.match(unknown.systemMessage, /could not check/);
@@ -583,8 +583,8 @@ test('a damaged recovery marker never gets deleted or changes a quota decision',
 
 test('one tool boundary after a warning can escalate without a repeat warning loop', async t => {
   const { run, reads, advance, env } = fixture(t);
-  await run(prompt, 19);
-  assert.deepEqual(await run(tool, 18), {});
+  await run(prompt, 14);
+  assert.deepEqual(await run(tool, 13), {});
   assert.equal(reads(), 2);
   advance(59999);
   assert.deepEqual(await run(tool, 5), {});
@@ -666,10 +666,10 @@ test('damaged cache data stays intact while the next checks regain their normal 
   mkdirSync(env.PLUGIN_DATA);
   const broken = join(env.PLUGIN_DATA, 'recent-checks.json');
   writeFileSync(broken, 'not JSON');
-  assert.match((await run(tool, 18)).systemMessage, /save/);
+  assert.match((await run(tool, 13)).systemMessage, /save/);
   for (let i = 0; i < 10; i++) {
     advance(4000);
-    assert.deepEqual(await run(tool, 17), {});
+    assert.deepEqual(await run(tool, 12), {});
   }
   assert.equal(reads(), 1);
   advance(20000);
@@ -696,11 +696,11 @@ test('a steer and a tool crossing the warning threshold together ask for one sav
     await run(prompt, 30);
     advance(61000);
     const finish = await delayRead(slow);
-    const first = await run(slow === prompt ? tool : prompt, 17);
-    const last = await finish(16);
+    const first = await run(slow === prompt ? tool : prompt, 12);
+    const last = await finish(11);
     assert.match(first.hookSpecificOutput.additionalContext, /Save at the next safe point/);
     assert.equal(last.hookSpecificOutput, undefined);
-    if (slow === prompt) assert.match(last.systemMessage, /16% remaining/);
+    if (slow === prompt) assert.match(last.systemMessage, /11% remaining/);
     assert.match((await run(tool, 3)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
     assert.equal(reads(), 4);
   }
@@ -712,9 +712,9 @@ test('a slower healthy or unavailable prompt check cannot erase a warning or pos
     await run(prompt, 30);
     advance(61000);
     const finish = await delayRead(prompt);
-    assert.match((await run(tool, 17)).systemMessage, /Asking Codex to save/);
+    assert.match((await run(tool, 12)).systemMessage, /Asking Codex to save/);
     assert.equal((await finish(remaining)).decision, undefined);
-    assert.deepEqual(await run(tool, 16), {});
+    assert.deepEqual(await run(tool, 11), {});
     assert.equal(reads(), 4);
     advance(60000);
     assert.match((await run(tool, 3)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
@@ -763,9 +763,9 @@ test('a slower steer cannot replace a tool pause with a weaker save request', as
   advance(61000);
   const finish = await delayRead(prompt);
   assert.match((await run(tool, 3)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
-  const late = await finish(17);
+  const late = await finish(12);
   assert.equal(late.decision, undefined);
-  assert.match(late.systemMessage, /17% remaining/);
+  assert.match(late.systemMessage, /12% remaining/);
   assert.match(late.hookSpecificOutput.additionalContext, /verify the last action/);
   assert.doesNotMatch(late.hookSpecificOutput.additionalContext, /Save at the next safe point/);
   assert.deepEqual(await run(tool, 2), {});
@@ -777,17 +777,17 @@ test('a setup tool warning cannot consume a pending task’s first save request'
   await ask('Use Soft Landing.', 'one', 30);
   advance(61000);
   const finish = await delayRead(prompt);
-  assert.equal((await run(tool, 18)).hookSpecificOutput, undefined);
-  assert.match((await finish(17)).hookSpecificOutput.additionalContext, /Save at the next safe point/);
+  assert.equal((await run(tool, 13)).hookSpecificOutput, undefined);
+  assert.match((await finish(12)).hookSpecificOutput.additionalContext, /Save at the next safe point/);
   assert.match((await run(tool, 3)).hookSpecificOutput.additionalContext, /Save now and end this turn/);
 });
 
 test('a slower tool cannot erase a held steer or turn admitted work back into a setup check', async t => {
   for (const wasSetup of [false, true]) {
     const { ask, run, delayRead, reads } = fixture(t);
-    await ask(wasSetup ? 'Use Soft Landing' : 'Review the draft', 'one', 18);
+    await ask(wasSetup ? 'Use Soft Landing' : 'Review the draft', 'one', 13);
     const finish = await delayRead(tool);
-    await run(prompt, wasSetup ? 17 : 3);
+    await run(prompt, wasSetup ? 12 : 3);
     const delayed = await finish(wasSetup ? 3 : 23);
     if (wasSetup) {
       assert.match(delayed.hookSpecificOutput.additionalContext, /Save now and end this turn/);
@@ -820,9 +820,9 @@ test('a later weekly hold stays visible alongside the short reset, including on 
   const { run } = fixture(t);
   const two = { rateLimits: { limitId: 'private id',
     primary: { windowDurationMins: 300, usedPercent: 98, resetsAt: 4102444800 },
-    secondary: { windowDurationMins: 10080, usedPercent: 95, resetsAt: 4102963200 },
+    secondary: { windowDurationMins: 10080, usedPercent: 97, resetsAt: 4102963200 },
   } };
-  const expected = /5h · 2% remaining\. Resets 2100-01-01 00:00 UTC\.[\s\S]*7d · 5% remaining\. Resets 2100-01-07 00:00 UTC\./;
+  const expected = /5h · 2% remaining\. Resets 2100-01-01 00:00 UTC\.[\s\S]*7d · 3% remaining\. Resets 2100-01-07 00:00 UTC\./;
   const held = await run(prompt, two);
   assert.match(held.reason, expected);
   assert.equal(held.decision, 'block');
@@ -915,7 +915,7 @@ test('the most depleted critical window wins even when other data is missing', a
   assert.doesNotMatch(result.reason, /sensitive/);
   assert.equal(result.systemMessage, undefined);
   assert.equal(JSON.stringify(result).match(/1% remaining/g).length, 1);
-  assert.match((await run(prompt, windows(80, 89))).systemMessage, /7d · 11%/);
+  assert.match((await run(prompt, windows(80, 91))).systemMessage, /7d · 9%/);
   assert.match((await run(prompt, windows(85, 82))).systemMessage, /5h · 15%/);
   assert.equal((await run(prompt, { rateLimits: { spendControlReached: true } })).decision, 'block');
 });
@@ -1107,13 +1107,13 @@ test('a missing quota module reports an incomplete plugin without blocking or le
   }
 });
 
-test('default checks warn at 20 and hold at 5 percent in either Codex window', async t => {
+test('default checks use each Codex duration in either slot', async t => {
   const { run } = fixture(t);
-  for (const [slot, windowDurationMins] of [['primary', 300], ['secondary', 10080]]) {
-    for (const usedPercent of [79.99, 80, 90, 94.99, 95, 100]) {
+  for (const [slot, windowDurationMins, warn, pause] of [['primary', 300, 85, 95], ['secondary', 10080, 90, 97]]) {
+    for (const usedPercent of [warn - 0.01, warn, pause - 0.01, pause, 100]) {
       const result = await run(prompt, { rateLimits: { [slot]: { usedPercent, windowDurationMins } } }, slot + usedPercent);
-      if (usedPercent < 80) assert.deepEqual(result, {});
-      else if (usedPercent < 95) assert.match(result.hookSpecificOutput.additionalContext, /save/i);
+      if (usedPercent < warn) assert.deepEqual(result, {});
+      else if (usedPercent < pause) assert.match(result.hookSpecificOutput.additionalContext, /save/i);
       else assert.equal(result.decision, 'block');
     }
   }
@@ -1121,8 +1121,8 @@ test('default checks warn at 20 and hold at 5 percent in either Codex window', a
 
 test('early tool checks request a pause but a new prompt still checks admission', async t => {
   for (const [policy, start, warning, pause] of [
-    [null, 24, 18, 4],
-    ['15/5', 20, 15, 5],
+    [null, 25, 15, 5],
+    ['15/5', 25, 15, 5],
     ['30/15', 35, 30, 15],
   ]) {
     const { run, reads, advance, env } = fixture(t);
@@ -1173,7 +1173,7 @@ test('near-warning checks skip setup and coalesce concurrent tools without repea
   await run(prompt, 24);
   const finish = await delayRead(tool);
   assert.deepEqual(await run(tool, 18), {});
-  assert.match((await finish(18)).systemMessage, /save progress/);
+  assert.match((await finish(13)).systemMessage, /save progress/);
   assert.deepEqual(await run(tool, 17), {});
   assert.deepEqual(await run(tool, 16), {});
   assert.equal(reads(), 4);
@@ -1193,4 +1193,48 @@ test('an early healthy or failed poll leaves the original minute boundary intact
     advance(1);
     assert.match((await run(tool, 4)).systemMessage, /save and pause/);
   }
+});
+
+test('Codex admits a weekly-only 4% reading but holds a concurrent 5h window at 5%', async t => {
+  const { ask, env } = fixture(t);
+  const week = { usedPercent: 96, windowDurationMins: 10080 };
+  const short = { usedPercent: 95, windowDurationMins: 300 };
+  const check = (primary, secondary) => ask('Use Soft Landing.', 'check', { rateLimits: { primary, secondary } });
+  const weekly = await check(week);
+  assert.equal(weekly.decision, undefined);
+  assert.match(weekly.systemMessage, /7d.*4% remaining[\s\S]*10%.*3%/);
+  assert.doesNotMatch(weekly.systemMessage, /5h/);
+  for (const [a, b] of [[short, week], [week, short]]) {
+    const held = await check(a, b);
+    assert.equal(held.decision, 'block');
+    assert.match(held.reason, /5h/);
+    assert.doesNotMatch(held.reason, /Also held/);
+  }
+  env.SOFT_LANDING_THRESHOLDS = '20/5';
+  assert.equal((await check(week)).decision, 'block');
+});
+
+test('the 25% early observation band is specific to real five-hour windows', async t => {
+  for (const [minutes, remaining, expected] of [[300, 25, 2], [300, 25.01, 1], [10080, 25, 1], [10080, 15, 2]]) {
+    const { run, reads } = fixture(t);
+    const sample = { rateLimits: { primary: { windowDurationMins: minutes, usedPercent: 100 - remaining } } };
+    assert.deepEqual(await run(prompt, sample), {});
+    for (let i = 0; i < 3; i++) assert.deepEqual(await run(tool, sample), {});
+    assert.equal(reads(), expected);
+  }
+});
+
+test('an early five-hour sample in the former warning band keeps one escalation check without warning', async t => {
+  for (const [sample, expected] of [[18, 3], [20, 3], [20.01, 2]]) {
+    const { run, reads } = fixture(t);
+    assert.deepEqual(await run(prompt, 24), {});
+    assert.deepEqual(await run(tool, sample), {});
+    const last = await run(tool, 4);
+    assert.equal(Boolean(last.hookSpecificOutput), expected === 3);
+    assert.equal(reads(), expected);
+  }
+  const { run, reads } = fixture(t);
+  await run(prompt, 24);
+  for (let i = 0; i < 6; i++) assert.deepEqual(await run(tool, 18), {});
+  assert.equal(reads(), 3);
 });

@@ -19,7 +19,7 @@ async function simulate(register, { data, events, selected }) {
     const host = {
       session: { id: async () => id, root: async () => root, usage: async () => {
         if (!critical) throw new Error('No reading after restart');
-        return { rateLimits: [{ kind: 'seven_day', percentUsed: 95, resetsAt: new Date(at + 3600000).toISOString() }] };
+        return { rateLimits: [{ kind: 'seven_day', percentUsed: 97, resetsAt: new Date(at + 3600000).toISOString() }] };
       } },
       clock: { now: async () => at },
       store: {
