@@ -112,10 +112,18 @@ function observationEnd({ at, observedUntil }) {
 
 // A save can reach disk just before the chat loses its reply. A matching
 // goal is a reason to double-check, never permission to substitute notes.
-export function relatedSaveWarning(cwd, { id, kind, checkpoint }, { compact = false } = {}) {
+export function relatedSaveWarning(cwd, state, { compact = false } = {}) {
+  const notice = relatedSaveNotice(cwd, state);
+  return compact ? notice?.compact : notice?.full;
+}
+
+export function relatedSaveNotice(cwd, { id, kind, checkpoint }) {
   if (kind !== 'portable') return;
   const saved = Date.parse(checkpoint.at);
-  const incomplete = compact ? 'Could not check every save.' : 'Could not check every save. Verify the last action before repeating it.';
+  const incomplete = {
+    compact: 'Could not check every save.',
+    full: 'Could not check every save. Verify the last action before repeating it.',
+  };
   let matches, skipped = false;
   try {
     matches = listRuns(cwd, {
@@ -133,19 +141,20 @@ export function relatedSaveWarning(cwd, { id, kind, checkpoint }, { compact = fa
   }
   const [first, second] = matches;
   if (!first) return skipped ? incomplete : undefined;
-  if (compact) return 'Same goal: compare saves.';
+  const compact = skipped ? 'Same goal. Save check incomplete.' : 'Same goal: compare saves.';
+  const notice = message => ({ compact, full: message + check });
   const check = (skipped ? ' Could not check every save.' : '') +
     ' Check which save applies and verify the outcome before repeating any action.';
   // Keep the start-time ordering. A shared millisecond cannot rule out overlap.
   const overlap = first.at !== checkpoint.at && Date.parse(first.at) <= observationEnd(checkpoint);
-  if (first.at === second?.at) return (overlap
+  if (first.at === second?.at) return notice(overlap
     ? 'Several saves with the same goal may overlap this one.'
-    : 'Several saves with the same goal share the latest timestamp.') + check;
+    : 'Several saves with the same goal share the latest timestamp.');
   const reference = ' (' + first.id + ', ' + first.at + ').';
-  if (overlap) return 'This save may overlap another save with the same goal' + reference + check;
-  return (first.at === checkpoint.at
+  if (overlap) return notice('This save may overlap another save with the same goal' + reference);
+  return notice(first.at === checkpoint.at
     ? 'Another save has the same goal and timestamp' + reference + ' Their order is unknown.'
-    : 'A later save has the same goal' + reference) + check;
+    : 'A later save has the same goal' + reference);
 }
 
 // Share only the agent's notes. Keep the original task, raw tools, pending

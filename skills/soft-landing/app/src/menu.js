@@ -5,13 +5,12 @@ import { isAbsolute, join } from 'node:path';
 import { ask, confirm, discardInputWhile, unsafeInput } from './menu-input.js';
 import { claudeSessionProblem, hookLimitNotice, launchClaude } from './claude.js';
 import { mcpSetup } from './mcp-config.js';
-import { canReviewPortable, relatedSaveWarning } from './portable.js';
+import { canReviewPortable, relatedSaveNotice, relatedSaveWarning } from './portable.js';
 import { main, PreviewChanged, printSharePreview } from './cli.js';
 import { SignInRequired } from './controller.js';
 import { defaults, loadConfig, thresholdConfig, validateConfig } from './config.js';
 import { pickTask, showPickedTask } from './task-picker.js';
-import { highlight, plain, quotaPreview } from './terminal.js';
-import { reviewPrompt } from './text.js';
+import { highlight, plain, quotaPreview, reviewCopy } from './terminal.js';
 import { findCodex, spawnAgent, version } from './environment.js';
 import { bindProject, checkedFolder } from './inputs.js';
 import { codexEnv, sameWorkspace } from './profile.js';
@@ -105,7 +104,7 @@ async function showCheckpoint(folder, run, files = inspectCheckpointFiles(folder
       console.log(accessNotice(config));
     } catch { console.log('Saved settings are invalid. Review the configuration before resuming.'); }
   }
-  return review.files;
+  return review;
 }
 
 async function showExample() {
@@ -145,26 +144,27 @@ async function savedTasks(folder) {
   } });
   if (!run) return;
   console.log();
-  const reviewedFiles = await showCheckpoint(folder, run);
-  if (reviewedFiles === undefined) return;
+  const review = await showCheckpoint(folder, run);
+  if (!review) return;
   const moved = run.cwd && !sameWorkspace(run.cwd, cwd);
   if (moved || run.kind === 'portable') {
-    console.log('Project: ' + cwd);
+    const projectLabel = 'Project: ' + cwd;
+    const returnPrompt = '\nPress Enter to return to the menu: ';
+    console.log(projectLabel);
     if (moved || !canReviewPortable(cwd, run)) {
       if (run.kind === 'portable') console.log('Save ID: ' + plain(run.id));
       console.log('Offline review only.');
       console.log(moved ? 'Open the original project folder\nto continue or share this task.' : 'These notes cannot be shared.');
     } else {
-      const warning = relatedSaveWarning(cwd, run);
-      if (warning) console.log(highlight(warning, 'yellow'));
-      console.log(reviewPrompt(run.id));
-      console.log('\nOr use review_checkpoint via MCP.');
+      const warning = relatedSaveNotice(cwd, run);
+      if (warning) console.log(highlight(warning.full, 'yellow'));
+      console.log(reviewCopy(run, review, warning, projectLabel, returnPrompt));
     }
-    return ask('\nPress Enter to return to the menu: ');
+    return ask(returnPrompt);
   }
   console.log('\nVerify changes and unconfirmed actions before continuing.');
   const options = ['--cwd', cwd, '--run', run.id];
-  const context = { reviewed: run, reviewedFiles };
+  const context = { reviewed: run, reviewedFiles: review.files };
   const share = run.checkpoint?.source === 'agent';
   let note = '';
   while (true) {
@@ -199,7 +199,7 @@ async function savedTasks(folder) {
         }
         if (!(error instanceof PreviewChanged)) throw error;
         console.log('\n' + error.message + '\n');
-        context.reviewedFiles = await showCheckpoint(folder, run, error.files);
+        context.reviewedFiles = (await showCheckpoint(folder, run, error.files))?.files;
         if (context.reviewedFiles === undefined) return;
         continue;
       }

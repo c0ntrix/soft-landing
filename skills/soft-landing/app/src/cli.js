@@ -8,7 +8,7 @@ import { defaults, loadConfig, pluginSettings, thresholdConfig, validateConfig }
 import { Controller, SignInRequired } from './controller.js';
 import { launchClaude } from './claude.js';
 import { serveMcp } from './mcp.js';
-import { canReviewPortable, checkpointTools, relatedSaveWarning, sharePreview } from './portable.js';
+import { canReviewPortable, checkpointTools, relatedSaveNotice, sharePreview } from './portable.js';
 import { InvalidCodexBin, version } from './environment.js';
 import { jsonFieldError, bindProject, projectFolder, readInputFile } from './inputs.js';
 import { codexEnv, sameWorkspace } from './profile.js';
@@ -18,8 +18,7 @@ import { RunStore, acquireLock, inspectCheckpointFiles, unlock, validRunId } fro
 import { doctor, readQuotaOnce } from './doctor.js';
 import { assess, checkProfile, windowLabels } from './plugin-quota.js';
 import { checkpointWarning, formatRunFiles, formatRunSummary, listRuns, taskHeading } from './runs.js';
-import { agentText, escapeJsonControls, liveQuota, plain, quotaNotice, statusLabel, statusRow, taskResult } from './terminal.js';
-import { reviewPrompt } from './text.js';
+import { agentText, escapeJsonControls, liveQuota, plain, quotaNotice, reviewCopy, statusLabel, statusRow, taskResult } from './terminal.js';
 
 const help = `Soft Landing ${version}
 With the skill, add this to your prompt
@@ -245,13 +244,17 @@ function reviewCheckpoint({ cwd, run, latest, list, offset = 0 }) {
 // Keep local recovery available, but don't present another project's notes
 // and this folder's file checks as a current handoff.
 function statusWarning(cwd, run, selected = false) {
+  return statusNotice(cwd, run, selected)?.full;
+}
+
+function statusNotice(cwd, run, selected = false) {
   if (run.cwd && run.cwd !== cwd && !sameWorkspace(run.cwd, cwd)) {
-    return 'Offline review only. File checks use this folder. Open the original project folder to continue or share this task.';
+    return { full: 'Offline review only. File checks use this folder. Open the original project folder to continue or share this task.' };
   }
   if (run.kind === 'portable' && !canReviewPortable(cwd, run)) {
-    return 'Offline review only. The saved notes are unavailable for handoff.';
+    return { full: 'Offline review only. The saved notes are unavailable for handoff.' };
   }
-  if (selected) return relatedSaveWarning(cwd, run);
+  if (selected) return relatedSaveNotice(cwd, run);
 }
 
 // Corrupt saves can include invalid IDs, free-form statuses or annotated dates.
@@ -268,16 +271,15 @@ async function pickStatus(path) {
     console.log('Open the folder where you saved or use --cwd DIRECTORY.');
   } });
   if (!state) return;
-  const warning = statusWarning(folder.cwd, state, true);
-  if (warning) console.log(warning);
+  const warning = statusNotice(folder.cwd, state, true);
+  if (warning) console.log(warning.full);
   const review = await showPickedTask(folder, state, inspectCheckpointFiles(folder.cwd, state.checkpoint));
   if (!review) return;
-  if (review.refreshed) {
-    const latest = statusWarning(folder.cwd, state, true);
-    if (latest && latest !== warning) console.log(latest);
-  }
-  console.log('\nSave ID: ' + plain(state.id));
-  if (canReviewPortable(folder.cwd, state)) console.log(reviewPrompt(state.id));
+  const latest = review.refreshed ? statusNotice(folder.cwd, state, true) : warning;
+  if (latest && latest.full !== warning?.full) console.log(latest.full);
+  const label = '\nSave ID: ' + plain(state.id);
+  console.log(label);
+  if (canReviewPortable(folder.cwd, state)) console.log(reviewCopy(state, review, latest, label));
 }
 
 function showStatus(cwd, values) {

@@ -1475,7 +1475,7 @@ for (const cli of [true, false]) {
   test(`${cli ? 'status --pick' : 'desktop'} refreshes the chosen portable save after the overview`, async t => {
     const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'soft-landing-refresh-')));
     t.after(() => rmSync(root, { recursive: true, force: true }));
-    for (const change of ['file', 'newer', 'none', 'cancel', 'archive', 'replace', 'folder']) {
+    for (const change of ['broken', 'both', 'file', 'newer', 'none', 'cancel', 'archive', 'replace', 'folder']) {
       const cwd = join(root, change);
       mkdirSync(cwd);
       const draft = join(cwd, 'draft.md');
@@ -1483,6 +1483,7 @@ for (const cli of [true, false]) {
       const { call } = checkpointTools(cwd);
       const save = note => JSON.parse(call('save_checkpoint', {
         goal: 'Review the draft', files: ['draft.md'], completed: [note, 'Details '.repeat(150)], nextStep: 'Check receipt.',
+        uncertain: ['Email delivery'],
       })).id;
       const id = save('Original notes');
       const dir = new RunStore(cwd, id).dir;
@@ -1494,7 +1495,11 @@ for (const cli of [true, false]) {
       let expected;
       const mutate = () => {
         if (change === 'file') writeFileSync(draft, 'changed');
-        if (change === 'newer') save('Replacement notes');
+        if (change === 'broken' || change === 'both') {
+          const neighbor = new RunStore(cwd, save('Unreadable notes'));
+          writeFileSync(join(neighbor.dir, 'state.json'), '{');
+        }
+        if (change === 'newer' || change === 'both') save('Replacement notes');
         if (change === 'archive') renameSync(dir, join(root, 'archived'));
         if (change === 'replace') {
           const file = join(dir, 'state.json');
@@ -1524,6 +1529,13 @@ for (const cli of [true, false]) {
       assert.match(details, change === 'file' ? /Changed +draft.md/ : /Unchanged +draft.md/);
       if (change === 'newer') assert.match(details, /same goal/);
       assert.ok(details.split('Copy to a chat')[1]?.includes(id));
+      const end = details.split('Press Enter to return to the menu: ')[0] + (cli ? '' : 'Press Enter to return to the menu: ');
+      const screen = end.split('\n').flatMap(line => line.match(/.{1,40}/g) || ['']).slice(-16).join('');
+      assert.match(screen, /Review the draft.*Email delivery.*Verify before retrying/);
+      assert.ok(screen.includes(id), screen);
+      assert.equal(/same goal/i.test(screen), change === 'newer' || change === 'both', screen);
+      assert.equal(/not check every save|check incomplete/i.test(screen), change === 'broken' || change === 'both', screen);
+      if (change === 'file') assert.match(screen, /draft.md/);
     }
   });
 }

@@ -1,6 +1,6 @@
 import { needsVerification } from './recovery.js';
 import { styleText } from 'node:util';
-import { plain, escapeJsonControls } from './text.js';
+import { plain, escapeJsonControls, reviewPrompt } from './text.js';
 import { checkpointWarning, portableTime, reviewDetails, windowLabel } from './runs.js';
 import { formatFiveHourPolicy, percentage } from './limits.js';
 import { weekdayFormatter } from './config.js';
@@ -262,4 +262,35 @@ export function taskResult(state, menu) {
     lines.push(menu ? 'Choose 4 to inspect the saved task.' : 'Inspect with status --run ' + state.id + ' --summary.');
   }
   return plain(lines.join('\n'));
+}
+
+// The project path and copy instructions can displace even a short review.
+// Keep saved text outside the copyable request.
+export function reviewCopy(state, { details, files }, warning, prefix, returnPrompt = '') {
+  const copy = reviewPrompt(state.id);
+  const alternative = returnPrompt ? '\nOr use review_checkpoint via MCP.' : '';
+  const normal = copy + (alternative ? '\n' + alternative : '');
+  const { isTTY, columns = 80, rows = 24 } = process.stdout;
+  const overflows = text => previewOverflows(text + '\n' + returnPrompt, columns, rows);
+  if (!isTTY || !overflows([details, prefix, warning?.full, normal].filter(Boolean).join('\n'))) return normal;
+
+  const { checkpoint } = state;
+  const uncertain = checkpoint.uncertain || [];
+  const changed = files.filter(f => f.status !== 'unchanged');
+  const next = verifyFirst(state, false) ? 'Verify before retrying.' :
+    changed.length ? 'Check listed files first.' : 'Verify the last action.';
+  const lines = ['Goal  ' + plain(state.goal || checkpoint.goal).replace(/\s+/g, ' ')];
+  if (uncertain.length) lines.push('Uncertain  ' + plain(uncertain.join(' · ')).replace(/\s+/g, ' '));
+  if (changed.length) {
+    const { status, file } = changed[0];
+    lines.push(status[0].toUpperCase() + status.slice(1) + '  ' + displayPath(file) + (changed.length > 1 ? ' …' : ''));
+  }
+  if (warning?.compact) lines.push(warning.compact);
+  lines.push('Next  ' + next);
+  const summary = lines.join('\n');
+  if (!overflows(summary + '\n' + normal)) return summary + '\n' + normal;
+  // Move the optional MCP hint above the recap before shortening any text.
+  const brief = overflows(summary + '\n' + copy)
+    ? lines.map(line => shorten(line, columns - 1)).join('\n') : summary;
+  return [alternative, brief, copy].filter(Boolean).join('\n');
 }

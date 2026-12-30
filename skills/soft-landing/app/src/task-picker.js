@@ -137,5 +137,5 @@ export async function showPickedTask(folder, state, files, compactWarning) {
     }
   }
   console.log(details);
-  return { files, refreshed };
+  return { files, refreshed, details };
 }
