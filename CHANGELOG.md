@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0-beta.12
+
+- Recheck Codex quota early after a tool when a prompt starts within
+  five percentage points above the save warning. Defaults remain 20/5.
+- Refresh the selected portable save, file checks and competing saves
+  before showing details. Keep key warnings beside the copy prompt on
+  small terminals.
+- Explain controller locks and point to unverified local text copies
+  when portable save records are missing or malformed.
+- Stop recommending the same save request after Claude Code blocks it.
+
 ## 0.4.0-beta.11
 
 - Keep the default save warning at 20% remaining and lower the default

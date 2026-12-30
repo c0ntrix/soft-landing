@@ -22,8 +22,8 @@ and report which checks remain unverified.
 
 ## Optional plugin pin for a new install
 
-The unpinned commands below follow `main`, which can change. Its current
-defaults and [Beta 11](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.11)
+The unpinned commands below follow `main`, which can change ahead of a
+release. The Beta 12 candidate and published [Beta 11](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.11)
 both warn at 20% remaining and hold at 5%. Preserve custom thresholds.
 To pin a version, say **“Install the Beta 11 plugin for selected chats”**
 or **“Install the Beta 11 plugin for all chats.”** Opening a tagged guide

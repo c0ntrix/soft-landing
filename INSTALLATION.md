@@ -108,7 +108,8 @@ out. [What gets stored](SECURITY.md)
 for saving on request. The desktop menu's Codex check tests the
 connection and quota. It doesn't test chat hooks.
 
-Download the **0.4.0-beta.11** ZIP and its matching checksum.
+The links below are for **0.4.0-beta.11**. For a different version,
+choose its ZIP and matching checksum on that release’s page.
 [Verify the ZIP](docs/PACKAGE-CHECK.md) before extracting it.
 [Other releases](https://github.com/c0ntrix/soft-landing/releases)
 
