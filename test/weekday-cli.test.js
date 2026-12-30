@@ -574,3 +574,24 @@ test('weekly-only defaults agree across the Codex hook, CLI and managed start wh
   store.save(state);
   assert.equal(run(monday, 'limits', '--run', id).status, 2);
 });
+
+test('doctor offers offline review only for failed text checks', t => {
+  const { cwd, run, env, setQuota } = fixture(t);
+  const healthy = run(monday, 'doctor');
+  assert.equal(healthy.status, 0, healthy.stdout);
+  assert.doesNotMatch(healthy.stdout, /Offline review/);
+  setQuota({ rateLimits: {} });
+  for (const cause of ['Quota data is missing or incomplete', 'Set CODEX_BIN']) {
+    if (cause === 'Set CODEX_BIN') env.CODEX_BIN = join(cwd, 'private-missing.exe');
+    const json = run(monday, 'doctor', '--json');
+    assert.equal(json.status, 2);
+    const { error } = JSON.parse(json.stdout);
+    assert.ok(error.startsWith(cause), error);
+    assert.doesNotMatch(json.stdout, /Offline review|private-missing/);
+    const text = run(monday, 'doctor');
+    assert.equal(text.status, 2);
+    assert.ok(text.stdout.includes(error), text.stdout);
+    assert.doesNotMatch(text.stdout, /private-missing/);
+    assert.match(text.stdout, /Offline review: run status --pick with this CLI in your project folder\./);
+  }
+});

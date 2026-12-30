@@ -341,6 +341,8 @@ function savedSettings(cwd, state, configFile) {
   return configFile ? loadConfig(configFile) : savedConfig(saved);
 }
 
+const offlineReview = 'Offline review: run status --pick with this CLI in your project folder.';
+
 async function checkPluginLimits({ config, onMentionOnly }) {
   if (config.windowThresholds) console.log('Codex plugin thresholds by window');
   else console.log(`Codex plugin thresholds | warn at ${config.warningRemaining}% | pause at ${config.handoffRemaining}%`);
@@ -350,12 +352,11 @@ async function checkPluginLimits({ config, onMentionOnly }) {
   }
   console.log('Chat hooks not verified. Review both commands in /hooks or Settings → Hooks.');
   if (onMentionOnly) console.log('Start a prompt with "Use Soft Landing." to request checks in that chat.');
-  const offline = 'Offline review: run status --pick with this CLI in your project folder.';
   let result;
   try { result = await checkProfile(config); }
   catch (error) {
     const advice = error instanceof InvalidCodexBin ? error.message : 'Check your connection and sign-in.';
-    throw new Error('Could not check the default Codex profile. ' + advice + '\n' + offline);
+    throw new Error('Could not check the default Codex profile. ' + advice + '\n' + offlineReview);
   }
   displayLimits(result, { plugin: true, config });
   // This is a policy preview. Hook trust and chat activation belong to Codex.
@@ -369,7 +370,7 @@ async function checkPluginLimits({ config, onMentionOnly }) {
   console.log('If checks are active | ' + decisions[level]);
   if (level === 'pause') process.exitCode = 2;
   if (level === 'unknown') {
-    console.log(offline);
+    console.log(offlineReview);
     process.exitCode = 1;
   }
   return result;
@@ -498,6 +499,7 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
     const result = await doctor({ menu });
     const outcome = result.error || (result.canStart ? 'Ready for a separate Codex task.' : 'Connected. New Codex tasks are on hold.');
     console.log(values.json ? JSON.stringify(result) : plain([...result.checks, outcome].join('\n')));
+    if (!result.ok && !values.json) console.log(menu ? 'Offline review: choose 4.' : offlineReview);
     if (menu && result.ok) console.log('This check uses the defaults. For a saved task, choose 4, then q.');
     if (!result.ok) process.exitCode = 2;
     return result;

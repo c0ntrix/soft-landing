@@ -1541,3 +1541,18 @@ for (const cli of [true, false]) {
     }
   });
 }
+
+test('failed desktop doctor points to offline review at 40 columns', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft-landing-doctor-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = realpathSync.native(root);
+  checkpointTools(cwd).call('save_checkpoint', { goal: 'Review draft', nextStep: 'Check receipt' });
+  const { stdout } = await offlineMenu(root, cwd, [
+    ['Choose: ', '1'], ['Choose: ', '4'], ['Project folder', cwd], ['Task number', '1'],
+    ['Press Enter to return to the menu', ''],
+  ], { columns: 40, rows: 16 });
+  assert.match(stdout, /Set CODEX_BIN.*\nOffline review: choose 4\./);
+  assert.doesNotMatch(stdout, /no-codex.exe/);
+  assert.match(stdout, /Check receipt/);
+  assert.equal(existsSync(join(cwd, 'unexpected-spawn')), false);
+});
