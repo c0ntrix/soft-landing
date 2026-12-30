@@ -1,6 +1,4 @@
 {
-  "warningRemaining": 20,
-  "handoffRemaining": 5,
   "mode": "finish",
   "pollSeconds": 60,
   "staleSeconds": 180,

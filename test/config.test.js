@@ -3,10 +3,16 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import { loadConfig, pluginSettings } from '#app/config.js';
 import { readSmallJson } from '#app/inputs.js';
 import { quotaHook } from '../skills/codex/quota.mjs';
+
+test('the shipped example keeps the same policy as starting without a config file', () => {
+  const example = fileURLToPath(new URL('../soft-landing.example.json', import.meta.url));
+  assert.deepEqual(loadConfig(example), loadConfig());
+});
 
 test('duplicate settings cannot silently widen access or change quota policy', t => {
   const home = mkdtempSync(join(tmpdir(), 'soft-landing-config-'));
