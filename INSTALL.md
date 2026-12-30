@@ -23,17 +23,29 @@ and report which checks remain unverified.
 ## Optional plugin pin for a new install
 
 The unpinned commands below follow `main`, which can change ahead of a
-release. The Beta 12 candidate and published [Beta 11](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.11)
+release. The current `main` and published [Beta 12](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.12)
 both warn at 20% remaining and hold at 5%. Preserve custom thresholds.
-To pin a version, say **“Install the Beta 11 plugin for selected chats”**
-or **“Install the Beta 11 plugin for all chats.”** Opening a tagged guide
+To pin a version, say **“Install the Beta 12 plugin for selected chats”**
+or **“Install the Beta 12 plugin for all chats.”** Opening a tagged guide
 alone doesn't pin the code. Review the source first: hooks can run
 outside the agent sandbox.
 
 Follow the profile and scope checks below. Run only the marketplace
 command for the requested client and version instead of the unpinned one.
 
-**Beta 11** · Expected commit `7b4b2050cae299c3b5e8e75dd3fffbaf99c3dade`
+**Beta 12** · Expected commit `88bc078c19d64747d7439dde8fecd7d9a7b357ef`
+
+```sh
+# Codex
+codex plugin marketplace add c0ntrix/soft-landing@v0.4.0-beta.12
+
+# Claude Code
+claude plugin marketplace add c0ntrix/soft-landing#v0.4.0-beta.12
+```
+
+**Previous [Beta 11](https://github.com/c0ntrix/soft-landing/releases/tag/v0.4.0-beta.11)** · Only if requested.
+Defaults were 20% warning and 5% hold.
+Expected commit `7b4b2050cae299c3b5e8e75dd3fffbaf99c3dade`
 
 ```sh
 # Codex
