@@ -201,7 +201,8 @@ def verify(target, codex_check=False):
 
         def portable_example():
             output = offline(open_menu, input='6\n', cwd=base)
-            assert 'SOFT LANDING' in output and VERSION in output and 'Simulated pause' in output, output
+            assert 'SOFT LANDING' in output and VERSION in output, output
+            assert 'Demo 5h quota left: warn 15%, pause 5%' in output.splitlines(), output
             assert 'Claude Code' in output and 'OpenCode' in output
             assert 'Installed Soft Landing' not in output and 'Installation finished' not in output
             assert not skill_root.parent.exists() and not desktop.exists() and not (base / '.codex').exists()
