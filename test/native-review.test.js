@@ -566,3 +566,25 @@ test('damaged UTF-8 cannot turn an existing file into a missing one during picku
   assert.match(run(['review', '--run', newer.id], 1), /Cannot review/);
   assert.equal(JSON.parse(run(['review', '--run', older.id])).id, older.id);
 });
+
+test('review never fingerprints a different file when a link target is not valid UTF-8',
+  { skip: process.platform !== 'linux' }, t => {
+    const { cwd, run } = project(t);
+    const target = Buffer.concat([Buffer.from('receipt-'), Buffer.from([0xff])]);
+    const file = Buffer.concat([Buffer.from(cwd + '/'), target]);
+    writeFileSync(file, 'open');
+    writeFileSync(join(cwd, 'receipt-\ufffd'), 'copy');
+    symlinkSync(target, join(cwd, 'current'));
+    mkdirSync(Buffer.concat([file, Buffer.from('-dir')]));
+    mkdirSync(join(cwd, 'receipt-\ufffd-dir'));
+    symlinkSync(Buffer.concat([target, Buffer.from('-dir')]), join(cwd, 'output'));
+    const notes = { goal: 'Verify payment', nextStep: 'Check receipt', uncertain: ['Payment sent?'],
+      files: ['current', 'receipt-\ufffd', 'output/pending'] };
+    const { id, uncheckedCount } = JSON.parse(run(['save', '--json'], 0, JSON.stringify(notes)));
+    writeFileSync(file, 'paid');
+    const result = JSON.parse(run(['review', '--latest']));
+    assert.equal(result.id, id);
+    assert.deepEqual(result.checkpoint.uncertain, notes.uncertain);
+    assert.deepEqual(result.files.map(entry => entry.status), ['unchecked', 'unchanged', 'unchecked']);
+    assert.equal(uncheckedCount, 2);
+  });

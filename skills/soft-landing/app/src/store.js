@@ -192,11 +192,19 @@ function targetHash(cwd, path) {
   return createHash('sha256').update(relative(cwd, path).split(sep).join('/')).digest('hex');
 }
 
+// A lossy POSIX link target can name another file containing a literal U+FFFD.
+// Reject it before reading the file or recording an absent destination.
+function fingerprintPath(path) {
+  const bytes = realpathSync.native(path, { encoding: 'buffer' });
+  if (!isUtf8(bytes)) throw new Error('Invalid UTF-8 in resolved path.');
+  return bytes.toString();
+}
+
 function fileFingerprint(cwd, path, wasAbsent = false) {
   if (outsideWorkspace(cwd, path)) return 'outside workspace; inspect manually';
   let actualPath;
   try {
-    actualPath = realpathSync.native(path);
+    actualPath = fingerprintPath(path);
     if (!withinProject(cwd, actualPath)) return 'symlink outside workspace; inspect manually';
     // A replacement directory may lead outside and then link back inside.
     if (wasAbsent && workspaceEntry(cwd, path) !== 'present') return 'unresolved path';
@@ -207,7 +215,7 @@ function fileFingerprint(cwd, path, wasAbsent = false) {
     if (file.length > maxCheckpointFileBytes) return 'directory or >5 MB; inspect manually';
     const after = statSync(path, { bigint: true });
     if (before.dev !== after.dev || before.ino !== after.ino || before.ctimeNs !== after.ctimeNs ||
-        before.mtimeNs !== after.mtimeNs || BigInt(file.length) !== after.size || realpathSync.native(path) !== actualPath) {
+        before.mtimeNs !== after.mtimeNs || BigInt(file.length) !== after.size || fingerprintPath(path) !== actualPath) {
       return 'changed during inspection';
     }
     // A symlink can point to an identical copy or a script can lose its
@@ -244,16 +252,16 @@ function workspaceEntry(cwd, path) {
         if (parts.includes('..', i)) return;
         // A branch switch can point "current/receipt" at an older release.
         // Include the missing suffix so creating ordinary directories is safe.
-        const folder = realpathSync.native(dirname(parent));
+        const folder = fingerprintPath(dirname(parent));
         // The parent could have been replaced between lstat and realpath.
         // Confirm absence under the same resolved parent we will fingerprint.
         if (!withinProject(cwd, folder) || lstatSync(join(folder, part), { throwIfNoEntry: false }) ||
-            realpathSync.native(dirname(parent)) !== folder) return;
+            fingerprintPath(dirname(parent)) !== folder) return;
         const target = join(folder, parts.slice(i).join(sep));
         return { absent: true, targetHash: targetHash(cwd, target) };
       }
       if (entry.isSymbolicLink()) {
-        parent = realpathSync.native(parent);
+        parent = fingerprintPath(parent);
         if (!withinProject(cwd, parent)) return;
         entry = statSync(parent);
       }
