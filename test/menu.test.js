@@ -1556,3 +1556,21 @@ test('failed desktop doctor points to offline review at 40 columns', async t => 
   assert.match(stdout, /Check receipt/);
   assert.equal(existsSync(join(cwd, 'unexpected-spawn')), false);
 });
+
+test('menu withholds MCP settings if another checkpoint replaces the preview during agent selection', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'soft landing stale share '));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const cwd = join(realpathSync.native(root), 'project');
+  mkdirSync(cwd);
+  const store = new RunStore(cwd, 'example');
+  const save = goal => store.checkpoint({ source: 'agent', goal, nextStep: 'Check the receipt.', files: [] },
+    { cwd, status: 'paused', goal: 'Review draft' });
+  save('First draft');
+  const { stdout, stderr } = await offlineMenu(root, cwd, [
+    ['Choose: ', '4'], ['Project folder (paste its full path): ', cwd], ['Task number', '1'],
+    [resumePrompt, 's'], ['Agent (', '1', () => save('Private replacement')],
+  ]);
+  assert.match(stdout, /Offline preview\.[\s\S]*First draft/);
+  assert.match(stderr, /shared save changed.*preview it again/i);
+  assert.doesNotMatch(stdout + stderr, /Private replacement|--share|Copy into/);
+});

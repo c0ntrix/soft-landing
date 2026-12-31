@@ -5,7 +5,7 @@ import { isAbsolute, join } from 'node:path';
 import { ask, confirm, discardInputWhile, unsafeInput } from './menu-input.js';
 import { claudeSessionProblem, hookLimitNotice, launchClaude } from './claude.js';
 import { mcpSetup } from './mcp-config.js';
-import { canReviewPortable, relatedSaveNotice, relatedSaveWarning } from './portable.js';
+import { approvedCheckpoint, canReviewPortable, relatedSaveNotice, relatedSaveWarning } from './portable.js';
 import { main, PreviewChanged, printSharePreview } from './cli.js';
 import { SignInRequired } from './controller.js';
 import { loadConfig, thresholdConfig, savedConfig, validateConfig } from './config.js';
@@ -216,6 +216,11 @@ async function showMcpConfig({ folder, args, id } = {}) {
   if (!choice) return;
   if (!['1', '2'].includes(choice)) throw new Error('Choose 1 or 2.');
   const cwd = checkedFolder(folder ?? await project());
+  // The controller can save again while the user chooses a client.
+  if (id) {
+    try { approvedCheckpoint(folder, args[1]); }
+    catch { throw new Error('The shared save changed or is unavailable. Choose 4 and preview it again before connecting.'); }
+  }
   const { file, config, reconnect } = mcpSetup(choice === '1' ? 'claude' : 'opencode', cwd, args);
   console.log('\nCopy into ' + join(cwd, file));
   console.log('Merge with any existing settings. Check the project path before connecting.');

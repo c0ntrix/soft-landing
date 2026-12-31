@@ -226,7 +226,7 @@ export function sharePreview(folder, id) {
   return { review: result, args: ['--share', reference(project, shared)] };
 }
 
-function approvedCheckpoint(project, ref) {
+export function approvedCheckpoint(project, ref) {
   const id = /^([a-zA-Z0-9-]+)@[a-f0-9]{64}$/.exec(ref)?.[1];
   if (!id) throw new Error('Use the --share arguments from status --run ID --share-preview.');
   const shared = sharedCheckpoint(project.cwd, id);
