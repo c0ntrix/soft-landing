@@ -115,7 +115,7 @@ test('Desktop menu previews a paused example offline without opening a project o
 
   assert.equal(stderr, '');
   assert.match(stdout, /6  View a paused example \(offline\)/);
-  assert.match(stdout, /Simulated pause · 5% quota left/);
+  assert.match(stdout, /Demo 5h quota left: warn 15%, pause 5%/);
   const [first, example] = stdout.split('Choose: ');
   assert.match(first, /With the skill in your current chat\n    Use Soft Landing\.\n    Save my place at each milestone\./);
   assert.doesNotMatch(first, /INSTALL\./);

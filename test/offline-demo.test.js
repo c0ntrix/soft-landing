@@ -32,7 +32,7 @@ test('demo compares real temporary files without using the current project, acco
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, '');
   assert.match(result.stdout, /^Soft Landing · Offline simulation · No account data used/);
-  assert.match(result.stdout, /Simulated warning · 15% quota left · Agent saved progress\nSimulated pause · 5% quota left/);
+  assert.match(result.stdout, /Simulated warning · 15% of 5h quota left · Agent saved progress\nSimulated pause · 5% of 5h quota left/);
   assert.match(result.stdout, /Changed +draft\.md\nMissing +outline\.md\nCreated +receipt\.json/);
   assert.match(result.stdout, /Uncertain +Review request[\s\S]*Next +Verify before retrying[\s\S]*#42 · Review queued[\s\S]*v2\.3.*v2\.4/);
   assert.match(result.stdout, /Don't resend\. That risks a duplicate\.\nCheck whether to update #42 for v2\.4\.\nFind out why outline\.md is missing\./);
@@ -60,6 +60,7 @@ test('the documented offline demo walks through pause, read-only views, and veri
 
   let remaining = result.stdout;
   for (const expected of [
+    'simulated 5h quota',
     'No account or model.',
     'Start a task: draft a release note.',
     '15% remaining: budget warning accepted.',

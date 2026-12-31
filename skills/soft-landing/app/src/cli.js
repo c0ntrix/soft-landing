@@ -492,8 +492,8 @@ export async function main(args = process.argv.slice(2), { reviewed, reviewedFil
     const { offlineExample } = await import('./demo.js');
     const { warning, pause, preview, result } = offlineExample();
     return console.log(['Soft Landing · Offline simulation · No account data used',
-      `Simulated warning · ${warning}% quota left · Agent saved progress`,
-      `Simulated pause · ${pause}% quota left · No reply from the review service`, '', preview, '', result].join('\n'));
+      `Simulated warning · ${warning}% of 5h quota left · Agent saved progress`,
+      `Simulated pause · ${pause}% of 5h quota left · No reply from the review service`, '', preview, '', result].join('\n'));
   }
   if (command === 'doctor') {
     const result = await doctor({ menu });

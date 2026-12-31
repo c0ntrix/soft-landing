@@ -37,7 +37,7 @@ function contents() {
 }
 
 try {
-  console.log('Soft Landing offline demo — simulated quota, workspace, and app-server. No account or model.');
+  console.log('Soft Landing offline demo — simulated 5h quota, workspace, and app-server. No account or model.');
   mkdirSync(home);
   writeFileSync(join(cwd, 'app-server'), 'import(' + JSON.stringify(fixture.href) + ');\n');
 
