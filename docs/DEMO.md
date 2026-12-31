@@ -2,7 +2,8 @@
 
 *Simulated example · No installation needed*
 
-At 20% quota left, your coding agent saved its plan in Soft Landing.
+With 15% of the five-hour quota left, your coding agent saved its plan
+in Soft Landing.
 It asked for a review of the release notes and paused at 5%.
 You never saw a reply.
 

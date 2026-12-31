@@ -33,9 +33,10 @@ and a receipt appeared. Ask whether to send the request. Press **r** to
 reveal that review #42 is queued for v2.3. The draft is already at v2.4.
 
 For a complete pause and resume, run `node scripts/offline-demo.js` from
-a source checkout. It simulates a supervised Codex task, including the
-20% warning, the 5% pause and a quota reset. It checks that the draft
-edit survives and the review happens once.
+a source checkout. It simulates a supervised Codex task with a five-hour
+quota window. The agent gets a warning at 15% remaining and pauses at 5%.
+After a simulated reset, the script checks that the draft edit survives
+and the review happens once.
 
 Keep private paths, real account limits, thread IDs and project text out of
 recordings. Link to the [repository](https://github.com/c0ntrix/soft-landing)
