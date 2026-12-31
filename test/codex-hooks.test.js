@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import { spawnSync } from 'node:child_process';
@@ -1047,7 +1047,16 @@ test('native shell commands work with spaces, Unicode and punctuation in a plugi
   const { hooks } = JSON.parse(readFileSync(join(root, 'codex/hooks.json')));
   const windows = process.platform === 'win32';
   const system = windows ? join(process.env.SystemRoot, 'System32') : '/usr/bin';
+  // Keep the manifest commands intact. A shell timeout alone cannot tell us
+  // whether Node reached the hook or had already exited when the shell stalled.
+  writeFileSync(join(home, 'timing.cjs'), `
+    const mark = phase => require('node:fs').appendFileSync(process.env.TIMING_FILE,
+      ', ' + phase + ' +' + (Date.now() - Number(process.env.START_MS)) + ' ms');
+    mark('Node preload');
+    process.on('exit', () => mark('Node exit'));
+  `);
   const runtime = {
+    NODE_OPTIONS: '--require=./timing.cjs',
     ...env, PLUGIN_ROOT: root, CODEX_BIN: 'absent', PATH: dirname(process.execPath) + delimiter + system,
     SystemRoot: process.env.SystemRoot || '', PATHEXT: '.EXE', TEMP: home, TMP: home,
   };
@@ -1058,11 +1067,19 @@ test('native shell commands work with spaces, Unicode and punctuation in a plugi
       [join(system, 'WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', commandWindows]],
       [join(system, 'cmd.exe'), ['/d', '/c', commandWindows]],
     ] : [['/bin/sh', ['-c', command]], ['/bin/sh', ['-c', commandWindows]]];
-    for (const [shell, args] of cases) {
+    for (const [index, [shell, args]] of cases.entries()) {
+      const timing = join(home, event + '-' + index + '.log');
+      writeFileSync(timing, '');
+      const start = Date.now();
       const result = spawnSync(shell, args, {
-        cwd: home, env: runtime, input: payload(event), encoding: 'utf8', windowsHide: true,
+        cwd: home, env: { ...runtime, TIMING_FILE: timing, START_MS: String(start) },
+        input: payload(event), encoding: 'utf8', windowsHide: true,
         windowsVerbatimArguments: shell.endsWith('cmd.exe'), timeout: 10000,
       });
+      const variant = args.at(-1) === commandWindows ? 'commandWindows' : 'command';
+      const outcome = result.error?.code ?? result.signal ?? 'exit ' + result.status;
+      t.diagnostic(`${event} ${basename(shell)} ${variant}: ${outcome} in ${Date.now() - start} ms` +
+        (readFileSync(timing, 'utf8') || ', no Node preload recorded'));
       assert.ifError(result.error);
       assert.equal(result.status, 0, result.stderr);
       assert.equal(result.stderr, '');
